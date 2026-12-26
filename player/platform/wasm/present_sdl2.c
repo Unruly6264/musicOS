@@ -1,20 +1,17 @@
-/* present_sdl.c - desktop (Linux/macOS) presenter for the musicOS player.
+/* present_sdl2.c - WebGL2 browser presenter for the musicOS WASM build.
  *
- * Implements the player-facing subset of bootui/present.h with a single SDL2
- * window.  The device presenter streams BGRA pixels into an EGL fbdev surface
- * on the Mali GPU; here the same BGRA bytes go straight into an
- * SDL_PIXELFORMAT_ARGB8888 streaming texture (little-endian: B,G,R,A), so the
- * LVGL flush callback and main.c stay unchanged.
- *
- * Environment:
- *   MUSICOS_SCALE=2        UI render factor 1-2 (framebuffer and window; DPR=2)
- *   MUSICOS_WINDOW_SCALE=2 extra window multiplier 1-4 (default 1)
- *   MUSICOS_SHOT=out.bmp   save the first presented frame, then keep running
+ * Implements musicos_platform/present.h directly over WebGL2 so the canvas
+ * backing store always matches the element's physical device-pixel size
+ * (rect * devicePixelRatio) and downscaling/upscaling the 1x 480x800 LVGL
+ * framebuffer uses a linear-light adaptive Lanczos-2 shader with anti-ringing
+ * instead of the browser compositor's blurry bilinear CSS stretch.
  */
 #include "musicos_platform/present.h"
 #include "../common/mp_log_internal.h"
 
-#include <SDL2/SDL.h>
+#include <GLES3/gl3.h>
+#include <emscripten.h>
+#include <emscripten/html5.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -25,14 +22,20 @@
 double present_t_upload, present_t_draw, present_t_swap;
 double present_t_swz, present_t_tex;
 
-static SDL_Window *g_win;
-static SDL_Renderer *g_ren;
-static SDL_Texture *g_tex;
+static EMSCRIPTEN_WEBGL_CONTEXT_HANDLE g_ctx;
+static GLuint g_prog;
+static GLuint g_vao;
+static GLuint g_tex;
+static GLint g_u_tex = -1;
+static GLint g_u_src_size = -1;
+static GLint g_u_dst_size = -1;
+
 static int g_w = 480, g_h = 800;
+static int g_phys_w = 480, g_phys_h = 800;
 static int g_rotate;
-static int g_bgra_mode = PRESENT_BGRA_AUTO;
-static const char *g_shot;
-static int g_shot_done;
+static int g_bgra_mode = PRESENT_BGRA_SHADER;
+static int g_tex_dirty;
+static int g_mip_valid;
 
 static double now_ms(void) {
     struct timespec ts;
@@ -40,168 +43,316 @@ static double now_ms(void) {
     return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
 }
 
+EM_JS(void, web_canvas_watch_resize, (void), {
+  var c = Module.canvas || document.querySelector('#canvas');
+  if (!c || c.__musicosResizeWatched) return;
+  c.__musicosResizeWatched = true;
+  Module.__musicosCanvasDirty = 1;
+  var mark = function () { Module.__musicosCanvasDirty = 1; };
+  if (typeof ResizeObserver !== 'undefined') {
+    try {
+      var ro = new ResizeObserver(mark);
+      ro.observe(c);
+    } catch (e) {}
+  }
+  window.addEventListener('resize', mark);
+});
+
+EM_JS(int, web_canvas_sync_size, (int *out_w, int *out_h, int def_w, int def_h, int force), {
+  var c = Module.canvas || document.querySelector('#canvas');
+  if (!c) {
+    HEAP32[out_w >> 2] = def_w;
+    HEAP32[out_h >> 2] = def_h;
+    return 0;
+  }
+  var dpr = window.devicePixelRatio || 1;
+  if (!force && !Module.__musicosCanvasDirty && Module.__musicosLastDpr === dpr) {
+    HEAP32[out_w >> 2] = c.width || def_w;
+    HEAP32[out_h >> 2] = c.height || def_h;
+    return 0;
+  }
+  Module.__musicosCanvasDirty = 0;
+  Module.__musicosLastDpr = dpr;
+  var r = c.getBoundingClientRect();
+  var pw = Math.round(r.width * dpr);
+  var ph = Math.round(r.height * dpr);
+  if (pw < 1 || ph < 1) {
+    pw = def_w;
+    ph = def_h;
+  }
+  var changed = (c.width !== pw || c.height !== ph) ? 1 : 0;
+  if (changed) {
+    c.width = pw;
+    c.height = ph;
+  }
+  HEAP32[out_w >> 2] = pw;
+  HEAP32[out_h >> 2] = ph;
+  return changed;
+});
+
+static const char *const VS_SRC =
+    "#version 300 es\n"
+    "out vec2 v_uv;\n"
+    "void main() {\n"
+    "  vec2 pos = vec2((gl_VertexID == 1) ? 3.0 : -1.0,\n"
+    "                  (gl_VertexID == 2) ? 3.0 : -1.0);\n"
+    "  v_uv = vec2(pos.x * 0.5 + 0.5, 0.5 - pos.y * 0.5);\n"
+    "  gl_Position = vec4(pos, 0.0, 1.0);\n"
+    "}\n";
+
+static const char *const FS_SRC =
+    "#version 300 es\n"
+    "precision highp float;\n"
+    "uniform sampler2D u_tex;\n"
+    "uniform vec2 u_src_size;\n"
+    "uniform vec2 u_dst_size;\n"
+    "in vec2 v_uv;\n"
+    "out vec4 o_color;\n"
+    "\n"
+    "vec3 to_linear(vec3 c) { return c * c; }\n"
+    "vec3 to_srgb(vec3 c)   { return sqrt(max(c, vec3(0.0))); }\n"
+    "\n"
+    "float lanczos2(float x) {\n"
+    "  float ax = abs(x);\n"
+    "  if (ax < 1e-5) return 1.0;\n"
+    "  if (ax >= 2.0) return 0.0;\n"
+    "  float px = 3.14159265 * ax;\n"
+    "  return (sin(px) / px) * (sin(px * 0.5) / (px * 0.5));\n"
+    "}\n"
+    "\n"
+    "vec3 fetch_rgb(ivec2 p, ivec2 max_p) {\n"
+    "  ivec2 c = clamp(p, ivec2(0), max_p);\n"
+    "  return texelFetch(u_tex, c, 0).bgr;\n"
+    "}\n"
+    "\n"
+    "void main() {\n"
+    "  ivec2 max_p = ivec2(u_src_size) - ivec2(1);\n"
+    "  vec2 scale = u_dst_size / u_src_size;\n"
+    "  float s = min(scale.x, scale.y);\n"
+    "\n"
+    "  vec2 nearest_int = floor(scale + 0.5);\n"
+    "  if (s >= 0.99 && all(lessThan(abs(scale - nearest_int), vec2(0.015)))) {\n"
+    "    ivec2 p = ivec2(floor(v_uv * u_src_size));\n"
+    "    o_color = vec4(fetch_rgb(p, max_p), 1.0);\n"
+    "    return;\n"
+    "  }\n"
+    "\n"
+    "  if (s < 0.45) {\n"
+    "    o_color = vec4(texture(u_tex, v_uv).bgr, 1.0);\n"
+    "    return;\n"
+    "  }\n"
+    "\n"
+    "  vec2 k = min(scale, vec2(1.0));\n"
+    "  vec2 pos = v_uv * u_src_size - 0.5;\n"
+    "  ivec2 base = ivec2(floor(pos));\n"
+    "  vec2 frac = pos - vec2(base);\n"
+    "  int r_lo = (s < 1.0) ? -2 : -1;\n"
+    "\n"
+    "  vec3 sum = vec3(0.0);\n"
+    "  float wsum = 0.0;\n"
+    "  vec3 lo = vec3(1e9);\n"
+    "  vec3 hi = vec3(-1e9);\n"
+    "  for (int dy = -2; dy <= 2; dy++) {\n"
+    "    if (dy < r_lo) continue;\n"
+    "    float wy = lanczos2((float(dy) - frac.y) * k.y);\n"
+    "    if (wy == 0.0) continue;\n"
+    "    for (int dx = -2; dx <= 2; dx++) {\n"
+    "      if (dx < r_lo) continue;\n"
+    "      float wx = lanczos2((float(dx) - frac.x) * k.x);\n"
+    "      float w = wx * wy;\n"
+    "      if (w == 0.0) continue;\n"
+    "      vec3 c = to_linear(fetch_rgb(base + ivec2(dx, dy), max_p));\n"
+    "      sum += c * w;\n"
+    "      wsum += w;\n"
+    "      if (wx > 0.0 && wy > 0.0) {\n"
+    "        lo = min(lo, c);\n"
+    "        hi = max(hi, c);\n"
+    "      }\n"
+    "    }\n"
+    "  }\n"
+    "  vec3 res = (wsum > 1e-5) ? (sum / wsum) : to_linear(fetch_rgb(base, max_p));\n"
+    "  if (lo.r <= hi.r) res = clamp(res, lo, hi);\n"
+    "  o_color = vec4(to_srgb(res), 1.0);\n"
+    "}\n";
+
+static GLuint compile_shader(GLenum type, const char *src) {
+    GLuint sh = glCreateShader(type);
+    if (!sh) return 0;
+    glShaderSource(sh, 1, &src, NULL);
+    glCompileShader(sh);
+    GLint ok = 0;
+    glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        char log[512];
+        glGetShaderInfoLog(sh, sizeof(log), NULL, log);
+        mp__log("present", "shader compile failed: %s\n", log);
+        glDeleteShader(sh);
+        return 0;
+    }
+    return sh;
+}
+
+static int build_program(void) {
+    GLuint vs = compile_shader(GL_VERTEX_SHADER, VS_SRC);
+    GLuint fs = compile_shader(GL_FRAGMENT_SHADER, FS_SRC);
+    if (!vs || !fs) {
+        if (vs) glDeleteShader(vs);
+        if (fs) glDeleteShader(fs);
+        return -1;
+    }
+    GLuint prog = glCreateProgram();
+    glAttachShader(prog, vs);
+    glAttachShader(prog, fs);
+    glLinkProgram(prog);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint ok = 0;
+    glGetProgramiv(prog, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[512];
+        glGetProgramInfoLog(prog, sizeof(log), NULL, log);
+        mp__log("present", "program link failed: %s\n", log);
+        glDeleteProgram(prog);
+        return -1;
+    }
+    g_prog = prog;
+    g_u_tex = glGetUniformLocation(prog, "u_tex");
+    g_u_src_size = glGetUniformLocation(prog, "u_src_size");
+    g_u_dst_size = glGetUniformLocation(prog, "u_dst_size");
+    return 0;
+}
+
+static void sync_canvas_size(int force) {
+    int pw = g_phys_w, ph = g_phys_h;
+    int changed = web_canvas_sync_size(&pw, &ph, g_w, g_h, force);
+    if (pw > 0 && ph > 0) {
+        g_phys_w = pw;
+        g_phys_h = ph;
+    }
+    if (changed || force) {
+        mp__log("present", "webgl2 canvas %dx%d <- ui %dx%d (scale %.3f)\n",
+                g_phys_w, g_phys_h, g_w, g_h,
+                g_w > 0 ? (double)g_phys_w / (double)g_w : 1.0);
+    }
+}
+
+static void draw_quad(void) {
+    if (!g_ctx || !g_prog || !g_tex) return;
+    emscripten_webgl_make_context_current(g_ctx);
+
+    glBindTexture(GL_TEXTURE_2D, g_tex);
+    int need_mip = (g_phys_w * 20 < g_w * 9) || (g_phys_h * 20 < g_h * 9);
+    if (need_mip && (g_tex_dirty || !g_mip_valid)) {
+        glGenerateMipmap(GL_TEXTURE_2D);
+        g_mip_valid = 1;
+        g_tex_dirty = 0;
+    }
+
+    glViewport(0, 0, g_phys_w, g_phys_h);
+    glUseProgram(g_prog);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, g_tex);
+    glUniform1i(g_u_tex, 0);
+    glUniform2f(g_u_src_size, (float)g_w, (float)g_h);
+    glUniform2f(g_u_dst_size, (float)g_phys_w, (float)g_phys_h);
+    glBindVertexArray(g_vao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glBindVertexArray(0);
+}
+
+static EM_BOOL on_window_resize(int event_type, const EmscriptenUiEvent *ev,
+                                void *user_data) {
+    (void)event_type;
+    (void)ev;
+    (void)user_data;
+    if (!g_ctx) return EM_FALSE;
+    sync_canvas_size(1);
+    draw_quad();
+    return EM_FALSE;
+}
+
 int present_window_size(int *w, int *h) {
-    if (!g_win) return -1;
-    SDL_GetWindowSize(g_win, w, h);
+    if (!g_ctx) return -1;
+    if (w) *w = g_phys_w;
+    if (h) *h = g_phys_h;
     return 0;
 }
 
-/* Window coordinates -> 480x800 UI coordinates, honouring renderer logical
- * size/letterboxing.  Used by the SDL input layer. */
 void present_window_to_ui(int wx, int wy, int *ux, int *uy) {
-    if (g_ren) {
-        float lx = (float)wx, ly = (float)wy;
-        SDL_RenderWindowToLogical(g_ren, wx, wy, &lx, &ly);
-        *ux = (int)lx;
-        *uy = (int)ly;
-    } else {
-        int ww = g_w, wh = g_h;
-        SDL_GetWindowSize(g_win, &ww, &wh);
-        if (ww <= 0) ww = g_w;
-        if (wh <= 0) wh = g_h;
-        *ux = wx * g_w / ww;
-        *uy = wy * g_h / wh;
-    }
-    if (*ux < 0) *ux = 0;
-    if (*ux >= g_w) *ux = g_w - 1;
-    if (*uy < 0) *uy = 0;
-    if (*uy >= g_h) *uy = g_h - 1;
-}
-
-/* The compositor may clamp a 2x window (960x1600) to the usable screen
- * height, leaving a window whose aspect no longer matches the 480:800 UI.
- * SDL's logical-size viewport then extends past the drawable, so the bottom is
- * clipped and mouse coordinates are offset.  Shrink the window inside the
- * clamped size while keeping the UI aspect; logical-size scaling then fits the
- * whole frame and SDL_RenderWindowToLogical maps input correctly. */
-static void fit_window_aspect(void) {
-    if (!g_win) return;
-    int ww = 0, wh = 0;
-    SDL_GetWindowSize(g_win, &ww, &wh);
-    if (ww <= 0 || wh <= 0) return;
-
-    int nw = ww;
-    int nh = (int)((long long)ww * g_h / g_w);
-    if (nh > wh) {
-        nh = wh;
-        nw = (int)((long long)wh * g_w / g_h);
-    }
-    if (nw < 1) nw = 1;
-    if (nh < 1) nh = 1;
-    if (nw != ww || nh != wh) {
-        SDL_SetWindowSize(g_win, nw, nh);
-        SDL_SetWindowPosition(g_win, SDL_WINDOWPOS_CENTERED,
-                              SDL_WINDOWPOS_CENTERED);
-        SDL_PumpEvents();
-        mp__log("present", "window fitted to %dx%d (UI %dx%d)\n",
-                nw, nh, g_w, g_h);
-    }
-}
-
-static int render_size(int *w, int *h) {
-    if (!g_ren) return -1;
-    if (SDL_GetRendererOutputSize(g_ren, w, h) != 0) return -1;
-    return 0;
-}
-
-static void save_screenshot(void) {
-    if (!g_shot || !g_shot[0] || g_shot_done) return;
-    g_shot_done = 1;
-
-    int w = 0, h = 0;
-    if (render_size(&w, &h) != 0 || w <= 0 || h <= 0) {
-        mp__log("present", "shot: no renderer size\n");
-        return;
-    }
-    SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32,
-                                                    SDL_PIXELFORMAT_ARGB8888);
-    if (!s) return;
-    if (SDL_RenderReadPixels(g_ren, NULL, SDL_PIXELFORMAT_ARGB8888,
-                             s->pixels, s->pitch) == 0) {
-        if (SDL_SaveBMP(s, g_shot) == 0)
-            mp__log("present", "wrote %s (%dx%d)\n", g_shot, w, h);
-        else
-            mp__log("present", "SDL_SaveBMP %s: %s\n", g_shot, SDL_GetError());
-    } else {
-        mp__log("present", "read pixels: %s\n", SDL_GetError());
-    }
-    SDL_FreeSurface(s);
+    int ww = g_phys_w > 0 ? g_phys_w : g_w;
+    int wh = g_phys_h > 0 ? g_phys_h : g_h;
+    int x = wx * g_w / ww;
+    int y = wy * g_h / wh;
+    if (x < 0) x = 0;
+    if (x >= g_w) x = g_w - 1;
+    if (y < 0) y = 0;
+    if (y >= g_h) y = g_h - 1;
+    if (ux) *ux = x;
+    if (uy) *uy = y;
 }
 
 int present_init(int w, int h) {
-    if (g_win) return 0;
+    if (g_ctx) return 0;
 
     if (w > 0) g_w = w;
     if (h > 0) g_h = h;
 
-    if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) {
-        mp__log("present", "SDL video init: %s\n", SDL_GetError());
+    EmscriptenWebGLContextAttributes attr;
+    emscripten_webgl_init_context_attributes(&attr);
+    attr.majorVersion = 2;
+    attr.minorVersion = 0;
+    attr.alpha = 0;
+    attr.depth = 0;
+    attr.stencil = 0;
+    attr.antialias = 0;
+    attr.preserveDrawingBuffer = 1;
+    attr.powerPreference = EM_WEBGL_POWER_PREFERENCE_DEFAULT;
+
+    g_ctx = emscripten_webgl_create_context("#canvas", &attr);
+    if (g_ctx <= 0) {
+        g_ctx = 0;
+        mp__log("present", "WebGL2 context creation failed\n");
+        return -1;
+    }
+    emscripten_webgl_make_context_current(g_ctx);
+
+    if (build_program() != 0) {
+        present_close();
         return -1;
     }
 
-    g_win = SDL_CreateWindow("musicOS",
-                             SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                             g_w, g_h,
-                             SDL_WINDOW_RESIZABLE);
-    if (!g_win) {
-        mp__log("present", "SDL_CreateWindow: %s\n", SDL_GetError());
-        return -1;
-    }
+    glGenVertexArrays(1, &g_vao);
+    glGenTextures(1, &g_tex);
+    glBindTexture(GL_TEXTURE_2D, g_tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-    g_ren = SDL_CreateRenderer(g_win, -1,
-                               SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
-    if (!g_ren)
-        g_ren = SDL_CreateRenderer(g_win, -1, SDL_RENDERER_SOFTWARE);
-    if (!g_ren) {
-        mp__log("present", "SDL_CreateRenderer: %s\n", SDL_GetError());
-        return -1;
-    }
-    fit_window_aspect();
-    SDL_RenderSetLogicalSize(g_ren, g_w, g_h);
+    uint8_t *zero = (uint8_t *)calloc((size_t)g_w * (size_t)g_h, 4);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, g_w, g_h, 0, GL_RGBA,
+                 GL_UNSIGNED_BYTE, zero);
+    free(zero);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    g_tex_dirty = 0;
+    g_mip_valid = 1;
 
-#ifdef MUSICOS_WASM
-    /* The canvas backing store is the display's device-pixel size, which is
-     * rarely an integer multiple of 480.  Nearest looks right only on exact
-     * integer scales; anywhere else bilinear is the lesser evil. */
-    {
-        int ow = 0, oh = 0;
-        SDL_GetRendererOutputSize(g_ren, &ow, &oh);
-        float ratio = ow > 0 ? (float)ow / (float)g_w : 1.0f;
-        float rounded = SDL_roundf(ratio);
-        int integer = SDL_fabsf(ratio - rounded) < 0.02f;
-        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, integer ? "0" : "1");
-        mp__log("present", "canvas %dx%d -> ui %dx%d ratio %.3f (%s)\n",
-                ow, oh, g_w, g_h, ratio, integer ? "nearest" : "linear");
-    }
-#endif
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
 
-    g_tex = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_ARGB8888,
-                              SDL_TEXTUREACCESS_STREAMING, g_w, g_h);
-    if (!g_tex) {
-        mp__log("present", "SDL_CreateTexture: %s\n", SDL_GetError());
-        return -1;
-    }
-    SDL_SetTextureBlendMode(g_tex, SDL_BLENDMODE_NONE);
-
-    uint8_t *zero = (uint8_t *)calloc((size_t)g_w * g_h, 4);
-    if (zero) {
-        SDL_UpdateTexture(g_tex, NULL, zero, g_w * 4);
-        free(zero);
-    }
-    SDL_SetRenderDrawColor(g_ren, 0, 0, 0, 255);
-    SDL_RenderClear(g_ren);
-    SDL_RenderPresent(g_ren);
-
-    g_shot = getenv("MUSICOS_SHOT");
+    web_canvas_watch_resize();
+    sync_canvas_size(1);
+    emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, NULL, 0,
+                                   on_window_resize);
+    draw_quad();
     return 0;
 }
 
 void present_frame(const void *pixels) {
     if (!g_tex || !pixels) return;
-    double t0 = now_ms();
-    SDL_UpdateTexture(g_tex, NULL, pixels, g_w * 4);
-    present_t_upload = now_ms() - t0;
-    present_t_swz = present_t_tex = 0;
+    present_upload_rect_bgra_pitch(pixels, g_w * 4, 0, 0, g_w, g_h);
     present_commit();
 }
 
@@ -211,38 +362,38 @@ void present_upload_rect(const void *pixels, int x, int y, int w, int h) {
 
 void present_upload_rect_pitch(const void *pixels, int pitch, int x, int y,
                                int w, int h) {
-    if (!g_tex || !pixels || w <= 0 || h <= 0) return;
-    double t0 = now_ms();
-    SDL_Rect r = { x, y, w, h };
-    SDL_UpdateTexture(g_tex, &r, pixels, pitch);
-    present_t_upload += now_ms() - t0;
+    present_upload_rect_bgra_pitch(pixels, pitch, x, y, w, h);
 }
 
 void present_upload_rect_bgra(const void *pixels, int x, int y, int w, int h) {
     present_upload_rect_bgra_pitch(pixels, w * 4, x, y, w, h);
 }
 
-/* LVGL ARGB8888 in memory is B,G,R,A on little-endian hosts, which is exactly
- * what SDL_PIXELFORMAT_ARGB8888 expects, so no swizzle is needed. */
 void present_upload_rect_bgra_pitch(const void *pixels, int pitch, int x, int y,
                                     int w, int h) {
-    if (!g_tex || !pixels || w <= 0 || h <= 0) return;
+    if (!g_ctx || !g_tex || !pixels || w <= 0 || h <= 0) return;
+    if (x < 0 || y < 0 || x + w > g_w || y + h > g_h) return;
     double t0 = now_ms();
-    SDL_Rect r = { x, y, w, h };
-    SDL_UpdateTexture(g_tex, &r, pixels, pitch);
+    emscripten_webgl_make_context_current(g_ctx);
+    glBindTexture(GL_TEXTURE_2D, g_tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, pitch > 0 ? pitch / 4 : 0);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE,
+                    pixels);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    g_tex_dirty = 1;
+    g_mip_valid = 0;
     present_t_upload += now_ms() - t0;
     present_t_swz = present_t_tex = 0;
 }
 
 void present_commit(void) {
-    if (!g_ren || !g_tex) return;
+    if (!g_ctx || !g_tex) return;
     double t0 = now_ms();
-    SDL_RenderClear(g_ren);
-    SDL_RenderCopy(g_ren, g_tex, NULL, NULL);
-    SDL_RenderPresent(g_ren);
+    sync_canvas_size(0);
+    draw_quad();
     present_t_swap = now_ms() - t0;
     present_t_draw = present_t_swap;
-    save_screenshot();
 }
 
 void present_swap(void) {
@@ -250,19 +401,20 @@ void present_swap(void) {
 }
 
 void present_close(void) {
-    if (g_tex) { SDL_DestroyTexture(g_tex); g_tex = NULL; }
-    if (g_ren) { SDL_DestroyRenderer(g_ren); g_ren = NULL; }
-    if (g_win) { SDL_DestroyWindow(g_win); g_win = NULL; }
-    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, NULL, 0, NULL);
+    if (g_ctx) {
+        emscripten_webgl_make_context_current(g_ctx);
+        if (g_tex) { glDeleteTextures(1, &g_tex); g_tex = 0; }
+        if (g_vao) { glDeleteVertexArrays(1, &g_vao); g_vao = 0; }
+        if (g_prog) { glDeleteProgram(g_prog); g_prog = 0; }
+        emscripten_webgl_destroy_context(g_ctx);
+        g_ctx = 0;
+    }
 }
 
-/* The desktop build never writes mem; keep the window alive so a debug run is
- * not disturbed if the state machine ever asks for a suspend cycle. */
-/* No EGL in the browser build: the GPU scenes are stubs and never run, but the
- * symbols must exist for a uniform scene list (P0-09). */
+/* No EGL GPU scenes in the browser build: GPU scenes are linked as stubs. */
 int present_gpu_available(void) { return 0; }
 int present_gpu_begin(void) { return -1; }
-/* No EGL here: there is no GPU frame to read back. */
 int present_gpu_readback_bgra(void *dst, int w, int h) {
     (void)dst;
     (void)w;
@@ -296,51 +448,54 @@ const char *present_bgra_mode_name(int mode) {
 }
 
 void present_reset_texture(void) {
-    if (!g_tex) return;
-    uint8_t *zero = (uint8_t *)calloc((size_t)g_w * g_h, 4);
+    if (!g_ctx || !g_tex) return;
+    emscripten_webgl_make_context_current(g_ctx);
+    uint8_t *zero = (uint8_t *)calloc((size_t)g_w * (size_t)g_h, 4);
     if (!zero) return;
-    SDL_UpdateTexture(g_tex, NULL, zero, g_w * 4);
+    glBindTexture(GL_TEXTURE_2D, g_tex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, g_w, g_h, GL_RGBA, GL_UNSIGNED_BYTE,
+                    zero);
     free(zero);
+    g_tex_dirty = 1;
+    g_mip_valid = 0;
     present_t_swz = present_t_tex = 0;
 }
 
 int present_readback_rgba(void *out, int w, int h) {
-    if (!g_ren || !g_tex || !out || w <= 0 || h <= 0) return -1;
+    if (!g_ctx || !g_tex || !out || w <= 0 || h <= 0) return -1;
+    emscripten_webgl_make_context_current(g_ctx);
 
-    /* Render into an off-screen target so the result is exactly w*h and is
-     * unaffected by window scaling / letterboxing. */
-    SDL_Texture *rt = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_ARGB8888,
-                                        SDL_TEXTUREACCESS_TARGET, w, h);
-    if (!rt) return -1;
-    uint8_t *tmp = (uint8_t *)malloc((size_t)w * h * 4);
-    if (!tmp) { SDL_DestroyTexture(rt); return -1; }
+    GLuint fbo = 0, rtex = 0;
+    glGenTextures(1, &rtex);
+    glBindTexture(GL_TEXTURE_2D, rtex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA,
+                 GL_UNSIGNED_BYTE, NULL);
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                           rtex, 0);
 
     int rc = -1;
-    if (SDL_SetRenderTarget(g_ren, rt) == 0) {
-        SDL_SetRenderDrawColor(g_ren, 0, 0, 0, 255);
-        SDL_RenderClear(g_ren);
-        if (SDL_RenderCopy(g_ren, g_tex, NULL, NULL) == 0 &&
-            SDL_RenderReadPixels(g_ren, NULL, SDL_PIXELFORMAT_ARGB8888,
-                                 tmp, w * 4) == 0) {
-            uint8_t *dst = (uint8_t *)out;
-            /* GL convention used by the device test: row 0 is the bottom. */
-            for (int y = 0; y < h; y++) {
-                const uint8_t *row = tmp + (size_t)(h - 1 - y) * w * 4;
-                for (int x = 0; x < w; x++) {
-                    const uint8_t *p = row + (size_t)x * 4;
-                    uint8_t *q = dst + ((size_t)y * w + x) * 4;
-                    q[0] = p[2];
-                    q[1] = p[1];
-                    q[2] = p[0];
-                    q[3] = p[3];
-                }
-            }
-            rc = 0;
-        }
-        SDL_SetRenderTarget(g_ren, NULL);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+        glViewport(0, 0, w, h);
+        glUseProgram(g_prog);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, g_tex);
+        glUniform1i(g_u_tex, 0);
+        glUniform2f(g_u_src_size, (float)g_w, (float)g_h);
+        glUniform2f(g_u_dst_size, (float)w, (float)h);
+        glBindVertexArray(g_vao);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glBindVertexArray(0);
+        glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, out);
+        rc = 0;
     }
 
-    free(tmp);
-    SDL_DestroyTexture(rt);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDeleteFramebuffers(1, &fbo);
+    glDeleteTextures(1, &rtex);
+    glViewport(0, 0, g_phys_w, g_phys_h);
     return rc;
 }

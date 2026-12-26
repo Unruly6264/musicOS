@@ -11,7 +11,7 @@
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-SRC=${1:-/usr/share/fonts/adobe-source-han-sans/SourceHanSansCN-Light.otf}
+SRC=${1:-/usr/share/fonts/adobe-source-han-sans/SourceHanSansCN-Regular.otf}
 OUT=$ROOT/player/platform/wasm/assets/font.otf
 VENV=$ROOT/.tmp/venv/bin/pyftsubset
 
@@ -68,7 +68,7 @@ PY
 )
 
 "$SUBSET" "$SRC" --output-file="$OUT" --unicodes="$UNICODES" \
-    --layout-features='' --no-hinting --desubroutinize --drop-tables+=DSIG
+    --layout-features='' --desubroutinize --drop-tables+=DSIG
 
 ls -lh "$OUT"
 echo "font -> $OUT"

@@ -47,7 +47,7 @@ jobs:
           path: |
             .tools/wasm-deps
             .tmp/emcache
-            .tools/SourceHanSansCN-Light.otf
+            .tools/SourceHanSansCN-Regular.otf
           key: wasm-deps-${{ steps.emver.outputs.hash }}-${{ hashFiles('scripts/wasm-deps.sh', 'scripts/patches/**') }}
           restore-keys: |
             wasm-deps-${{ steps.emver.outputs.hash }}-
@@ -63,13 +63,13 @@ jobs:
       - name: Generate subset UI font
         run: |
           mkdir -p .tools
-          if [ ! -f .tools/SourceHanSansCN-Light.otf ]; then
+          if [ ! -f .tools/SourceHanSansCN-Regular.otf ]; then
             curl -fSL --retry 3 \
-              -o .tools/SourceHanSansCN-Light.otf.part \
-              https://github.com/adobe-fonts/source-han-sans/raw/release/SubsetOTF/CN/SourceHanSansCN-Light.otf
-            mv .tools/SourceHanSansCN-Light.otf.part .tools/SourceHanSansCN-Light.otf
+              -o .tools/SourceHanSansCN-Regular.otf.part \
+              https://github.com/adobe-fonts/source-han-sans/raw/release/SubsetOTF/CN/SourceHanSansCN-Regular.otf
+            mv .tools/SourceHanSansCN-Regular.otf.part .tools/SourceHanSansCN-Regular.otf
           fi
-          ./scripts/wasm-font.sh .tools/SourceHanSansCN-Light.otf
+          ./scripts/wasm-font.sh .tools/SourceHanSansCN-Regular.otf
 
       - name: Generate CC0 synthetic demo media
         run: ./scripts/wasm-demo-synth.sh
