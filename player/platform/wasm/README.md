@@ -2,8 +2,6 @@
 
 Runs the same 480×800 LVGL UI and playback engine directly in a browser via Emscripten (`make -C player wasm`).
 
-![wasm demo](screenshot.png)
-
 ## Build
 
 Install Emscripten (on Arch Linux: `pacman -S emscripten`, toolchain under `/usr/lib/emscripten`):
