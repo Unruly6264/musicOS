@@ -775,6 +775,17 @@
       var el = document.getElementById('isolation-warn');
       if (el) el.hidden = true;
       if (window.__musicosBootFinish) window.__musicosBootFinish();
+      /* callMain() runs synchronously right after onRuntimeInitialized and
+       * initializes daemon + library before entering emscripten_set_main_loop.
+       * Defer SD restore and any queued rescan to the next tick so native
+       * exports (web_sd_rescan, etc.) are never invoked before runtime/DB init. */
+      setTimeout(function () {
+        window.__musicosReady = true;
+        if (Module.musicosSDFlushPending) Module.musicosSDFlushPending();
+        if (Module.musicosRemoteMedia && Module.musicosRemoteMedia.flushPendingFont)
+          Module.musicosRemoteMedia.flushPendingFont();
+        if (window.__musicosTriggerSDRestore) window.__musicosTriggerSDRestore();
+      }, 0);
     },
     print: function (t) { console.log(t); },
     printErr: function (t) { console.warn(t); },
@@ -823,7 +834,7 @@
           if (sdBtn) sdBtn.click();
           return;
         }
-        if (!Module.ccall) return;
+        if (!window.__musicosReady || !Module.ccall) return;
         try { Module.ccall('web_key_push', 'number', ['number'], [b.code]); }
         catch (e) { console.warn('web_key_push', e); }
       });
@@ -880,7 +891,7 @@
     var battV = document.getElementById('sim-batt-v');
     var charge = document.getElementById('sim-charge');
     var call = function (name, arg) {
-      if (!Module.ccall) return;
+      if (!window.__musicosReady || !Module.ccall) return;
       try { Module.ccall(name, 'number', ['number'], [arg | 0]); }
       catch (e) { console.warn(name, e); }
     };
@@ -935,23 +946,24 @@
       sdStatus.textContent = text;
     };
 
-    window.addEventListener('load', function () {
-      if (!Module.musicosSDRestore) return;
-      setTimeout(function () {
-        Module.musicosSDRestore().then(function (r) {
-          if (r === 'needs-permission') {
-            window.__musicosSdPending = true;
-            window.__musicosSdBtnKey = 'sdRestore';
-            sdPick.textContent = window.__musicosT('sdRestore');
-            sdStatus.setAttribute('data-i18n', 'sdNeedPerm');
-            sdStatus.textContent = window.__musicosT('sdNeedPerm');
-          } else if (r === 'restored') {
-            window.__musicosSdBtnKey = 'sdChange';
-            sdPick.textContent = window.__musicosT('sdChange');
-          }
-        });
-      }, 800);
-    });
+    var sdRestoreStarted = false;
+    window.__musicosTriggerSDRestore = function () {
+      if (sdRestoreStarted || !Module.musicosSDRestore) return;
+      sdRestoreStarted = true;
+      Module.musicosSDRestore().then(function (r) {
+        if (r === 'needs-permission') {
+          window.__musicosSdPending = true;
+          window.__musicosSdBtnKey = 'sdRestore';
+          sdPick.textContent = window.__musicosT('sdRestore');
+          sdStatus.setAttribute('data-i18n', 'sdNeedPerm');
+          sdStatus.textContent = window.__musicosT('sdNeedPerm');
+        } else if (r === 'restored') {
+          window.__musicosSdBtnKey = 'sdChange';
+          sdPick.textContent = window.__musicosT('sdChange');
+        }
+      });
+    };
+    if (window.__musicosReady) window.__musicosTriggerSDRestore();
 
     var powered = document.getElementById('sim-powered');
     var screenEl = document.getElementById('screen');

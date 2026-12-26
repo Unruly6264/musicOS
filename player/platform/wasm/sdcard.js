@@ -21,6 +21,8 @@
   var WINDOW = 256 * 1024;         /* read-ahead window per file */
 
   var state = { busy: false, files: 0, bytes: 0, mounted: false };
+  var pendingRescan = false;
+  var pendingEntries = null;
   var stats = { reads: 0, readBytes: 0, readMs: 0, opens: 0, lookups: 0, readdirs: 0, getattrs: 0 };
 
   function isZh() {
@@ -231,8 +233,30 @@
     } catch (e) { /* not mounted */ }
   }
 
+  function isRuntimeReady() {
+    return typeof window !== 'undefined' && !!window.__musicosReady && !!Module.ccall;
+  }
+
+  function runRescanNow() {
+    if (!isRuntimeReady()) {
+      pendingRescan = true;
+      return;
+    }
+    pendingRescan = false;
+    try {
+      Module.ccall('web_sd_rescan', 'number', [], []);
+    } catch (e) {
+      console.error('[sdcard] rescan failed: ' + (e && e.message) + '\n' + (e && e.stack));
+    }
+  }
+
   function mountTree(entries) {
     var FS = Module.FS;
+    if (!FS) {
+      pendingEntries = entries;
+      return;
+    }
+    pendingEntries = null;
     ensureRoot();
     state.files = entries.length;
     state.bytes = 0;
@@ -240,16 +264,30 @@
     FS.mount(SD_FS, { tree: entries }, SD_ROOT);
     state.mounted = true;
     /* Re-index so the new tracks get library entries (the files page plays
-     * through library_find_path, and the library pages need the rows). */
-    try {
-      if (Module.ccall) Module.ccall('web_sd_rescan', 'number', [], []);
-    } catch (e) { console.error('[sdcard] rescan failed: ' + (e && e.message) + '\n' + (e && e.stack)); }
+     * through library_find_path, and the library pages need the rows).
+     * Never invoke web_sd_rescan before runtime/main initialization completes:
+     * with -sASSERTIONS=1 Emscripten aborts the whole runtime. */
+    runRescanNow();
+    /* Fetch the full CJK fallback font in the background (when R2 media base is
+     * configured) so arbitrary local track titles do not render as tofu. */
+    if (Module.musicosRemoteMedia && Module.musicosRemoteMedia.ensureFullFont) {
+      Module.musicosRemoteMedia.ensureFullFont();
+    }
     report(isZh()
       ? ('SD 卡已挂载 · ' + state.files + ' 个文件 · ' + human(state.bytes))
       : ('Mounted · ' + state.files + ' files · ' + human(state.bytes)));
     console.log('[sdcard] mounted ' + SD_ROOT + ': ' + state.files + ' files, ' +
                 human(state.bytes) + ' (lazy, on-demand reads)');
   }
+
+  Module.musicosSDFlushPending = function () {
+    if (pendingEntries && Module.FS) {
+      try { mountTree(pendingEntries); }
+      catch (e) { console.error('[sdcard] deferred mount failed', e); }
+      return;
+    }
+    if (pendingRescan) runRescanNow();
+  };
 
   /* macOS hands out NFD names; the device stores NFC.  Normalise so the same
    * album shows up as one directory either way. */
@@ -353,7 +391,7 @@
   };
 
   Module.musicosMountFolder = function (files) {
-    if (state.busy || !Module.FS) return;
+    if (state.busy) return;
     state.busy = true;
     try { mountTree(fromFileList(files)); }
     catch (e) {
@@ -364,7 +402,7 @@
   };
 
   Module.musicosMountHandle = async function (dir) {
-    if (state.busy || !Module.FS) return;
+    if (state.busy) return;
     state.busy = true;
     report(isZh() ? '正在读取目录…' : 'Reading folder…');
     try {

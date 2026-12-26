@@ -17,10 +17,15 @@
   var MAX_CACHE_BYTES = 64 * 1024 * 1024;
   var DB_TARGET = '/opt3/musicOS/data/library.db';
   var LOUDNESS_TARGET = '/opt3/musicOS/data/loudness.db';
+  var FULL_FONT_TARGET = '/data/font-full.otf';
+  var DEFAULT_FULL_FONT = 'SourceHanSansCN-Regular.otf';
 
   var api = {
     active: false,
     base: '',
+    fullFontUrl: '',
+    fullFontState: 'idle', /* idle | loading | ready | failed */
+    pendingFontAttach: false,
     tracks: Object.create(null),
     cached: Object.create(null),   /* path -> { size, used } */
     cachedBytes: 0,
@@ -183,6 +188,56 @@
     startDownload(path, true);
   };
 
+  function resolveFullFontUrl() {
+    if (api.fullFontUrl) return api.fullFontUrl;
+    var base = api.base || normalizeBase(typeof window !== 'undefined' ? window.__musicosMediaBase : '');
+    if (!base) return '';
+    return resolveUrl(base, DEFAULT_FULL_FONT);
+  }
+
+  function attachFullFontNow() {
+    if (typeof window === 'undefined' || !window.__musicosReady || !Module.ccall) {
+      api.pendingFontAttach = true;
+      return false;
+    }
+    api.pendingFontAttach = false;
+    try {
+      var rc = Module.ccall('web_font_attach_fallback', 'number', ['string'], [FULL_FONT_TARGET]);
+      if (rc === 0) {
+        api.fullFontState = 'ready';
+        console.log('[remote-media] full fallback font attached');
+        return true;
+      }
+      api.fullFontState = 'failed';
+      console.warn('[remote-media] web_font_attach_fallback returned', rc);
+    } catch (e) {
+      api.fullFontState = 'failed';
+      console.warn('[remote-media] web_font_attach_fallback error:', e);
+    }
+    return false;
+  }
+
+  api.flushPendingFont = function () {
+    if (api.pendingFontAttach) attachFullFontNow();
+  };
+
+  /* On-demand full CJK font from R2 (triggered when mounting a local SD folder
+   * so arbitrary song titles never render as tofu without bloating initial load). */
+  api.ensureFullFont = function () {
+    if (api.fullFontState === 'ready' || api.fullFontState === 'loading') return;
+    var url = resolveFullFontUrl();
+    if (!url) return;
+    api.fullFontState = 'loading';
+    console.log('[remote-media] fetching full fallback font:', url);
+    fetchBytes(url, false).then(function (bytes) {
+      writeMemfs(FULL_FONT_TARGET, bytes);
+      attachFullFontNow();
+    }).catch(function (err) {
+      api.fullFontState = 'failed';
+      console.warn('[remote-media] optional full font unavailable:', err && err.message ? err.message : err);
+    });
+  };
+
   function bootstrapRemote() {
     var base = normalizeBase(typeof window !== 'undefined' ? window.__musicosMediaBase : '');
     if (!base) return;
@@ -197,6 +252,9 @@
       .then(function (manifest) {
         if (!manifest || !manifest.db || !Array.isArray(manifest.tracks) || manifest.tracks.length === 0) {
           throw new Error('invalid remote media manifest');
+        }
+        if (typeof manifest.full_font === 'string' && manifest.full_font.trim()) {
+          api.fullFontUrl = resolveUrl(base, manifest.full_font.trim());
         }
         var tasks = [];
         tasks.push(

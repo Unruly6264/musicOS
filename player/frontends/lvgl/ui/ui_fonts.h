@@ -80,6 +80,12 @@ const lv_font_t *ui_icon(int design_px);
  * always usable.  Returns 0 on success. */
 int ui_fonts_init(UiFonts *fonts, const char *font_chain);
 
+/* Appends an extra FreeType font file to the active font chain's fallback list
+ * without changing any existing lv_font_t pointer held by LVGL widgets, then
+ * refreshes active screen styles so previously missing glyphs render at once.
+ * Returns 0 on success (including if already attached), -1 on failure. */
+int ui_fonts_append_fallback(const char *path);
+
 /* Deletes the FreeType faces; safe on a zeroed struct and safe to call twice. */
 void ui_fonts_destroy(UiFonts *fonts);
 

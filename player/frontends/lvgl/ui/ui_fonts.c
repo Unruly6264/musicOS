@@ -70,7 +70,9 @@ static lv_font_t *make_face(const char *path, int px) {
                                    LV_FREETYPE_FONT_STYLE_NORMAL);
 }
 
-static const UiFonts *g_live;
+static UiFonts *g_live;
+static char g_fallback_paths[UI_FONT_CHAIN_MAX][UI_FONT_PATH_MAX];
+static int g_fallback_count;
 
 const lv_font_t *ui_icon(int design_px) {
     if (!g_live) return &lv_font_montserrat_24;
@@ -87,6 +89,7 @@ int ui_fonts_init(UiFonts *fonts, const char *font_chain) {
     if (!fonts) return -1;
     *fonts = (UiFonts){0};
     g_live = fonts;
+    g_fallback_count = 0;
 
     char paths[UI_FONT_CHAIN_MAX][UI_FONT_PATH_MAX];
     int npaths = split_chain(font_chain, paths, UI_FONT_CHAIN_MAX);
@@ -176,8 +179,53 @@ int ui_fonts_init(UiFonts *fonts, const char *font_chain) {
     return 0;
 }
 
+int ui_fonts_append_fallback(const char *path) {
+    if (!g_live || !path || !path[0]) return -1;
+    if (!g_live->freetype || g_live->chain_len <= 0) return -1;
+    for (int i = 0; i < g_fallback_count; i++) {
+        if (!strcmp(g_fallback_paths[i], path)) return 0;
+    }
+    if (g_live->chain_len >= UI_FONT_CHAIN_MAX) return -1;
+
+    const int k = ui_scale();
+    lv_font_t *faces[UI_FONT_SIZE_COUNT] = {0};
+    for (int i = 0; i < UI_FONT_SIZE_COUNT; i++) {
+        faces[i] = make_face(path, FONT_PX[i] * k);
+        if (!faces[i]) {
+            for (int j = 0; j < i; j++) lv_freetype_font_delete(faces[j]);
+            LOG_I("ui", "fallback font create failed for %s\n", path);
+            return -1;
+        }
+    }
+
+    int slot = g_live->chain_len;
+    for (int i = 0; i < UI_FONT_SIZE_COUNT; i++) {
+        tune_metrics(faces[i], FONT_LINE[i] * k, FONT_BASE[i] * k);
+        g_live->chain[slot][i] = faces[i];
+        g_live->chain[slot - 1][i]->fallback = faces[i];
+    }
+    g_live->chain_len = slot + 1;
+    if (g_fallback_count < UI_FONT_CHAIN_MAX) {
+        snprintf(g_fallback_paths[g_fallback_count], UI_FONT_PATH_MAX, "%s", path);
+        g_fallback_count++;
+    }
+
+    lv_obj_t *scr = lv_screen_active();
+    if (scr) {
+        lv_obj_refresh_style(scr, LV_PART_ANY, LV_STYLE_TEXT_FONT);
+        lv_obj_invalidate(scr);
+    }
+    LOG_I("ui", "attached fallback font: %s (chain_len=%d)\n", path,
+          g_live->chain_len);
+    return 0;
+}
+
 void ui_fonts_destroy(UiFonts *fonts) {
     if (!fonts || !fonts->freetype) return;
     delete_faces(fonts);
     fonts->freetype = 0;
+    if (g_live == fonts) {
+        g_live = NULL;
+        g_fallback_count = 0;
+    }
 }

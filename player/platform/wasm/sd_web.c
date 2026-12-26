@@ -6,6 +6,7 @@
  * path the device runs at boot.
  */
 #include "daemon/library/library.h"
+#include "frontends/lvgl/ui/ui_fonts.h"
 
 #include <emscripten.h>
 
@@ -13,4 +14,8 @@ EMSCRIPTEN_KEEPALIVE int web_sd_rescan(void) {
     /* Synchronous: the shadow filesystem lives on the main thread and a
      * scanner pthread would not see it. */
     return library_rescan_sync();
+}
+
+EMSCRIPTEN_KEEPALIVE int web_font_attach_fallback(const char *path) {
+    return ui_fonts_append_fallback(path);
 }

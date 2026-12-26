@@ -700,7 +700,7 @@ $(WASM_DIST)/index.html: $(WASM_APP_OBJS) $(WASM_LIBPLATFORM) $(WASM_BUILD)/libl
 	  -sEXIT_RUNTIME=0 -sASSERTIONS=1 \
 	  -sEXPORTED_RUNTIME_METHODS=FS,callMain,ENV,HEAPU8,ccall \
 	  -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -lGL \
-	  -sEXPORTED_FUNCTIONS=_main,_sim_set_battery,_sim_set_charger,_sim_poweroff,_sim_usb_host,_sim_usb_play,_sim_sink_push,_web_key_push,_web_sd_rescan,_web_media_on_ready \
+	  -sEXPORTED_FUNCTIONS=_main,_sim_set_battery,_sim_set_charger,_sim_poweroff,_sim_usb_host,_sim_usb_play,_sim_sink_push,_web_key_push,_web_sd_rescan,_web_font_attach_fallback,_web_media_on_ready \
 	  --shell-file platform/wasm/shell.html --pre-js platform/wasm/audio.js --pre-js platform/wasm/sdcard.js --pre-js platform/wasm/remote_media.js \
 	  --preload-file platform/wasm/assets/font.otf@/data/font.otf \
 	  --preload-file platform/wasm/demo-media/Music@/contents/Music
