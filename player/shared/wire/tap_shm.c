@@ -3,13 +3,158 @@
 #include "tap_shm.h"
 
 #include <errno.h>
-#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__EMSCRIPTEN__) || defined(MUSICOS_TAP_INPROC)
+#include <pthread.h>
+#else
+#include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
+
+#if defined(__EMSCRIPTEN__) || defined(MUSICOS_TAP_INPROC)
+
+/* Emscripten's MEMFS does not share memory across two MAP_SHARED mmaps of the
+ * same /dev/shm file (each mmap allocates an independent copy on the WASM
+ * heap), so the daemon's writes never reach the frontend reader.  WASM runs
+ * daemon and frontend in the same address space, so back named rings with an
+ * in-process registry sharing one MusicosTapShm allocation directly. */
+#define INPROC_TAP_SLOTS 8
+
+typedef struct {
+    int in_use;
+    int unlinked;
+    int refcount;
+    char name[128];
+    MusicosTapShm *shm;
+} InprocTapSlot;
+
+static pthread_mutex_t g_inproc_mu = PTHREAD_MUTEX_INITIALIZER;
+static InprocTapSlot g_inproc_slots[INPROC_TAP_SLOTS];
+
+typedef struct {
+    InprocTapSlot *slot;
+    MusicosTapShm *map;
+    size_t size;
+} TapMap;
+
+struct TapShm {
+    TapMap m;
+};
+
+struct TapReader {
+    TapMap m;
+};
+
+static int tap_norm_name(const char *name, char *out, size_t cap) {
+    if (!name || !name[0] || cap < 3) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (!strncmp(name, "/dev/shm/", 9)) name += 8;
+    if (name[0] == '/')
+        snprintf(out, cap, "%s", name);
+    else
+        snprintf(out, cap, "/%s", name);
+    return 0;
+}
+
+static InprocTapSlot *inproc_find_locked(const char *norm) {
+    for (int i = 0; i < INPROC_TAP_SLOTS; i++) {
+        if (g_inproc_slots[i].in_use && !g_inproc_slots[i].unlinked &&
+            !strcmp(g_inproc_slots[i].name, norm))
+            return &g_inproc_slots[i];
+    }
+    return NULL;
+}
+
+static InprocTapSlot *inproc_alloc_locked(void) {
+    for (int i = 0; i < INPROC_TAP_SLOTS; i++) {
+        if (!g_inproc_slots[i].in_use) return &g_inproc_slots[i];
+    }
+    return NULL;
+}
+
+static void inproc_slot_release_locked(InprocTapSlot *slot) {
+    if (!slot || !slot->in_use) return;
+    if (slot->refcount <= 0 && slot->unlinked) {
+        free(slot->shm);
+        memset(slot, 0, sizeof(*slot));
+    }
+}
+
+static int tap_map_open(const char *name, int writable, TapMap *out) {
+    if (!name || !out) {
+        errno = EINVAL;
+        return -1;
+    }
+    memset(out, 0, sizeof(*out));
+    char norm[128];
+    if (tap_norm_name(name, norm, sizeof(norm)) != 0) return -1;
+
+    pthread_mutex_lock(&g_inproc_mu);
+    InprocTapSlot *slot = inproc_find_locked(norm);
+    if (!slot) {
+        if (!writable) {
+            pthread_mutex_unlock(&g_inproc_mu);
+            errno = ENOENT;
+            return -1;
+        }
+        slot = inproc_alloc_locked();
+        if (!slot) {
+            pthread_mutex_unlock(&g_inproc_mu);
+            errno = ENOMEM;
+            return -1;
+        }
+        MusicosTapShm *shm = calloc(1, sizeof(*shm));
+        if (!shm) {
+            pthread_mutex_unlock(&g_inproc_mu);
+            errno = ENOMEM;
+            return -1;
+        }
+        slot->in_use = 1;
+        slot->unlinked = 0;
+        slot->refcount = 0;
+        snprintf(slot->name, sizeof(slot->name), "%s", norm);
+        slot->shm = shm;
+    }
+    slot->refcount++;
+    out->slot = slot;
+    out->map = slot->shm;
+    out->size = sizeof(MusicosTapShm);
+    pthread_mutex_unlock(&g_inproc_mu);
+    return 0;
+}
+
+static void tap_map_close(TapMap *m) {
+    if (!m) return;
+    if (m->slot) {
+        pthread_mutex_lock(&g_inproc_mu);
+        m->slot->refcount--;
+        inproc_slot_release_locked(m->slot);
+        pthread_mutex_unlock(&g_inproc_mu);
+    }
+    m->slot = NULL;
+    m->map = NULL;
+    m->size = 0;
+}
+
+void tap_shm_unlink(const char *name) {
+    char norm[128];
+    if (tap_norm_name(name, norm, sizeof(norm)) != 0) return;
+    pthread_mutex_lock(&g_inproc_mu);
+    InprocTapSlot *slot = inproc_find_locked(norm);
+    if (slot) {
+        slot->unlinked = 1;
+        inproc_slot_release_locked(slot);
+    }
+    pthread_mutex_unlock(&g_inproc_mu);
+}
+
+#else
 
 /* One mapping, wrapped differently by the two sides. */
 typedef struct {
@@ -74,6 +219,12 @@ static void tap_map_close(TapMap *m) {
     m->size = 0;
 }
 
+void tap_shm_unlink(const char *name) {
+    if (name) shm_unlink(name);
+}
+
+#endif
+
 TapShm *tap_shm_create(const char *name) {
     TapShm *t = calloc(1, sizeof(*t));
     if (!t) return NULL;
@@ -105,10 +256,6 @@ void tap_shm_note_clip(TapShm *t) {
     if (!t || !t->m.map) return;
     MusicosTapShm *s = t->m.map;
     atomic_fetch_add_explicit(&s->clip_seq, 1u, memory_order_release);
-}
-
-void tap_shm_unlink(const char *name) {
-    if (name) shm_unlink(name);
 }
 
 void tap_shm_publish(TapShm *t, const int16_t *pcm, int frames, int rate,
