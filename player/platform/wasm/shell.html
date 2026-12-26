@@ -141,6 +141,24 @@
     color: #fffdf8;
     transform: translateX(-2px);
   }
+  .hw.hw-left {
+    border-radius: calc(7px * var(--fit)) 0 0 calc(7px * var(--fit));
+    border: 1.7px solid var(--stroke);
+    border-right: none;
+    box-shadow: -2px 2px 0 rgba(31,29,26,.08), inset 3px 0 6px rgba(31,29,26,.06);
+    flex-direction: column;
+    gap: calc(4px * var(--fit));
+    font-size: calc(10px * var(--fit));
+    letter-spacing: .08em;
+  }
+  .hw.hw-left:active, .hw.hw-left.pressed {
+    transform: translateX(2px);
+  }
+  .hw-sd-label {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    line-height: 1;
+  }
 
   /* ---- sim panel ------------------------------------------------------- */
   #sim {
@@ -371,7 +389,7 @@
       <li data-i18n-html="liTracks">Includes a CC0 demo music library — open <b>Library</b> or <b>Files</b> to play</li>
       <li data-i18n="liTouch">Click/drag or touch directly on the 480×800 viewport</li>
       <li data-i18n-html="liWheel"><b>Mouse wheel / trackpad scroll</b> drags lists smoothly</li>
-      <li data-i18n="liButtons">Right-edge side keys work live: Power, Vol ±, Prev / Play / Next</li>
+      <li data-i18n="liButtons">Side keys work live: Power, Vol ±, Next / Play / Prev, and the left SD card slot</li>
       <li data-i18n-html="liKeys"><kbd>Space</kbd> play/pause, <kbd>←</kbd><kbd>→</kbd> prev/next, <kbd>↑</kbd><kbd>↓</kbd> volume</li>
     </ul>
     <p class="note" data-i18n="simNote">Open the Simulator pill in the bottom-left corner to test power off/reboot, battery drain &amp; charging, USB DAC host streaming, or mount a local music folder as the virtual SD card.</p>
@@ -429,7 +447,7 @@
         liTracks: 'Includes a CC0 demo music library — open <b>Library</b> or <b>Files</b> to play',
         liTouch: 'Click/drag or touch directly on the 480×800 viewport',
         liWheel: '<b>Mouse wheel / trackpad scroll</b> drags lists smoothly',
-        liButtons: 'Right-edge side keys work live: Power, Vol ±, Prev / Play / Next',
+        liButtons: 'Side keys work live: Power, Vol ±, Next / Play / Prev, and the left SD card slot',
         liKeys: '<kbd>Space</kbd> play/pause, <kbd>←</kbd><kbd>→</kbd> prev/next, <kbd>↑</kbd><kbd>↓</kbd> volume',
         simNote: 'Open the Simulator pill in the bottom-left corner to test power off/reboot, battery drain & charging, USB DAC host streaming, or mount a local music folder as the virtual SD card.',
         isoTitle: 'Unable to Start',
@@ -465,7 +483,8 @@
         hwVolDn: 'Volume −',
         hwPrev: 'Previous track',
         hwPlay: 'Play / Pause',
-        hwNext: 'Next track'
+        hwNext: 'Next track',
+        hwSd: 'SD card slot — mount local music folder'
       },
       zh: {
         pageTitle: 'musicOS · 在线体验',
@@ -476,7 +495,7 @@
         liTracks: '内置 CC0 免版权演示曲库，进入后从 <b>音乐库</b> 或 <b>文件</b> 开始播放',
         liTouch: '点击 / 拖动或触摸即可直接操作 480×800 屏幕',
         liWheel: '<b>滚轮 / 触控板滑动</b> = 顺滑拖动列表',
-        liButtons: '机身右侧按键均可直接点击：电源、音量 ±、上一首 / 播放暂停 / 下一首',
+        liButtons: '机身两侧按键均可直接点击：右侧电源、音量 ±、下一首 / 播放暂停 / 上一首，左侧 SD 卡槽挂载本地目录',
         liKeys: '<kbd>空格</kbd> 播放暂停，<kbd>←</kbd><kbd>→</kbd> 上下曲，<kbd>↑</kbd><kbd>↓</kbd> 音量',
         simNote: '左下角「模拟设备」可测试关机/重启、电量消耗与充电、USB 声卡主机推流，或直接挂载本地音乐目录作为虚拟 SD 卡。',
         isoTitle: '无法启动',
@@ -512,7 +531,8 @@
         hwVolDn: '音量 −',
         hwPrev: '上一首',
         hwPlay: '播放 / 暂停',
-        hwNext: '下一首'
+        hwNext: '下一首',
+        hwSd: 'SD 卡槽（点击挂载本地音乐目录）'
       }
     };
 
@@ -768,15 +788,16 @@
     }
   };
 
-  // ---- tactile right-edge side buttons aligned with the 540x848 sketch --
+  // ---- tactile hardware buttons aligned with the 540x848 sketch --------
   (function () {
     var HW = [
       { id: 'power', label: '⏻', key: 'hwPower', code: 116, x: 480, y: 74,  w: 30, h: 64 },
       { id: 'volup', label: '+', key: 'hwVolUp', code: 115, x: 480, y: 192, w: 30, h: 66 },
       { id: 'voldn', label: '−', key: 'hwVolDn', code: 114, x: 480, y: 274, w: 30, h: 66 },
-      { id: 'prev',  label: '⏮', key: 'hwPrev',  code: 165, x: 480, y: 400, w: 30, h: 60 },
+      { id: 'next',  label: '⏭', key: 'hwNext',  code: 163, x: 480, y: 400, w: 30, h: 60 },
       { id: 'play',  label: '⏯', key: 'hwPlay',  code: 164, x: 480, y: 476, w: 30, h: 66 },
-      { id: 'next',  label: '⏭', key: 'hwNext',  code: 163, x: 480, y: 558, w: 30, h: 60 }
+      { id: 'prev',  label: '⏮', key: 'hwPrev',  code: 165, x: 480, y: 558, w: 30, h: 60 },
+      { id: 'sd',    label: 'SD', key: 'hwSd',   side: 'left', action: 'sd', x: -12, y: 658, w: 28, h: 110 }
     ];
     var host = document.getElementById('hw-buttons');
     if (!host) return;
@@ -784,16 +805,25 @@
     HW.forEach(function (b) {
       var el = document.createElement('button');
       el.type = 'button';
-      el.className = 'hw';
+      el.className = b.side === 'left' ? 'hw hw-left' : 'hw';
       el.style.left = (b.x / 540 * 100).toFixed(4) + '%';
       el.style.top = (b.y / 848 * 100).toFixed(4) + '%';
       el.style.width = (b.w / 540 * 100).toFixed(4) + '%';
       el.style.height = (b.h / 848 * 100).toFixed(4) + '%';
-      el.textContent = b.label;
+      if (b.action === 'sd') {
+        el.innerHTML = '<span class="hw-sd-label">microSD</span>';
+      } else {
+        el.textContent = b.label;
+      }
       el.addEventListener('click', function () {
-        if (!Module.ccall) return;
         el.classList.add('pressed');
         setTimeout(function () { el.classList.remove('pressed'); }, 140);
+        if (b.action === 'sd') {
+          var sdBtn = document.getElementById('sd-pick');
+          if (sdBtn) sdBtn.click();
+          return;
+        }
+        if (!Module.ccall) return;
         try { Module.ccall('web_key_push', 'number', ['number'], [b.code]); }
         catch (e) { console.warn('web_key_push', e); }
       });

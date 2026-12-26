@@ -12,9 +12,15 @@
 /* UI volume axis: 0..120, the same index as the DAC master-volume table. */
 #define VOLUME_STATE_MAX 120
 
+#ifdef MUSICOS_WASM
+/* Browser output already sits behind the host OS and tab mixer; start loud
+ * enough that the demo is clearly audible without reaching for Vol+ first. */
+#define VOLUME_STATE_DEFAULT 110
+#else
 /* Default when no valid file exists.  This is the old 35% (0..100) mapped to
  * the raw axis: 35 * 120 / 100 = 42. */
 #define VOLUME_STATE_DEFAULT 42
+#endif
 
 /* Volume-key step.  The old hard-coded step was 5; keep it as the default so
  * existing volume.conf files (which have no step= line) behave unchanged. */
