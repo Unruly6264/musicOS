@@ -8,7 +8,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>musicOS · Live Demo</title>
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
 <style>
   :root {
     color-scheme: light;
@@ -319,13 +320,6 @@
               stroke="#24211d" stroke-width="0.95" stroke-opacity="0.65"/>
       </g>
 
-      <!-- Top brand wordmark: SONY -->
-      <g filter="url(#pencil)" transform="translate(248, 46.5) scale(1.22, 0.96)">
-        <text x="0" y="0" text-anchor="middle" fill="#1e1c19"
-              font-family="Georgia, 'Times New Roman', 'Liberation Serif', serif"
-              font-size="22" font-weight="700" letter-spacing="4.2">SONY</text>
-      </g>
-
       <!-- Continuous frosted-glass faceplate enclosing LCD (44,68 408x680) + compact chin -->
       <g filter="url(#pencil)">
         <rect x="38" y="60" width="420" height="760" rx="13" fill="#f7f4ec" stroke="#221f1c" stroke-width="1.5"/>
@@ -340,25 +334,33 @@
         <line x1="278" y1="812" x2="302" y2="786"/>
       </g>
 
-      <!-- Bottom chin branding: WALKMAN wordmark + solid W. Walkman wave logo -->
-      <g filter="url(#pencil)">
-        <text x="58" y="791" fill="#24211d"
-              font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif"
-              font-size="13.5" font-weight="700" letter-spacing="4.2">WALKMAN</text>
-        <line x1="58" y1="798" x2="178" y2="798" stroke="#2a2723" stroke-width="0.7" stroke-opacity="0.32"/>
+      <!-- Subtle pencil construction guides around bottom-right m* logo -->
+      <g stroke="#2a2723" stroke-width="0.6" stroke-linecap="round" fill="none">
+        <!-- Horizontal x-height & baseline typography guides (slight pencil overshoot) -->
+        <line x1="366" y1="771" x2="449" y2="771" stroke-opacity="0.20"/>
+        <line x1="364" y1="805.5" x2="447" y2="805.5" stroke-opacity="0.24"/>
+        <!-- Faint -17° italic slant guides aligned with m stems -->
+        <line x1="397" y1="762" x2="381" y2="814" stroke-opacity="0.16" stroke-dasharray="2.5 2.5"/>
+        <line x1="427" y1="762" x2="411" y2="814" stroke-opacity="0.16" stroke-dasharray="2.5 2.5"/>
+        <!-- Tiny compass circle & registration ticks around the 5-bar * spark -->
+        <circle cx="433.7" cy="771.1" r="9.8" stroke-opacity="0.18" stroke-dasharray="2 2"/>
+        <line x1="433.7" y1="758" x2="433.7" y2="762" stroke-opacity="0.20"/>
+        <line x1="442" y1="764" x2="449" y2="764" stroke-opacity="0.18"/>
+      </g>
 
-        <g transform="translate(360, 764) scale(0.96)">
-          <path d="M6 19.5
-                   L13.5 31
-                   C15.5 34.2 19.8 34.2 21.8 30.8
-                   L28.5 18.8
-                   C30.4 15.2 35.2 15.2 37.1 18.8
-                   L43.8 30.8
-                   C45.8 34.2 50.2 34.2 52.2 30.6
-                   L62.2 12.2"
-                stroke="#1e1c19" stroke-width="9.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-          <circle cx="62.2" cy="12.2" r="8.0" fill="#1e1c19"/>
-          <circle cx="76.5" cy="31.5" r="7.4" fill="#1e1c19"/>
+      <!-- Bottom chin branding: hand-sketched musicOS m* logo -->
+      <g filter="url(#pencil)" transform="translate(376, 749) scale(0.28)" opacity="0.42">
+        <g fill="none" stroke="#2a2723" stroke-width="16.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M 20 124 C 33 102, 46 86, 58 86 C 67 86, 66 102, 61 118 C 56 134, 44 168, 35 194"/>
+          <path d="M 56.09 132.97 C 66.95 100.75, 84 86, 101 86 C 114 86, 116 102, 110 120 C 104 138, 94 166, 86 191"/>
+          <path d="M 104.84 135.17 C 115.89 103.02, 133 86, 150 86 C 163 86, 165 102, 158 122 C 151 142, 141 168, 141 181 C 141 193, 154 192, 171 174"/>
+        </g>
+        <g fill="#2a2723" transform="translate(206 79) skewX(-17) translate(-206 -79)">
+          <rect x="181.60" y="71.00" width="6.40" height="16.00" rx="3.20"/>
+          <rect x="192.20" y="62.50" width="6.40" height="33.00" rx="3.20"/>
+          <rect x="202.80" y="57.00" width="6.40" height="44.00" rx="3.20"/>
+          <rect x="213.40" y="62.50" width="6.40" height="33.00" rx="3.20"/>
+          <rect x="224.00" y="71.00" width="6.40" height="16.00" rx="3.20"/>
         </g>
       </g>
     </svg>
