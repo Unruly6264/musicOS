@@ -18,16 +18,12 @@ An open-source Linux userland and native audio player OS for **Sony NW-ZX300A** 
 
 ## Overview
 
-musicOS reuses Sony's GPL Linux 3.10.26 kernel and stock hardware drivers loaded read-only from `/system` at runtime, replacing Sony's userland stack with a lightweight, reproducible Linux system:
+musicOS keeps Sony's stock Linux kernel and hardware drivers while replacing the userland with a clean, open-source Linux audio player system:
 
-- **Non-invasive dual boot**: `p8` initramfs with `bootui` menu (`Slot-A` / `Slot-B` / `Sony Walkman` / `Boot log` / `UMS mode` / `Shutdown`), WDT rescue guard, and standalone USB Mass Storage. Never modifies `boot0`, `p7`, `p19`, or `p28`.
-- **Read-only A/B rootfs**: Buildroot 2026.02.3 LTS + glibc on `p27` (`/opt3/musicOS/`), with persistent configuration and databases isolated from `/contents`.
-- **Split audio daemon & hot-swappable frontends**:
-  - `musicosd`: native PCM output (44.1–192 kHz, S16/S24/S32, gapless), 3.5 mm SE / 4.4 mm BTL jack detection, BS.1770 loudness normalization, hardware 5-band PEQ (CXD3778GF tone RAM), SQLite/TagLib library, and NDJSON JSON-RPC v2 over `/run/musicos/core.sock`.
-  - `musicos-shell`: full-featured LVGL 9.6 + GLES2 60 fps UI.
-  - `musicos-ui-classic`: lightweight zero-LVGL Click Wheel frontend with 3D Cover Flow, hot-swappable without interrupting playback.
-  - `libmusicos_frontend.a` + `libmusicos_wire.a` (MIT): standalone C99 SDK for third-party frontends.
-- **Connectivity**: UAC2 USB DAC (with dual-source mixing), bidirectional Bluetooth (BlueZ + BlueALSA with SBC/AAC/LDAC), onboard 2.4 GHz CONSYS Wi-Fi, Dropbear public-key SSH, pure-C AirPlay 2 Sender (`musicos-airplayd`), and Rust `musicos-webd` (React Web UI + REST API + `/mcp`).
+- **Safe dual boot & A/B updates**: A built-in boot menu lets you switch between musicOS A/B slots, stock Sony Walkman OS, and USB Mass Storage without touching stock firmware partitions.
+- **Native audio playback**: Gapless hi-res playback with 3.5 mm / 4.4 mm balanced output support, loudness normalization, hardware parametric EQ, and a local music library.
+- **Split daemon & swappable UIs**: A headless audio daemon (`musicosd`) drives hot-swappable frontends — the default touch UI (`musicos-shell`), a Click Wheel UI (`musicos-ui-classic`), or custom UIs built on the MIT C SDK.
+- **Connectivity**: USB DAC mode, bidirectional Bluetooth audio, Wi-Fi, SSH, AirPlay 2 streaming, and a built-in Web UI / MCP server.
 
 ## Repository Layout
 
