@@ -54,6 +54,8 @@ jobs:
           h="$(sha256sum \
             br2-external/board/musicos/buildroot-version \
             br2-external/configs/musicos_defconfig \
+            br2-external/package/musicos-bluez-alsa/Config.in \
+            br2-external/package/musicos-bluez-alsa/musicos-bluez-alsa.mk \
             .github/docker/br2-base.Dockerfile \
             | sha256sum | cut -c1-12)"
           echo "tag=br2-$h" >> "$GITHUB_OUTPUT"
@@ -109,6 +111,14 @@ jobs:
               export TMPDIR=/br2-tmp
               make -C "$BR_SRC" O="$OUT" BR2_EXTERNAL=/workspace/br2-external musicos_defconfig
 
+              # Compliance gate: never include Fraunhofer FDK-AAC or FFmpeg nonfree/GPL
+              # in public CI base images.
+              if grep -qE "^(BR2_PACKAGE_FDK_AAC|BR2_PACKAGE_MUSICOS_BLUEZ_ALSA_AAC|BR2_PACKAGE_FFMPEG_NONFREE|BR2_PACKAGE_FFMPEG_GPL)=y" "$OUT/.config"; then
+                echo "ERROR: Forbidden codec/license option enabled in public CI defconfig:" >&2
+                grep -E "^(BR2_PACKAGE_FDK_AAC|BR2_PACKAGE_MUSICOS_BLUEZ_ALSA_AAC|BR2_PACKAGE_FFMPEG_NONFREE|BR2_PACKAGE_FFMPEG_GPL)=y" "$OUT/.config" >&2
+                exit 1
+              fi
+
               # Build every Buildroot toolchain/target/host package except the
               # fast worktree packages (musicos-player, musicos-webd) and final
               # rootfs image assembly.
@@ -123,6 +133,35 @@ jobs:
                 BR2_EXTERNAL=/workspace/br2-external \
                 BR2_PRIMARY_SITE="$BR2_PRIMARY_SITE" \
                 -j"$(nproc)" $BASE_PKGS
+
+              # Collect third-party license texts & manifest (drop source tarballs
+              # from the base image to keep container size small).
+              make -C "$BR_SRC" O="$OUT" \
+                BR2_EXTERNAL=/workspace/br2-external \
+                BR2_PRIMARY_SITE="$BR2_PRIMARY_SITE" \
+                legal-info || true
+              if [ -f "$OUT/legal-info/manifest.csv" ]; then
+                mkdir -p "$OUT/target/usr/share/licenses/buildroot"
+                cp "$OUT/legal-info/manifest.csv" "$OUT/target/usr/share/licenses/buildroot/"
+                if [ -d "$OUT/legal-info/licenses" ]; then
+                  cp -a "$OUT/legal-info/licenses" "$OUT/target/usr/share/licenses/buildroot/"
+                fi
+              fi
+
+              # Post-build compliance gate: assert FDK-AAC is completely absent.
+              if find "$OUT/target" "$OUT/staging" -iname "*fdk-aac*" 2>/dev/null | grep -q .; then
+                echo "ERROR: fdk-aac files found in Buildroot output" >&2
+                exit 1
+              fi
+              READELF="$OUT/host/bin/arm-buildroot-linux-gnueabihf-readelf"
+              if "$READELF" -d "$OUT/target/usr/bin/bluealsa" | grep -qi "fdk-aac"; then
+                echo "ERROR: bluealsa links libfdk-aac" >&2
+                exit 1
+              fi
+              if "$READELF" -d "$OUT/target/usr/lib/libavcodec.so"* | grep -qi "fdk-aac"; then
+                echo "ERROR: libavcodec links libfdk-aac" >&2
+                exit 1
+              fi
 
               # Prune ~9.5 GB of unpacked build intermediates while retaining
               # stamps, file-lists, kconfig state, and busybox .config needed

@@ -171,6 +171,30 @@ if ! grep -q '^BR2_PACKAGE_MALI_BLOB=y' "$TARGET_DIR/../.config" 2>/dev/null; th
 	      "$TARGET_DIR/usr/lib/libGLESv2.so.2.0"
 fi
 
+# --- open-source license texts & third-party notices ----------------------
+# Ship musicOS license texts inside the rootfs so the device About -> Open
+# Source Licenses screen and distributed images carry required notices.
+LIC_DIR="$TARGET_DIR/usr/share/licenses/musicOS"
+mkdir -p "$LIC_DIR"
+for pair in \
+	"LICENSE.md:LICENSE.md" \
+	"THIRD_PARTY_NOTICES.md:THIRD_PARTY_NOTICES.md" \
+	"player/COPYING:GPL-3.0-or-later.txt" \
+	"player/LICENSE.md:PLAYER-LICENSE.md" \
+	"player/LICENSE-EXCEPTION.md:PLAYER-LICENSE-EXCEPTION.md" \
+	"player/sdk/LICENSE:SDK-MIT.txt" \
+	"player/shared/wire/LICENSE:WIRE-MIT.txt" \
+	"webd/LICENSE:WEBD-MIT.txt" \
+	"webui/LICENSE:WEBUI-MIT.txt" \
+	"LICENSES/GPL-2.0-only.txt:GPL-2.0-only.txt" \
+	"LICENSES/MIT.txt:MIT.txt"; do
+	src="$MUSICOS_DIR/${pair%%:*}"
+	dst="$LIC_DIR/${pair#*:}"
+	if [ -f "$src" ]; then
+		install -m 0644 "$src" "$dst"
+	fi
+done
+
 # --- prune build-only files ----------------------------------------------
 rm -rf "$TARGET_DIR/usr/share/man" \
        "$TARGET_DIR/usr/share/doc" \

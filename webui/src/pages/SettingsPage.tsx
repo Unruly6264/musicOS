@@ -630,6 +630,33 @@ export function SettingsPage() {
               </div>
             </section>
           )}
+
+          <section className="card">
+            <div className="card-header">
+              <h3 className="card-title">{t("settings.licensesTitle")}</h3>
+            </div>
+            <div
+              className="setting-list"
+              style={{ gap: 10, fontSize: 13, lineHeight: 1.55 }}
+            >
+              <p style={{ margin: 0 }}>{t("settings.licensesSummary")}</p>
+              <p style={{ margin: 0, color: "var(--muted)" }}>
+                {t("settings.licensesThirdParty")}
+              </p>
+              <p style={{ margin: 0 }}>
+                <a
+                  href="https://github.com/musicOS-for-walkman/musicOS/blob/main/THIRD_PARTY_NOTICES.md"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {t("settings.licensesRepo")}
+                </a>
+              </p>
+              <p style={{ margin: 0, fontSize: 12, color: "var(--muted)" }}>
+                {t("settings.licensesTrademarks")}
+              </p>
+            </div>
+          </section>
         </div>
       </div>
     </div>

@@ -86,6 +86,17 @@ jobs:
                 exit 1
               fi
 
+              # Compliance gate: refuse to publish rootfs artifacts built from
+              # a base image containing FDK-AAC or FFmpeg nonfree/GPL.
+              if grep -qE "^(BR2_PACKAGE_FDK_AAC|BR2_PACKAGE_MUSICOS_BLUEZ_ALSA_AAC|BR2_PACKAGE_FFMPEG_NONFREE|BR2_PACKAGE_FFMPEG_GPL)=y" "$OUT/.config"; then
+                echo "ERROR: Base image contains forbidden codec/license option; rebuild Rootfs Base Image first." >&2
+                exit 1
+              fi
+              if find "$OUT/target" -iname "*fdk-aac*" 2>/dev/null | grep -q .; then
+                echo "ERROR: Base image target contains fdk-aac; rebuild Rootfs Base Image first." >&2
+                exit 1
+              fi
+
               pnpm config set store-dir /ci-cache/pnpm-store
               pnpm --dir webui install --frozen-lockfile
 
@@ -104,7 +115,13 @@ jobs:
                 "$OUT/images/rootfs-a.ext4.sha256" \
                 "$OUT/images/rootfs-b.ext4.sha256" \
                 "$OUT/images/musicos-rootfs.manifest" \
+                LICENSE.md THIRD_PARTY_NOTICES.md \
                 release/zx300a/
+              cp player/COPYING release/zx300a/GPL-3.0-or-later.txt
+              cp player/LICENSE-EXCEPTION.md release/zx300a/PLAYER-LICENSE-EXCEPTION.md
+              if [ -f "$OUT/target/usr/share/licenses/buildroot/manifest.csv" ]; then
+                cp "$OUT/target/usr/share/licenses/buildroot/manifest.csv" release/zx300a/buildroot-licenses.csv
+              fi
               ls -lh release/zx300a/
 
               # --- NW-WM1A (480x854, reusing Buildroot staging tree) ---
@@ -121,7 +138,13 @@ jobs:
                 "$OUT/images/rootfs-a.ext4.sha256" \
                 "$OUT/images/rootfs-b.ext4.sha256" \
                 "$OUT/images/musicos-rootfs.manifest" \
+                LICENSE.md THIRD_PARTY_NOTICES.md \
                 release/wm1a/
+              cp player/COPYING release/wm1a/GPL-3.0-or-later.txt
+              cp player/LICENSE-EXCEPTION.md release/wm1a/PLAYER-LICENSE-EXCEPTION.md
+              if [ -f "$OUT/target/usr/share/licenses/buildroot/manifest.csv" ]; then
+                cp "$OUT/target/usr/share/licenses/buildroot/manifest.csv" release/wm1a/buildroot-licenses.csv
+              fi
 
               ! cmp -s release/zx300a/rootfs-a.ext4.sha256 release/wm1a/rootfs-a.ext4.sha256
               ls -lh release/wm1a/

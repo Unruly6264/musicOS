@@ -75,8 +75,8 @@ if [ ! -f "$PREFIX/lib/libavformat.a" ]; then
         --disable-swscale --disable-encoders --disable-muxers \
         --enable-avformat --enable-avcodec --enable-swresample \
         --enable-protocol=file \
-        --enable-demuxer=flac,mp3,mov,aac,wav,ogg,oggflac,opus,asf \
-        --enable-decoder=flac,mp3,aac,alac,mp3float,vorbis,opus,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_u8,wmav1,wmav2 \
+        --enable-demuxer=flac,mp3,mov,aac,wav,ogg,oggflac,opus \
+        --enable-decoder=flac,mp3,aac,alac,mp3float,vorbis,opus,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_u8 \
         --enable-parser=aac,flac,mpegaudio,vorbis,opus \
         --extra-cflags="-O2 -pthread -fno-strict-aliasing" \
         --extra-ldflags="-O2 -pthread"

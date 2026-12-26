@@ -78,14 +78,20 @@ BR2_PACKAGE_FFMPEG_FFMPEG=n
 BR2_PACKAGE_FFMPEG_FFPROBE=n
 BR2_PACKAGE_FFMPEG_SWSCALE=n
 BR2_PACKAGE_FFMPEG_GPL=n
-BR2_PACKAGE_FFMPEG_DECODERS="all"
-BR2_PACKAGE_FFMPEG_DEMUXERS="all"
-BR2_PACKAGE_FFMPEG_PARSERS="all"
+# BR2_PACKAGE_FFMPEG_NONFREE is not set
+# Audio-only LGPL build: disable all encoders/muxers/video/Dolby/DTS codecs.
+# Whitelist matches the audio formats handled by player/daemon/media/media.c.
+BR2_PACKAGE_FFMPEG_ENCODERS=""
+BR2_PACKAGE_FFMPEG_MUXERS=""
+BR2_PACKAGE_FFMPEG_DECODERS="flac mp3 mp3float aac alac vorbis opus wmav1 wmav2 pcm_s16le pcm_s16be pcm_s24le pcm_s24be pcm_s32le pcm_s32be pcm_f32le pcm_f32be pcm_u8"
+BR2_PACKAGE_FFMPEG_DEMUXERS="flac mp3 mov aac wav ogg asf"
+BR2_PACKAGE_FFMPEG_PARSERS="flac mpegaudio aac vorbis opus"
 BR2_PACKAGE_FFMPEG_PROTOCOLS="file"
 BR2_PACKAGE_FFMPEG_FILTERS="anull"
 BR2_PACKAGE_FFMPEG_BSFS=""
 BR2_PACKAGE_FFMPEG_INDEVS=n
 BR2_PACKAGE_FFMPEG_OUTDEVS=n
+BR2_PACKAGE_FFMPEG_EXTRACONF="--disable-network --disable-debug --disable-doc"
 BR2_PACKAGE_SQLITE=y
 # Media-library tags: TagLib reads beets ARTISTS/albumartist; libunistring
 # supplies NFKC + casefold for the no-MBID artist identity (ADR-0019).
@@ -114,6 +120,9 @@ BR2_PACKAGE_BLUEZ5_UTILS_TOOLS=y
 BR2_PACKAGE_BLUEZ5_UTILS_DEPRECATED=y
 BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_AUDIO=y
 BR2_PACKAGE_MUSICOS_BLUEZ_ALSA=y
+# FDK-AAC is opt-in for local/private builds only (GPL-incompatible + patented).
+# BR2_PACKAGE_MUSICOS_BLUEZ_ALSA_AAC is not set
+# BR2_PACKAGE_FDK_AAC is not set
 
 # Wi-Fi (ADR-0101): Open + WPA/WPA2-PSK (including WPA2/WPA3 mixed) over nl80211.
 # EAP/WPA3-SAE/WEXT are disabled by design; DHCP uses BusyBox udhcpc.

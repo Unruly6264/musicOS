@@ -5,12 +5,12 @@ This is an audit checklist, not a complete software bill of materials or legal c
 | Component | License and distribution considerations |
 | --- | --- |
 | LVGL | MIT; statically linked into the native UI. Preserve notices. |
-| FFmpeg | LGPL/GPL/nonfree options depend on configuration; the current defconfig disables GPL. Verify the actual build and LGPL relinking/source requirements as applicable. |
-| ALSA / BlueZ / BlueALSA | Separate upstream terms; musicos-bluez-alsa pins BlueALSA 4.3.1 (MIT), with FDK-AAC and LDAC enabled. |
+| FFmpeg | LGPL-2.1+ audio-only build in the default defconfig: GPL, nonfree, all encoders/muxers, video codecs, and Dolby/DTS decoders are disabled, keeping only the audio demuxers/decoders/parsers needed by the player. Verify the actual build and LGPL relinking/source requirements as applicable. |
+| ALSA / BlueZ / BlueALSA | Separate upstream terms; `musicos-bluez-alsa` pins BlueALSA 4.3.1 (MIT) with SBC and LDAC enabled by default. FDK-AAC is disabled by default (`BR2_PACKAGE_MUSICOS_BLUEZ_ALSA_AAC=n`) and blocked in public CI builds. |
 | FreeType / TagLib / libunistring / SQLite / SDL2 / SDL3 / JPEG | Separate upstream licenses and notices; audit the ARM, host and WASM artifacts separately. |
 | OpenSSL 3 | Apache-2.0; used by the C AirPlay Sender. Check actual linked version and notices. |
 | Open-vela Sony LDAC | Apache-2.0 with NOTICE (see pinned libldac package); review codec patent/trademark obligations separately. |
-| Fraunhofer FDK AAC | Special FDK license; not a general GPL-compatible license. Review the actual combined works, distribution and patent obligations. Do not assume that coexistence in one rootfs settles compatibility. |
+| Fraunhofer FDK AAC (opt-in only) | Special FDK license; **not** GPL-compatible (BlueALSA links GPL-2.0+ `libbluetooth`) and carries no patent grant. Disabled in default defconfig and rejected by CI compliance gates; if enabled locally for private use, do not redistribute the resulting binary or rootfs. |
 | Wi-Fi / Bluetooth / networking | Sony/Linux-derived modules and patches retain applicable kernel terms; WPA supplicant, iw, Dropbear, Avahi and D-Bus retain their upstream terms. |
 | Rust webd | Original code MIT; inspect Cargo.lock and licenses of actually linked crates (Tokio, Axum, Serde, getrandom, etc.). |
 | Frontend SDK / wire / IPC specification | Original code and specification MIT; preserve notices in redistributions, including statically linked clients. Audit provenance and third-party material separately. |

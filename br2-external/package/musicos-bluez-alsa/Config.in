@@ -1,5 +1,5 @@
 config BR2_PACKAGE_MUSICOS_BLUEZ_ALSA
-	bool "musicos-bluez-alsa (AAC + LDAC)"
+	bool "musicos-bluez-alsa (SBC + LDAC, optional AAC)"
 	depends on !BR2_STATIC_LIBS
 	depends on BR2_TOOLCHAIN_GCC_AT_LEAST_4_9
 	depends on BR2_TOOLCHAIN_HAS_THREADS_NPTL
@@ -14,16 +14,32 @@ config BR2_PACKAGE_MUSICOS_BLUEZ_ALSA
 	select BR2_PACKAGE_BLUEZ5_UTILS_PLUGINS_AUDIO
 	select BR2_PACKAGE_LIBGLIB2
 	select BR2_PACKAGE_SBC
-	select BR2_PACKAGE_FDK_AAC
 	select BR2_PACKAGE_LIBLDAC
 	select BR2_PACKAGE_LIBSAMPLERATE if BR2_PACKAGE_ALSA_PLUGINS
 	help
-	  musicOS BlueALSA build with AAC (FDK AAC) and LDAC (libldac)
-	  A2DP source endpoints.  This replaces Buildroot's stock
-	  bluez-alsa package, which does not expose LDAC.
+	  musicOS BlueALSA build with SBC and LDAC (libldac) A2DP
+	  endpoints.  This replaces Buildroot's stock bluez-alsa
+	  package, which does not expose LDAC.
 
-	  AAC: Fraunhofer FDK AAC; review its license before redistribution.
+	  FDK-AAC is disabled by default because the Fraunhofer FDK
+	  AAC license is GPL-incompatible (BlueALSA links GPL-2.0+
+	  libbluetooth) and requires separate AAC patent licensing.
+
 	  LDAC: Apache-2.0 libldac.
+
+if BR2_PACKAGE_MUSICOS_BLUEZ_ALSA
+
+config BR2_PACKAGE_MUSICOS_BLUEZ_ALSA_AAC
+	bool "Enable A2DP AAC via Fraunhofer FDK AAC (local/private builds only)"
+	select BR2_PACKAGE_FDK_AAC
+	help
+	  Enable AAC support in BlueALSA using Fraunhofer FDK AAC.
+
+	  WARNING: FDK AAC is incompatible with GPL-covered libraries
+	  (including BlueZ libbluetooth) and carries no patent grant.
+	  Keep this disabled in public CI artifacts and public releases.
+
+endif
 
 comment "musicos-bluez-alsa needs a toolchain w/ wchar, NPTL, C++, headers >= 3.4, dynamic library, gcc >= 4.9"
 	depends on !BR2_USE_WCHAR || !BR2_TOOLCHAIN_HAS_THREADS_NPTL || \

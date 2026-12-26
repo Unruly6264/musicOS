@@ -16,6 +16,8 @@ const SettingsPageDef SETTINGS_PAGE_DEFS[] = {
     { PAGE_ROOT, STR_SET_PAGE_ROOT, STR_NONE, build_root, refresh_root, 0, {0}, 0 },
     { PAGE_ABOUT, STR_SET_PAGE_ABOUT, STR_NONE, build_about, refresh_about, 0,
       { PAGE_ROOT }, 1 },
+    { PAGE_LICENSES, STR_SET_PAGE_LICENSES, STR_NONE, build_licenses, NULL,
+      SETTINGS_PAGE_TEXT, { PAGE_ROOT, PAGE_ABOUT }, 2 },
     { PAGE_DEVICE_INFO, STR_SET_PAGE_DEVICE_INFO, STR_NONE, build_device_info, NULL, 0,
       { PAGE_ROOT }, 1 },
     { PAGE_STORAGE, STR_SET_PAGE_STORAGE, STR_NONE, build_storage,

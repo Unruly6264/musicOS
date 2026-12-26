@@ -37,6 +37,7 @@
 typedef enum {
     PAGE_ROOT = 0,
     PAGE_ABOUT,
+    PAGE_LICENSES,
     PAGE_DEVICE_INFO,
     PAGE_STORAGE,
     PAGE_IGNORED,
@@ -572,6 +573,7 @@ void bt_preview_status(SettingsUI *s, SettingsBtStatus *out);
 
 void build_root(SettingsUI *s);
 void build_about(SettingsUI *s);
+void build_licenses(SettingsUI *s);
 void build_device_info(SettingsUI *s);
 void build_advanced(SettingsUI *s);
 void build_touch_test(SettingsUI *s);

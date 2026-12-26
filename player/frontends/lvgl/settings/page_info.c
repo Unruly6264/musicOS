@@ -299,6 +299,13 @@ void build_about(SettingsUI *s) {
     y = add_section(s, y + 12, TR(STR_SET_ABOUT_REGION));
     s->pg.about.region = add_row(s, y, 84, NULL, TR(STR_SET_ABOUT_REGION), NULL,
                               a.region, 0, NULL, NULL);
+    y += 84;
+
+    y = add_section(s, y + 12, TR(STR_SET_ABOUT_SEC_LEGAL));
+    SettingsRow lic = add_row(s, y, 92, NULL, TR(STR_SET_PAGE_LICENSES),
+                              TR(STR_SET_ABOUT_LIC_SUB), NULL, 1,
+                              nav_row_cb, s);
+    lv_obj_set_user_data(lic.row, (void *)(intptr_t)PAGE_LICENSES);
 }
 
 void refresh_about(SettingsUI *s) {

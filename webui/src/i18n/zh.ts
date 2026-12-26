@@ -350,6 +350,11 @@ export const zh = {
   "settings.displayPlaylist": "播放列表",
   "settings.displaySettings": "设置页",
   "settings.displayVisualizer": "频谱 / 磁带动画",
+  "settings.licensesTitle": "开放源代码许可",
+  "settings.licensesSummary": "musicOS 播放器核心与原生前端采用 GPL-3.0-or-later 许可（含面向 Sony 图形库的有限链接例外）；SDK、Wire 协议层、webd 与 Web 管理界面采用 MIT 许可；内核辅助模块采用 GPL-2.0-only 许可。",
+  "settings.licensesThirdParty": "系统集成了 Linux、Buildroot、BusyBox、GNU glibc、ALSA、BlueZ、BlueALSA（SBC/LDAC；公开构建不含 FDK-AAC）、FFmpeg（LGPL 纯音频构建）、LVGL、FreeType、TagLib、SQLite、OpenSSL 3、Tokio、Axum 与 React 等开源组件。",
+  "settings.licensesRepo": "源码与完整第三方许可声明",
+  "settings.licensesTrademarks": "Sony、Walkman、LDAC、Apple 与 AirPlay 商标归各自权利人所有。musicOS 与上述厂商无关联或背书关系。",
 
   // Security page
   "security.confirmRejected": "设备确认已拒绝或超时",

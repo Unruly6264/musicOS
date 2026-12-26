@@ -249,8 +249,6 @@ void back_cb(lv_event_t *e) {
     settings_ui_back((SettingsUI *)lv_event_get_user_data(e));
 }
 
-
-
 static void make_shell(SettingsUI *s, lv_obj_t *parent) {
     UiShellParams p = {
         .title = TR(STR_SET_PAGE_ROOT),
@@ -353,6 +351,8 @@ static SettingsPage page_from_name(const char *name, int *option_kind) {
     if (!strcmp(name, "ums") || !strcmp(name, "settings-ums")) return PAGE_USB;
     if (!strcmp(name, "root") || !strcmp(name, "settings")) return PAGE_ROOT;
     if (!strcmp(name, "about") || !strcmp(name, "settings-about")) return PAGE_ABOUT;
+    if (!strcmp(name, "licenses") || !strcmp(name, "license") ||
+        !strcmp(name, "settings-licenses")) return PAGE_LICENSES;
     if (!strcmp(name, "device-info") || !strcmp(name, "settings-device-info") ||
         !strcmp(name, "nvp") || !strcmp(name, "settings-nvp"))
         return PAGE_DEVICE_INFO;
@@ -485,7 +485,6 @@ SettingsUI *settings_ui_create(lv_obj_t *parent, const UiFonts *fonts,
     if (!s) return NULL;
     s->fonts = fonts;
     if (hooks) s->hooks = *hooks;
-
 
     make_shell(s, parent);
     /* The numpad is a body-sized bottom sheet.  Give it a layer below the
