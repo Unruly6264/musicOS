@@ -78,7 +78,7 @@ static void expect(lv_obj_t *root, const char *where, const char *text, int want
 /* Nothing on a page may name a radio feature when there is none. */
 static void expect_clean(lv_obj_t *root, const char *where) {
     static const char *const words[] = {
-        "Bluetooth", "BT ", "Wi-Fi", "AirPlay", "Web", "SSH", "A2DP"
+        "Bluetooth", "BT ", "Wi-Fi", "AirPlay", "Web", "SSH", "A2DP", "4.4"
     };
     if (EXPECT_WIRELESS) return;
     for (unsigned i = 0; i < sizeof(words) / sizeof(words[0]); i++)
@@ -145,6 +145,21 @@ static void test_settings(lv_obj_t *screen, const UiFonts *fonts) {
     expect(host, "advanced", TR(STR_SET_PAGE_TOUCH_TEST), 1);
     expect(host, "advanced", TR(STR_SET_ADV_SSH), EXPECT_WIRELESS);
     expect_clean(host, "advanced");
+
+    /* Every other page, except the ones that are no menu: device info (shows
+     * the factory Bluetooth MAC), licenses, logs and the touch test. */
+    static const char *const pages[] = {
+        "about", "storage", "ignored", "stats", "region-lang", "region-tz",
+        "region-time", "display", "gpu", "power", "playback", "sound",
+        "sound-balance", "loudness", "loudness-usbdac", "cal", "usb", "usb-dac",
+        "rebuild", "dim", "off", "off-power", "shutdown", "low-battery",
+        "brightness", "perf"
+    };
+    for (unsigned i = 0; i < sizeof(pages) / sizeof(pages[0]); i++) {
+        settings_ui_open(s, pages[i]);
+        CHECK(s->page != PAGE_ROOT, "no page called \"%s\"", pages[i]);
+        expect_clean(host, pages[i]);
+    }
 
     /* A hidden page cannot be reached by name either. */
     static const struct { const char *name; SettingsPage page; } direct[] = {

@@ -365,7 +365,11 @@ void build_sound(SettingsUI *s) {
                        : 0;
         char value[24];
         loud_target_text(value, sizeof(value), lufs);
-        const char *sub = k_loud_route_sub[i] != STR_NONE ? TR(k_loud_route_sub[i]) : NULL;
+        /* The subtitle lists 4.4 mm and Bluetooth; with neither there is only
+         * the 3.5 mm jack and nothing to tell apart. */
+        const char *sub = (MUSICOS_FEATURE_WIRELESS || MUSICOS_FEATURE_BALANCED) &&
+                          k_loud_route_sub[i] != STR_NONE
+                              ? TR(k_loud_route_sub[i]) : NULL;
         int rh = sub ? 96 : 84;
         SettingsRow r = add_row(s, y, rh, LV_SYMBOL_AUDIO,
                                 TR(k_loud_route_title[i]),
