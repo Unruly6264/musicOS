@@ -7,7 +7,8 @@
 set -eu
 
 SRC=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-T=$(mktemp -d)
+mkdir -p "$SRC/../.tmp"
+T=$(mktemp -d "$SRC/../.tmp/guard-test.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE 2>/dev/null || true
