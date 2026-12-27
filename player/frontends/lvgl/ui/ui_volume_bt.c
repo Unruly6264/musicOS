@@ -18,6 +18,7 @@
 #include "musicos_frontend/mf_client.h"
 #include "musicos_frontend/mf_commands.h"
 #include "shared/i18n.h"
+#include "shared/platform.h"
 #include "shared/log.h"
 #include "frontends/lvgl/settings/settings.h"
 #include "frontends/lvgl/btsink/btsink.h"
@@ -292,18 +293,21 @@ void bt_open_flow(PlayerUI *ui, int target) {
  * local playback share one source of truth. */
 void player_ui_set_bt_indicator(PlayerUI *ui, int on, int active) {
     if (!ui) return;
+    if (!MUSICOS_FEATURE_WIRELESS) on = active = 0;
     statusbar_set_bt(ui->statusbar, on, active);
     player_ui_statusbar_dirty();
 }
 
 void player_ui_set_wifi_indicator(PlayerUI *ui, int on, int connected) {
     if (!ui) return;
+    if (!MUSICOS_FEATURE_WIRELESS) on = connected = 0;
     statusbar_set_wifi(ui->statusbar, on, connected);
     player_ui_statusbar_dirty();
 }
 
 void player_ui_set_airplay_indicator(PlayerUI *ui, int active) {
     if (!ui) return;
+    if (!MUSICOS_FEATURE_WIRELESS) active = 0;
     statusbar_set_airplay(ui->statusbar, active);
     player_ui_statusbar_dirty();
 }

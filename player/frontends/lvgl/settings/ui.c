@@ -510,7 +510,7 @@ void settings_ui_open(SettingsUI *s, const char *page) {
     if (!s) return;
     int option_kind = OPT_DIM;
     s->ums_preview = page && (!strcmp(page, "ums") || !strcmp(page, "settings-ums"));
-    SettingsPage target = page_from_name(page, &option_kind);
+    SettingsPage target = settings_page_or_root(page_from_name(page, &option_kind));
     if (target == PAGE_OPTION) s->option_kind = option_kind;
     if (target == PAGE_LOUDNESS_TARGET) {
         /* The picker is per route; let --dump and --settings pick one with

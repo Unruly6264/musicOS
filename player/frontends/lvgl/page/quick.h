@@ -57,7 +57,8 @@ void quick_menu_set_tile_sub(QuickMenu *m, int index, const char *text);
 /* Tile title, for the prototype toast fallback. */
 const char *quick_menu_tile_name(const QuickMenu *m, int index);
 
-/* Header strip and individual tiles, for GPU scenes. */
+/* Header strip and individual tiles, for GPU scenes.  The count includes tiles
+ * this player model does not have; quick_menu_tile() returns NULL for those. */
 lv_obj_t *quick_menu_header(QuickMenu *m);
 int quick_menu_tile_count(const QuickMenu *m);
 lv_obj_t *quick_menu_tile(QuickMenu *m, int index);

@@ -10,6 +10,12 @@
 
 #define CLASSIC_PREFS_NS "classic"
 
+/* Same switch as shared/platform.h, which this frontend must not include;
+ * player/Makefile passes 0 for DEVICE=a55. */
+#ifndef MUSICOS_FEATURE_WIRELESS
+#define MUSICOS_FEATURE_WIRELESS 1
+#endif
+
 static const char *const k_theme_vals[] = { "silver", "black" };
 static const char *const k_theme_labels[] = { "Silver", "Black" };
 
@@ -124,6 +130,9 @@ void classic_prefs_cycle_clicker(ClassicApp *app, uint32_t now_ms) {
     if (!app || !app->mf) return;
     ClassicClickerMode next =
         (ClassicClickerMode)(((int)app->clicker_mode + 1) % 4);
+    /* The remaining modes only add Bluetooth and AirPlay. */
+    if (!MUSICOS_FEATURE_WIRELESS && next > CLASSIC_CLICKER_WIRED)
+        next = CLASSIC_CLICKER_OFF;
     app->clicker_mode = next;
     sync_daemon_sfx(app, next);
 

@@ -358,6 +358,8 @@ void build_sound(SettingsUI *s) {
     y += 84;
 
     for (int i = 0; i < SETTINGS_LOUDNESS_ROUTES; i++) {
+        if (!MUSICOS_FEATURE_WIRELESS &&
+            k_loud_route_title[i] == STR_SET_PAGE_BT_SINK) continue;
         int lufs = s->hooks.get_loudness_target
                        ? s->hooks.get_loudness_target(s->hooks.ctx, i)
                        : 0;

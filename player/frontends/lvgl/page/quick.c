@@ -1,6 +1,7 @@
 /* page_quick.c - see page_quick.h. */
 #include "frontends/lvgl/page/quick.h"
 #include "shared/i18n.h"
+#include "shared/platform.h"
 #include "frontends/lvgl/ui/assets/airplay_icon.h"
 #include "frontends/lvgl/ui/ui_theme.h"
 #include "frontends/lvgl/ui/ui_widgets.h"
@@ -49,6 +50,12 @@ static const char *const TILE_SYMBOLS[TILE_COUNT] = {
     LV_SYMBOL_USB, LV_SYMBOL_BLUETOOTH, LV_SYMBOL_POWER, LV_SYMBOL_VOLUME_MID,
     UI_ICON_AIRPLAY
 };
+
+/* Tile indices are fixed (ui.c dispatches by them); a hidden tile is never
+ * created and the remaining ones close the gap. */
+static int tile_available(int idx) {
+    return MUSICOS_FEATURE_WIRELESS || (idx != 3 && idx != 7 && idx != 10);
+}
 
 static void tile_cb(lv_event_t *e) {
     QuickMenu *m = (QuickMenu *)lv_event_get_user_data(e);
@@ -140,10 +147,12 @@ QuickMenu *quick_menu_create(lv_obj_t *parent, const UiFonts *fonts,
     lv_obj_set_scroll_dir(m->tiles, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(m->tiles, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_style_pad_bottom(m->tiles, 16, 0);
-    for (int i = 0; i < TILE_COUNT; i++) {
-        int col = i & 1;
-        int row = i >> 1;
+    for (int i = 0, slot = 0; i < TILE_COUNT; i++) {
+        if (!tile_available(i)) continue;
+        int col = slot & 1;
+        int row = slot >> 1;
         make_tile(m, i, col ? 221 : 0, row * 114);
+        slot++;
     }
     return m;
 }

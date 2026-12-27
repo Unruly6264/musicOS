@@ -1,0 +1,187 @@
+/* wireless_ui_test.c - MUSICOS_FEATURE_WIRELESS really decides what is shown.
+ *
+ * Builds the real home menu and the real settings pages on a headless LVGL
+ * display and reads the text of every label.  The same source runs for each
+ * DEVICE: with the switch off (a55) no Bluetooth, Wi-Fi, AirPlay or Web entry
+ * may be left; with it on (zx300a, wm1a) every one of them must still be there.
+ *
+ *   make wireless-ui-test DEVICE=a55
+ *   make wireless-ui-test DEVICE=zx300a
+ */
+#include "frontends/lvgl/page/quick.h"
+#include "frontends/lvgl/settings/internal.h"
+#include "shared/i18n.h"
+#include "shared/platform.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifndef EXPECT_WIRELESS
+#error "the Makefile passes EXPECT_WIRELESS per DEVICE"
+#endif
+
+static int failures;
+#define CHECK(c, ...) do { if (!(c)) { \
+    printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); \
+    printf("\n"); failures++; } } while (0)
+
+/* The app layer is linked but never started, so the panel and input backend
+ * behind it is only a set of names.  Reaching one is a bug in this test. */
+#define NO_PLATFORM(name) \
+    void name(void) { printf("FAIL called " #name "\n"); exit(1); }
+NO_PLATFORM(mp_input_close)
+NO_PLATFORM(mp_input_fd)
+NO_PLATFORM(mp_input_idle)
+NO_PLATFORM(mp_input_init)
+NO_PLATFORM(mp_input_key_fd)
+NO_PLATFORM(mp_input_poll)
+NO_PLATFORM(mp_input_set_key_grab)
+NO_PLATFORM(mp_input_should_quit)
+NO_PLATFORM(mp_input_touch_trace)
+NO_PLATFORM(present_commit)
+NO_PLATFORM(present_gpu_available)
+NO_PLATFORM(present_gpu_frames)
+NO_PLATFORM(present_gpu_readback_bgra)
+NO_PLATFORM(present_panel_off)
+NO_PLATFORM(present_panel_on)
+NO_PLATFORM(present_reinit)
+NO_PLATFORM(present_t_draw)
+NO_PLATFORM(present_t_swap)
+NO_PLATFORM(present_upload_rect_bgra)
+NO_PLATFORM(present_upload_rect_bgra_pitch)
+
+static uint8_t draw_buf[UI_SCREEN_W * 40 * 4];
+
+static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
+    (void)a; (void)px;
+    lv_display_flush_ready(d);
+}
+
+/* Labels only: icons are private-use glyphs or images. */
+static int has_text(lv_obj_t *o, const char *needle) {
+    if (lv_obj_check_type(o, &lv_label_class)) {
+        const char *t = lv_label_get_text(o);
+        if (t && strstr(t, needle)) return 1;
+    }
+    uint32_t n = lv_obj_get_child_count(o);
+    for (uint32_t i = 0; i < n; i++)
+        if (has_text(lv_obj_get_child(o, (int32_t)i), needle)) return 1;
+    return 0;
+}
+
+static void expect(lv_obj_t *root, const char *where, const char *text, int want) {
+    CHECK(has_text(root, text) == want, "%s: \"%s\" %s", where, text,
+          want ? "is missing" : "is still shown");
+}
+
+/* Nothing on a page may name a radio feature when there is none. */
+static void expect_clean(lv_obj_t *root, const char *where) {
+    static const char *const words[] = {
+        "Bluetooth", "BT ", "Wi-Fi", "AirPlay", "Web", "SSH", "A2DP"
+    };
+    if (EXPECT_WIRELESS) return;
+    for (unsigned i = 0; i < sizeof(words) / sizeof(words[0]); i++)
+        expect(root, where, words[i], 0);
+}
+
+static void test_home(lv_obj_t *screen, const UiFonts *fonts) {
+    QuickMenu *m = quick_menu_create(screen, fonts, NULL);
+    lv_obj_t *tiles = quick_menu_tiles(m);
+    static const int radio[] = { 3, 7, 10 };
+    int shown = 0;
+
+    expect(tiles, "home", TR(STR_HOME_TILE_BT), EXPECT_WIRELESS);
+    expect(tiles, "home", TR(STR_HOME_TILE_BTSINK), EXPECT_WIRELESS);
+    expect(tiles, "home", TR(STR_HOME_TILE_AIRPLAY), EXPECT_WIRELESS);
+    expect(tiles, "home", TR(STR_HOME_TILE_USBDAC), 1);
+    expect(tiles, "home", TR(STR_HOME_TILE_SETTINGS), 1);
+    expect(tiles, "home", TR(STR_POWER_TITLE), 1);
+    expect_clean(tiles, "home");
+    for (unsigned i = 0; i < 3; i++)
+        CHECK((quick_menu_tile(m, radio[i]) != NULL) == EXPECT_WIRELESS,
+              "tile %d", radio[i]);
+
+    /* The 1 s refresh writes to every index, also to tiles that do not exist. */
+    for (int i = 0; i < quick_menu_tile_count(m); i++)
+        quick_menu_set_tile_sub(m, i, "status");
+
+    /* The visible tiles fill the two columns in order, without a hole. */
+    lv_obj_update_layout(screen);
+    for (int i = 0; i < quick_menu_tile_count(m); i++) {
+        lv_obj_t *t = quick_menu_tile(m, i);
+        if (!t) continue;
+        CHECK(lv_obj_get_x(t) == ((shown & 1) ? 221 : 0) &&
+              lv_obj_get_y(t) == (shown >> 1) * 114,
+              "tile %d at %d,%d", i, (int)lv_obj_get_x(t), (int)lv_obj_get_y(t));
+        shown++;
+    }
+    CHECK(shown == (EXPECT_WIRELESS ? 11 : 8), "%d tiles", shown);
+}
+
+static void test_settings(lv_obj_t *screen, const UiFonts *fonts) {
+    SettingsUI *s = settings_ui_create(screen, fonts, NULL);
+    lv_obj_t *host = settings_ui_host(s);
+
+    settings_ui_open(s, "root");
+    expect(host, "root", TR(STR_SET_PAGE_USB), 1);
+    expect(host, "root", TR(STR_SET_PAGE_SOUND), 1);
+    expect(host, "root", TR(STR_SET_PAGE_BLUETOOTH), EXPECT_WIRELESS);
+    expect(host, "root", TR(STR_SET_PAGE_WIFI), EXPECT_WIRELESS);
+    expect(host, "root", TR(STR_SET_PAGE_AIRPLAY), EXPECT_WIRELESS);
+    expect(host, "root", TR(STR_SET_PAGE_WEB), EXPECT_WIRELESS);
+    expect_clean(host, "root");
+
+    settings_ui_open(s, "sound");
+    expect(host, "sound", TR(STR_SET_PAGE_USB_DAC), 1);
+    expect(host, "sound", TR(STR_SET_PAGE_BT_SINK), EXPECT_WIRELESS);
+
+    settings_ui_open(s, "region");
+    expect(host, "region", TR(STR_SET_REGION_MANUAL_TIME), 1);
+    expect(host, "region", TR(STR_SET_REGION_NTP_NOW), EXPECT_WIRELESS);
+    expect_clean(host, "region");
+
+    settings_ui_open(s, "advanced");
+    expect(host, "advanced", TR(STR_SET_PAGE_TOUCH_TEST), 1);
+    expect(host, "advanced", TR(STR_SET_ADV_SSH), EXPECT_WIRELESS);
+    expect_clean(host, "advanced");
+
+    /* A hidden page cannot be reached by name either. */
+    static const struct { const char *name; SettingsPage page; } direct[] = {
+        { "bluetooth", PAGE_BLUETOOTH }, { "bt-pair", PAGE_BT_PAIR },
+        { "bt-source", PAGE_BT_SOURCE }, { "bt-sink", PAGE_BT_SINK },
+        { "bt-codec", PAGE_BT_CODEC }, { "bt-auto-off", PAGE_BT_AUTO_OFF },
+        { "wifi", PAGE_WIFI }, { "airplay", PAGE_AIRPLAY }, { "web", PAGE_WEB },
+    };
+    for (unsigned i = 0; i < sizeof(direct) / sizeof(direct[0]); i++) {
+        settings_ui_open(s, direct[i].name);
+        CHECK(s->page == (EXPECT_WIRELESS ? direct[i].page : PAGE_ROOT),
+              "open \"%s\" -> page %d", direct[i].name, (int)s->page);
+    }
+    settings_ui_open(s, "usb");
+    CHECK(s->page == PAGE_USB, "open \"usb\" -> page %d", (int)s->page);
+    settings_ui_tick(s);
+}
+
+int main(void) {
+    CHECK(MUSICOS_FEATURE_WIRELESS == EXPECT_WIRELESS,
+          "MUSICOS_FEATURE_WIRELESS is %d", MUSICOS_FEATURE_WIRELESS);
+    lv_init();
+    lv_display_t *d = lv_display_create(UI_SCREEN_W, UI_SCREEN_H);
+    lv_display_set_flush_cb(d, flush_cb);
+    lv_display_set_buffers(d, draw_buf, NULL, sizeof(draw_buf),
+                           LV_DISPLAY_RENDER_MODE_PARTIAL);
+    i18n_set_lang(I18N_LANG_EN_US);
+
+    static UiFonts fonts;
+    ui_fonts_init(&fonts, "");
+    test_home(lv_screen_active(), &fonts);
+    test_settings(lv_screen_active(), &fonts);
+
+    if (failures) {
+        printf("wireless_ui_test: %d failure(s)\n", failures);
+        return 1;
+    }
+    printf("wireless_ui_test: OK (wireless %s)\n", EXPECT_WIRELESS ? "shown" : "hidden");
+    return 0;
+}

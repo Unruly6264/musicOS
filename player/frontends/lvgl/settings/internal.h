@@ -137,6 +137,7 @@ extern const SettingsPageDef SETTINGS_PAGE_DEFS[];
 extern const unsigned SETTINGS_PAGE_DEF_COUNT;
 
 const SettingsPageDef *settings_page_def(SettingsPage page);
+SettingsPage settings_page_or_root(SettingsPage page);
 int settings_bt_equal(const SettingsBtStatus *a, const SettingsBtStatus *b);
 
 #ifdef MUSICOS_HOST

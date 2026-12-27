@@ -23,6 +23,13 @@
 #define MUSICOS_FEATURE_BALANCED    1
 #endif
 
+/* Bluetooth, Wi-Fi, AirPlay and Web entries in the UI.  Also a property of the
+ * player model: 0 hides them (and what only works over Wi-Fi: SSH, NTP), the
+ * pages, the daemon and the RPC protocol stay compiled in. */
+#ifndef MUSICOS_FEATURE_WIRELESS
+#define MUSICOS_FEATURE_WIRELESS    1
+#endif
+
 #if defined(MUSICOS_SIM)
 /* Virtual device (ADR-0059): the capability exists, the backend is a state
  * machine in sim/ instead of a kernel interface.  Host and wasm both use this

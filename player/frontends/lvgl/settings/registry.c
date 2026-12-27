@@ -97,6 +97,16 @@ const SettingsPageDef *settings_page_def(SettingsPage page) {
     return NULL;
 }
 
+/* Opening a hidden page by name ("airplay", "bt-pair") lands on the root. */
+SettingsPage settings_page_or_root(SettingsPage page) {
+    const SettingsPageDef *def = settings_page_def(page);
+    const unsigned wireless = SETTINGS_PAGE_BT | SETTINGS_PAGE_WIFI |
+                              SETTINGS_PAGE_AIRPLAY | SETTINGS_PAGE_WEB;
+    if (!MUSICOS_FEATURE_WIRELESS && def && (def->flags & wireless))
+        return PAGE_ROOT;
+    return page;
+}
+
 /* The tick rebuilt the whole page whenever any of nine scalars moved, but
  * ignored the per-device rows: a device that paired/connected without changing
  * device_count kept its old label.  Compare what the page actually renders. */

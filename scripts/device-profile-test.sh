@@ -40,6 +40,13 @@ for v in CFLAGS HOST_CFLAGS WASM_FLAGS; do
 	check "a55: no 4.4 mm in $v"       has a55 $v -DMUSICOS_FEATURE_BALANCED=0
 	check "zx300a: 4.4 mm kept in $v"  not has zx300a $v -DMUSICOS_FEATURE_BALANCED=0
 done
+# Which entries that hides is checked on the real pages: make wireless-ui-test.
+for v in CFLAGS HOST_CFLAGS WASM_FLAGS CLASSIC_CFLAGS CLASSIC_DEV_CFLAGS; do
+	check "a55: no wireless UI in $v"  has a55 $v -DMUSICOS_FEATURE_WIRELESS=0
+	for d in zx300a wm1a; do
+		check "$d: wireless UI kept in $v" not has $d $v -DMUSICOS_FEATURE_WIRELESS=0
+	done
+done
 check "a55: separate build dirs"       is a55 BUILD build-a55
 check "a55: separate host dir"         is a55 HOST_BUILD build-host-a55
 check "a55: separate wasm dir"         is a55 WASM_BUILD build-wasm-a55

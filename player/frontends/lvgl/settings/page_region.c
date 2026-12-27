@@ -174,6 +174,12 @@ void build_region(SettingsUI *s) {
     lv_obj_set_user_data(manual.row, (void *)(intptr_t)PAGE_REGION_TIME);
     y += 84 + 16;
 
+    /* Time sync needs Wi-Fi; without it the clock is set by hand. */
+    if (!MUSICOS_FEATURE_WIRELESS) {
+        ui_obj_new(s->host, 0, y, 1, 16);
+        return;
+    }
+
     y = add_section(s, y, TR(STR_SET_REGION_SEC_NTP));
     SettingsRow nauto = add_row(s, y, 84, NULL, TR(STR_SET_REGION_NTP_AUTO),
                                 NULL, NULL, 0,

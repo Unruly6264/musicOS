@@ -3,7 +3,7 @@
 #   make fetch       download pinned LVGL into third_party/lvgl
 #   make             build the split ARM stack (daemon, launcher, shell, ctl)
 #   make DEVICE=wm1a build the 480x854 NW-WM1A layout
-#   make DEVICE=a55  build the 480x800 NW-A55 profile (no 4.4 mm output)
+#   make DEVICE=a55  build the 480x800 NW-A55 profile (no 4.4 mm output, no wireless UI)
 #   make host        build ./musicos-player-host (desktop in-process debug shell)
 #   make wasm        build the browser shell (in-process daemon bridge)
 #   make DEBUG=1     ARM build with the 2 s fps/timing report (not for rootfs)
@@ -24,7 +24,7 @@ PANEL_H    ?= 800
 endif
 # Hardware differences every target needs (device, desktop and wasm), so the
 # simulator shows the same UI as the player.  Defaults: shared/platform.h.
-PROFILE_FLAGS := $(if $(filter a55,$(DEVICE)),-DMUSICOS_FEATURE_BALANCED=0)
+PROFILE_FLAGS := $(if $(filter a55,$(DEVICE)),-DMUSICOS_FEATURE_BALANCED=0 -DMUSICOS_FEATURE_WIRELESS=0)
 # Suffix of the per-device build directories; zx300a keeps the plain names.
 DEVICE_SUFFIX := $(if $(filter zx300a,$(DEVICE)),,-$(DEVICE))
 
@@ -264,7 +264,7 @@ $(EGL_STUB_STAMP): ../scripts/gen-egl-stub.sh platform/include/musicos_platform/
 
 clean:
 	rm -rf build build-wm1a build-a55 build-host build-host-wm1a build-host-a55 build-host-asan build-wasm build-wasm-a55 dist .tmp
-	rm -f $(HOST_BIN) musicos-player-host-wm1a musicos-player-host-a55 musicos-ui-ref-host musicos-ui-classic-host 	      musicos-shell-host musicos-shell-min-host musicosd-host musicos-airplayd-host musicos-ctl 	      $(REF_DEV_BIN) $(CLASSIC_DEV_BIN) $(CLASSIC_WHEEL_TEST_BIN) $(RPC_TEST_BIN) $(RPC_INPROC_TEST_BIN) $(MF_TEST_BIN) 	      $(TAP_LIVE_TEST_BIN) $(SESSION_TEST_BIN) $(TAP_TEST_BIN) 	      $(LAUNCHER_TEST_BIN) $(JSON_TEST_BIN) $(PNG_TEST_BIN) $(ARTWORK_TEST_BIN) 	      $(SETTINGS_TEST_BIN) $(SETTINGS_FEATURES_TEST_BIN) $(POWER_TEST_BIN) $(WIFI_TEST_BIN) $(AIRPLAY_TEST_BIN) $(DISPLAY_CONFIG_TEST_BIN) $(JACK_TEST_BIN) 	      $(AUDIO_TEST_BIN) $(MIX_ENGINE_TEST_BIN) $(SINK_TEST_BIN) 	      $(VOLUME_TEST_BIN) $(LOUDNESS_TARGET_TEST_BIN) $(VOLUME_CAL_TEST_BIN) 	      $(TONE_TEST_BIN) $(LOUDNESS_CALC_TEST_BIN) $(LOUDNESS_TEST_BIN) 	      $(MIX_TEST_BIN) $(VOLUME_FADER_TEST_BIN) $(VISUALIZER_TEST_BIN) 	      $(EQ_TEST_BIN) $(QUEUE_ORDER_TEST_BIN) $(AUDIO_POLICY_TEST_BIN) 	      $(RATE_PROBE_BIN) $(RATE_PROBE_HOST_BIN) $(PLATFORM_TEST_BIN)
+	rm -f $(HOST_BIN) musicos-player-host-wm1a musicos-player-host-a55 musicos-ui-ref-host musicos-ui-classic-host 	      musicos-shell-host musicos-shell-min-host musicosd-host musicos-airplayd-host musicos-ctl 	      $(REF_DEV_BIN) $(CLASSIC_DEV_BIN) $(CLASSIC_WHEEL_TEST_BIN) $(RPC_TEST_BIN) $(RPC_INPROC_TEST_BIN) $(MF_TEST_BIN) 	      $(TAP_LIVE_TEST_BIN) $(SESSION_TEST_BIN) $(TAP_TEST_BIN) 	      $(LAUNCHER_TEST_BIN) $(JSON_TEST_BIN) $(PNG_TEST_BIN) $(ARTWORK_TEST_BIN) 	      $(SETTINGS_TEST_BIN) $(SETTINGS_FEATURES_TEST_BIN) $(POWER_TEST_BIN) $(WIFI_TEST_BIN) $(AIRPLAY_TEST_BIN) $(DISPLAY_CONFIG_TEST_BIN) $(JACK_TEST_BIN) 	      $(AUDIO_TEST_BIN) $(MIX_ENGINE_TEST_BIN) $(SINK_TEST_BIN) 	      $(VOLUME_TEST_BIN) $(LOUDNESS_TARGET_TEST_BIN) $(VOLUME_CAL_TEST_BIN) 	      $(TONE_TEST_BIN) $(LOUDNESS_CALC_TEST_BIN) $(LOUDNESS_TEST_BIN) 	      $(MIX_TEST_BIN) $(VOLUME_FADER_TEST_BIN) $(VISUALIZER_TEST_BIN) 	      $(EQ_TEST_BIN) $(QUEUE_ORDER_TEST_BIN) $(AUDIO_POLICY_TEST_BIN) 	      $(RATE_PROBE_BIN) $(RATE_PROBE_HOST_BIN) $(PLATFORM_TEST_BIN) wireless_ui_test wireless_ui_test-wm1a wireless_ui_test-a55
 	rm -f *.rgba *.ppm sdlaudio.raw
 
 # ---------------------------------------------------------------------------
@@ -1303,7 +1303,7 @@ CLASSIC_HEADERS := $(wildcard frontends/classic/*.h)
 CLASSIC_BUILD   := $(HOST_BUILD)/classic
 CLASSIC_OBJS    := $(patsubst %.c,$(CLASSIC_BUILD)/%.o,$(CLASSIC_SRCS))
 CLASSIC_CFLAGS  := $(SAN_FLAGS) -O2 -g -std=c99 -Wall -Wextra -Werror \
-                   -D_GNU_SOURCE -DMUSICOS_HOST -DMUSICOS_PANEL_H=$(PANEL_H) \
+                   -D_GNU_SOURCE -DMUSICOS_HOST -DMUSICOS_PANEL_H=$(PANEL_H) $(PROFILE_FLAGS) \
                    -Isdk/include -Ishared/wire/include -Iplatform/include \
                    $(shell pkg-config --cflags freetype2)
 CLASSIC_LDLIBS  := $(SAN_LDFLAGS) $(shell pkg-config --libs sdl3 freetype2 glesv2 egl) \
@@ -1325,7 +1325,7 @@ CLASSIC_DEV_OBJS   := $(patsubst %.c,$(BUILD)/classic/%.o,$(CLASSIC_SRCS))
 CLASSIC_DEV_CFLAGS := -O3 -g0 -std=c99 -Wall -Wextra -Werror \
                       -march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard \
                       -ffunction-sections -fdata-sections \
-                      -D_GNU_SOURCE -DMUSICOS_DEVICE -DMUSICOS_PANEL_H=$(PANEL_H) \
+                      -D_GNU_SOURCE -DMUSICOS_DEVICE -DMUSICOS_PANEL_H=$(PANEL_H) $(PROFILE_FLAGS) \
                       -Isdk/include -Ishared/wire/include -Iplatform/include \
                       $(FT_CPPFLAGS)
 
@@ -1575,6 +1575,22 @@ settings-features-test: tests/settings_features_test.c platform/inproc/inproc_br
 	  $(HOST_BUILD)/daemon/audio/out_sdl_daemon.o $(DAEMON_HOST_SIM) \
 	  $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE) $(HOST_LDLIBS)
 	./$(SETTINGS_FEATURES_TEST_BIN)
+
+# The real pages on a headless LVGL display, once per DEVICE: which wireless
+# entries the UI offers.  GPU scenes are stubbed as in the wasm build, so this
+# needs FreeType but no display, EGL or SDL.
+WIRELESS_UI_TEST_BIN  := wireless_ui_test$(DEVICE_SUFFIX)
+WIRELESS_UI_TEST_SRCS := $(filter-out $(HOST_GPU_SRCS) frontends/lvgl/app/musicos_shell_ui_main.c,$(SHELL_UI_SRCS)) \
+                         $(WASM_GPU_SRCS)
+WIRELESS_UI_TEST_OBJS := $(patsubst %.c,$(HOST_BUILD)/shellui/%.o,$(WIRELESS_UI_TEST_SRCS))
+
+wireless-ui-test: tests/wireless_ui_test.c $(WIRELESS_UI_TEST_OBJS) $(HOST_LIBFRONTEND) $(HOST_LIBWIRE) $(HOST_BUILD)/liblvgl.a
+	$(HOST_CC) $(HOST_CFLAGS) $(HOST_FRONTEND_INCLUDES) \
+	  -DEXPECT_WIRELESS=$(if $(filter a55,$(DEVICE)),0,1) \
+	  -o $(WIRELESS_UI_TEST_BIN) tests/wireless_ui_test.c $(WIRELESS_UI_TEST_OBJS) \
+	  $(HOST_LIBFRONTEND) $(HOST_LIBWIRE) $(HOST_BUILD)/liblvgl.a \
+	  $(shell pkg-config --libs freetype2) -lz -lpthread -lm
+	./$(WIRELESS_UI_TEST_BIN)
 
 FRONTEND_PREFS_TEST_BIN := frontend_prefs_test
 

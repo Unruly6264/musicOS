@@ -201,6 +201,7 @@ void build_root(SettingsUI *s) {
                 1, nav_row_cb, s);
     lv_obj_set_user_data(r.row, (void *)(intptr_t)PAGE_USB);
     y += rh;
+    if (!MUSICOS_FEATURE_WIRELESS) return;
 
     r = add_row(s, y, rh, LV_SYMBOL_BLUETOOTH, TR(STR_SET_PAGE_BLUETOOTH),
                 NULL,
@@ -383,17 +384,19 @@ void build_advanced(SettingsUI *s) {
     lv_obj_set_user_data(r.row, (void *)(intptr_t)OPT_PERF_MODE);
     y += 100;
 
-    y = add_section(s, y, TR(STR_SET_ADV_SEC_WIRELESS));
-    char ssh_sub[96];
-    ssh_format_sub(&s->wifi, ssh_sub, sizeof(ssh_sub));
-    SettingsRow sr = add_row(s, y, 108, LV_SYMBOL_WIFI, TR(STR_SET_ADV_SSH),
-                             ssh_sub, NULL, 0, NULL, NULL);
-    ui_label_dot(sr.title, 260, 34, LV_TEXT_ALIGN_LEFT);
-    ui_label_dot(sr.sub, 300, 28, LV_TEXT_ALIGN_LEFT);
-    s->pg.advanced.ssh_row = sr;
-    s->pg.advanced.ssh_switch = settings_make_switch(s, &sr, s->wifi.ssh_enabled,
-                                                     ssh_switch_cb);
-    y += 124;
+    if (MUSICOS_FEATURE_WIRELESS) {
+        y = add_section(s, y, TR(STR_SET_ADV_SEC_WIRELESS));
+        char ssh_sub[96];
+        ssh_format_sub(&s->wifi, ssh_sub, sizeof(ssh_sub));
+        SettingsRow sr = add_row(s, y, 108, LV_SYMBOL_WIFI, TR(STR_SET_ADV_SSH),
+                                 ssh_sub, NULL, 0, NULL, NULL);
+        ui_label_dot(sr.title, 260, 34, LV_TEXT_ALIGN_LEFT);
+        ui_label_dot(sr.sub, 300, 28, LV_TEXT_ALIGN_LEFT);
+        s->pg.advanced.ssh_row = sr;
+        s->pg.advanced.ssh_switch = settings_make_switch(
+            s, &sr, s->wifi.ssh_enabled, ssh_switch_cb);
+        y += 124;
+    }
 
     y = add_section(s, y, TR(STR_SET_ADV_SEC_CAPS));
     add_row(s, y, 84, LV_SYMBOL_SD_CARD, TR(STR_SET_ADV_EXT4),
