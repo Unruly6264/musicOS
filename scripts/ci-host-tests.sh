@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Host unit and protocol tests, as run by .github/workflows/nw-a55.yml.
+#
+#   scripts/ci-host-tests.sh <device> [repository root]
+#
+# The root may be another checkout, so that the authors' code gets exactly the
+# same tests.  Every test runs even if an earlier one fails; the list of
+# failures is printed at the end.
+#
+# Not here: launcher, ref and shell-render tests need a display, session and
+# tap-live tests need a sound device.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+device=${1:?usage: ci-host-tests.sh <device> [repository root]}
+cd "${2:-$here/..}"
+
+make -C player -j"$(nproc)" daemon-host ctl DEVICE="$device"
+# rpc-test and mf-test need a library with real tracks.
+python3 "$here/make-test-library.py" player
+
+failed=
+run() {
+  echo "::group::$1"
+  timeout 600 "${@:2}" || failed="$failed $1"
+  echo "::endgroup::"
+}
+for t in airplay artwork audio-policy classic-wheel eq frontend-prefs \
+         jack json loudness-calc loudness-target loudness mf mix \
+         platform png queue-order rpc settings settings-features \
+         sfx-shm sink tap tone visualizer volume volume-cal \
+         volume-fader wifi; do
+  run "$t" make -C player "$t-test" DEVICE="$device"
+done
+# These targets only build the test.
+for t in audio display-config mix-engine power; do
+  run "$t (build)" make -C player "$t-test" DEVICE="$device"
+  run "$t" env -C player "./${t//-/_}_test"
+done
+run bootui-ums make -C bootui test
+if [ -n "$failed" ]; then
+  echo "::error::failed ($device):$failed"
+  exit 1
+fi
+echo "ci-host-tests: OK ($device)"
