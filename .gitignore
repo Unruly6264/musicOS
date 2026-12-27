@@ -35,3 +35,20 @@ webui/dist/
 
 # TypeScript build cache
 *.tsbuildinfo
+
+# NW-A55 port: device backups, Sony/MediaTek files and audio tables, never committed
+backup/
+/firmware/
+*.img
+*.bin
+*.dump
+*.UPG
+*.upg
+*.ko
+*.tbl
+# secrets
+.env
+*.pem
+*.key
+# macOS
+.DS_Store
