@@ -114,6 +114,11 @@ check "a55: no leftover Wi-Fi modules" not test -e "$T/target/usr/lib/musicos/wi
 check "a55: no leftover EQ module"     not test -e "$T/target/usr/lib/musicos/cxd3778gf_tone_apply.ko"
 check "a55: no leftover EQ tool"       not test -e "$T/target/usr/bin/musicos-eq-stock"
 
+# Nothing on the player may override the default UI language, which is English
+# (make default-lang-test checks the default itself).
+check "no language set in the rootfs"  not grep -rqE 'MUSICOS_LANG|locale=|--lang' \
+	"$ROOT/br2-external/board/musicos/rootfs-overlay" "$ROOT/initramfs/root"
+
 # --- model name read from /etc/musicos-release ----------------------------
 cat >"$T/id.c" <<'C'
 #include "airplayd/sender_internal.h"

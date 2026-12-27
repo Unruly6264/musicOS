@@ -74,4 +74,6 @@ sfx_shm_test
 frontend_prefs_test
 wireless_ui_test
 wireless_ui_test-*
+default_lang_test
+default_lang_test-*
 *.dSYM/

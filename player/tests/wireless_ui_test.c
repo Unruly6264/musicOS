@@ -6,6 +6,9 @@
  * may be left; with it on (zx300a, wm1a) every one of them must still be there.
  * The Equalizer tile follows MUSICOS_FEATURE_EQ the same way.
  *
+ * The language is the one an unconfigured player starts with, and no page may
+ * then show Chinese, except the list to pick a language from.
+ *
  *   make wireless-ui-test DEVICE=a55
  *   make wireless-ui-test DEVICE=zx300a
  */
@@ -13,6 +16,7 @@
 #include "frontends/lvgl/settings/internal.h"
 #include "shared/i18n.h"
 #include "shared/platform.h"
+#include "shared/region_config.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -76,8 +80,25 @@ static void expect(lv_obj_t *root, const char *where, const char *text, int want
           want ? "is missing" : "is still shown");
 }
 
+/* U+3000..U+9FFF; the icons are private-use glyphs above that. */
+static const char *find_cjk(lv_obj_t *o) {
+    if (lv_obj_check_type(o, &lv_label_class)) {
+        const char *t = lv_label_get_text(o);
+        for (const char *p = t; p && *p; p++)
+            if ((unsigned char)*p >= 0xE3 && (unsigned char)*p <= 0xE9) return t;
+    }
+    uint32_t n = lv_obj_get_child_count(o);
+    for (uint32_t i = 0; i < n; i++) {
+        const char *t = find_cjk(lv_obj_get_child(o, (int32_t)i));
+        if (t) return t;
+    }
+    return NULL;
+}
+
 /* Nothing on a page may name a radio feature when there is none. */
 static void expect_clean(lv_obj_t *root, const char *where) {
+    const char *cjk = strcmp(where, "region-lang") ? find_cjk(root) : NULL;
+    CHECK(!cjk, "%s: \"%s\" is not English", where, cjk);
     static const char *const words[] = {
         "Bluetooth", "BT ", "Wi-Fi", "AirPlay", "Web", "SSH", "A2DP", "4.4"
     };
@@ -191,7 +212,10 @@ int main(void) {
     lv_display_set_flush_cb(d, flush_cb);
     lv_display_set_buffers(d, draw_buf, NULL, sizeof(draw_buf),
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
-    i18n_set_lang(I18N_LANG_EN_US);
+    RegionConfig region;
+    region_config_defaults(&region);
+    unsetenv("MUSICOS_LANG");
+    i18n_init_from_env(NULL, region.locale);
 
     static UiFonts fonts;
     ui_fonts_init(&fonts, "");

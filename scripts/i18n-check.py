@@ -8,7 +8,9 @@ Checks:
      - matching printf format specifiers between zh and en
      - matching {0}..{3} placeholder sets for I18N_TOKEN entries
   2. With --strict-cjk: reports any remaining hardcoded CJK string literals
-     outside player/shared/i18n/ and tests/.
+     outside player/shared/i18n/ and tests/, and any CJK in the boot menu
+     and in the scripts a player runs: neither has a catalog, so whatever they
+     print is what every user gets.
 """
 from __future__ import annotations
 
@@ -122,6 +124,22 @@ def scan_cjk(dirs: list[str]) -> list[str]:
     return hits
 
 
+def scan_boot_text() -> list[str]:
+    """CJK outside comments in the init scripts, which print to screen and logs."""
+    hits: list[str] = []
+    for sub in ("initramfs/root", "br2-external/board/musicos/rootfs-overlay"):
+        for dp, _, fns in os.walk(os.path.join(ROOT, sub)):
+            for fn in sorted(fns):
+                p = os.path.join(dp, fn)
+                if os.path.islink(p):
+                    continue
+                text = open(p, encoding="utf-8", errors="ignore").read()
+                for lineno, line in enumerate(text.splitlines(), 1):
+                    if not line.lstrip().startswith("#") and CJK_RE.search(line):
+                        hits.append(f"{os.path.relpath(p, ROOT)}:{lineno}: {line.strip()}")
+    return hits
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--strict-cjk", action="store_true",
@@ -139,7 +157,8 @@ def main() -> int:
             "player/daemon",
             "player/airplayd",
             "player/platform/sim",
-        ])
+            "bootui",
+        ]) + scan_boot_text()
         for h in hits[:40]:
             print(f"CJK: {h}", file=sys.stderr)
         if len(hits) > 40:
