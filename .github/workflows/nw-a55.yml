@@ -1,0 +1,210 @@
+name: NW-A55 Checks
+
+# Checks for the NW-A55 port.  Builds nothing that can be installed: the ARM
+# binaries link against Debian instead of the Buildroot rootfs, only prove that
+# the code compiles, and are not uploaded.  The rootfs image is a later stage.
+
+on:
+  push:
+    branches: [nw-a55]
+  workflow_dispatch:
+
+concurrency:
+  group: nw-a55-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  guard:
+    name: No private files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Look for device dumps, vendor files and keys
+        run: python3 scripts/guard-private-files.py --tree HEAD
+
+  lint:
+    name: Lint and script tests
+    needs: guard
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    timeout-minutes: 30
+    steps:
+      - name: Install tools
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q
+          apt-get install -yq --no-install-recommends \
+            gcc g++ make git python3 pkg-config ca-certificates curl \
+            libsdl3-dev libfreetype-dev libgles-dev libegl-dev libssl-dev \
+            libavformat-dev libavcodec-dev libswresample-dev libavutil-dev \
+            libsqlite3-dev libjpeg-dev libtag-dev libunistring-dev zlib1g-dev
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch pinned LVGL
+        run: ./player/scripts/fetch-lvgl.sh
+
+      # First: test builds left in player/ would be reported as violations.
+      - name: Architecture rules
+        run: make -C player -j"$(nproc)" lint
+
+      - name: Strings and languages
+        if: ${{ !cancelled() }}
+        run: python3 scripts/i18n-check.py --strict-cjk
+
+      - name: Device profiles
+        if: ${{ !cancelled() }}
+        run: ./scripts/device-profile-test.sh
+
+      - name: Private file guard
+        if: ${{ !cancelled() }}
+        run: ./scripts/guard-private-files-test.sh
+
+  test:
+    name: C tests (${{ matrix.device }})
+    needs: guard
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [a55, zx300a, wm1a]
+    env:
+      DEVICE: ${{ matrix.device }}
+    steps:
+      - name: Install tools
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q
+          apt-get install -yq --no-install-recommends \
+            gcc g++ make git python3 pkg-config ca-certificates curl \
+            libsdl3-dev libfreetype-dev libgles-dev libegl-dev libssl-dev \
+            libavformat-dev libavcodec-dev libswresample-dev libavutil-dev \
+            libsqlite3-dev libjpeg-dev libtag-dev libunistring-dev zlib1g-dev
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch pinned LVGL
+        run: ./player/scripts/fetch-lvgl.sh
+
+      - name: Default language
+        run: make -C player default-lang-test DEVICE="$DEVICE"
+
+      - name: Entries shown by the UI
+        if: ${{ !cancelled() }}
+        run: make -C player -j"$(nproc)" wireless-ui-test DEVICE="$DEVICE"
+
+      # Every test runs even if an earlier one fails; the list is at the end.
+      # Not here: launcher, ref and shell-render tests need a display, session
+      # and tap-live tests need a sound device.
+      - name: Unit and protocol tests
+        if: ${{ !cancelled() }}
+        run: |
+          make -C player -j"$(nproc)" daemon-host DEVICE="$DEVICE"
+          failed=
+          run() {
+            echo "::group::$1"
+            timeout 600 "${@:2}" || failed="$failed $1"
+            echo "::endgroup::"
+          }
+          for t in airplay artwork audio-policy classic-wheel eq frontend-prefs \
+                   jack json loudness-calc loudness-target loudness mf mix \
+                   platform png queue-order rpc settings settings-features \
+                   sfx-shm sink tap tone visualizer volume volume-cal \
+                   volume-fader wifi; do
+            run "$t" make -C player "$t-test" DEVICE="$DEVICE"
+          done
+          # These targets only build the test.
+          for t in audio display-config mix-engine power; do
+            run "$t (build)" make -C player "$t-test" DEVICE="$DEVICE"
+            run "$t" env -C player "./${t//-/_}_test"
+          done
+          run bootui-ums make -C bootui test
+          if [ -n "$failed" ]; then
+            echo "::error::failed ($DEVICE):$failed"
+            exit 1
+          fi
+
+  arm:
+    name: ARM compile (${{ matrix.device }})
+    needs: guard
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { device: a55, panel_h: 800 }
+          - { device: zx300a, panel_h: 800 }
+          - { device: wm1a, panel_h: 854 }
+    env:
+      DEVICE: ${{ matrix.device }}
+      PANEL_H: ${{ matrix.panel_h }}
+    steps:
+      # Debian instead of the authors' Buildroot base image, which is private.
+      - name: Install ARM compiler and libraries
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          dpkg --add-architecture armhf
+          apt-get update -q
+          apt-get install -yq --no-install-recommends \
+            gcc-arm-linux-gnueabihf g++-arm-linux-gnueabihf make git python3 \
+            ca-certificates curl \
+            libc6-dev:armhf libfreetype-dev:armhf libavformat-dev:armhf \
+            libavcodec-dev:armhf libswresample-dev:armhf libavutil-dev:armhf \
+            libsqlite3-dev:armhf libjpeg-dev:armhf libtag-dev:armhf \
+            libunistring-dev:armhf libgio-2.0-dev:armhf libasound2-dev:armhf \
+            libssl-dev:armhf zlib1g-dev:armhf
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch pinned LVGL
+        run: ./player/scripts/fetch-lvgl.sh
+
+      - name: Compile player and boot menu
+        run: |
+          # The Makefile expects a sysroot with usr/include and usr/lib.
+          sysroot=/opt/armhf-sysroot
+          mkdir -p "$sysroot/usr"
+          ln -s /usr/include "$sysroot/usr/include"
+          ln -s /usr/lib/arm-linux-gnueabihf "$sysroot/usr/lib"
+          arm=arm-linux-gnueabihf
+          make -C player -j"$(nproc)" DEVICE="$DEVICE" BUILD=build-arm \
+            STAGING="$sysroot" CROSS_CC=$arm-gcc CROSS_CXX=$arm-g++ \
+            CROSS_AR=$arm-ar CROSS_NM=$arm-nm \
+            daemon airplayd-dev launcher-dev shell-dev ui-classic-dev ctl-dev
+          make -C bootui bootui CROSS_CC=$arm-gcc PANEL_H="$PANEL_H" \
+            EGL_LIBS=../player/build-arm/egl-stub
+
+      - name: Check that the result is ARM hard-float code
+        run: |
+          cd player/build-arm
+          for f in musicosd musicos-airplayd musicos-launcher.arm musicos-shell.arm \
+                   musicos-ui-classic.arm musicos-ctl.arm ../../bootui/bootui; do
+            arm-linux-gnueabihf-readelf -h "$f" | grep -q 'Machine: *ARM$'
+            arm-linux-gnueabihf-readelf -A "$f" | grep -q 'Tag_ABI_VFP_args: VFP registers'
+            echo "ok $f"
+          done
