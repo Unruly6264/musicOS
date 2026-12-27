@@ -3,7 +3,7 @@
 #   make fetch       download pinned LVGL into third_party/lvgl
 #   make             build the split ARM stack (daemon, launcher, shell, ctl)
 #   make DEVICE=wm1a build the 480x854 NW-WM1A layout
-#   make DEVICE=a55  build the 480x800 NW-A55 profile (no 4.4 mm output, no wireless UI)
+#   make DEVICE=a55  build the 480x800 NW-A55 profile (no 4.4 mm output, no wireless or EQ UI)
 #   make host        build ./musicos-player-host (desktop in-process debug shell)
 #   make wasm        build the browser shell (in-process daemon bridge)
 #   make DEBUG=1     ARM build with the 2 s fps/timing report (not for rootfs)
@@ -24,7 +24,7 @@ PANEL_H    ?= 800
 endif
 # Hardware differences every target needs (device, desktop and wasm), so the
 # simulator shows the same UI as the player.  Defaults: shared/platform.h.
-PROFILE_FLAGS := $(if $(filter a55,$(DEVICE)),-DMUSICOS_FEATURE_BALANCED=0 -DMUSICOS_FEATURE_WIRELESS=0)
+PROFILE_FLAGS := $(if $(filter a55,$(DEVICE)),-DMUSICOS_FEATURE_BALANCED=0 -DMUSICOS_FEATURE_WIRELESS=0 -DMUSICOS_FEATURE_EQ=0)
 # Suffix of the per-device build directories; zx300a keeps the plain names.
 DEVICE_SUFFIX := $(if $(filter zx300a,$(DEVICE)),,-$(DEVICE))
 
@@ -1577,7 +1577,7 @@ settings-features-test: tests/settings_features_test.c platform/inproc/inproc_br
 	./$(SETTINGS_FEATURES_TEST_BIN)
 
 # The real pages on a headless LVGL display, once per DEVICE: which wireless
-# entries the UI offers.  GPU scenes are stubbed as in the wasm build, so this
+# and EQ entries the UI offers.  GPU scenes are stubbed as in the wasm build, so this
 # needs FreeType but no display, EGL or SDL.
 WIRELESS_UI_TEST_BIN  := wireless_ui_test$(DEVICE_SUFFIX)
 WIRELESS_UI_TEST_SRCS := $(filter-out $(HOST_GPU_SRCS) frontends/lvgl/app/musicos_shell_ui_main.c,$(SHELL_UI_SRCS)) \
@@ -1587,6 +1587,7 @@ WIRELESS_UI_TEST_OBJS := $(patsubst %.c,$(HOST_BUILD)/shellui/%.o,$(WIRELESS_UI_
 wireless-ui-test: tests/wireless_ui_test.c $(WIRELESS_UI_TEST_OBJS) $(HOST_LIBFRONTEND) $(HOST_LIBWIRE) $(HOST_BUILD)/liblvgl.a
 	$(HOST_CC) $(HOST_CFLAGS) $(HOST_FRONTEND_INCLUDES) \
 	  -DEXPECT_WIRELESS=$(if $(filter a55,$(DEVICE)),0,1) \
+	  -DEXPECT_EQ=$(if $(filter a55,$(DEVICE)),0,1) \
 	  -o $(WIRELESS_UI_TEST_BIN) tests/wireless_ui_test.c $(WIRELESS_UI_TEST_OBJS) \
 	  $(HOST_LIBFRONTEND) $(HOST_LIBWIRE) $(HOST_BUILD)/liblvgl.a \
 	  $(shell pkg-config --libs freetype2) -lz -lpthread -lm

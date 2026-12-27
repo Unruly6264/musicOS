@@ -54,6 +54,7 @@ static const char *const TILE_SYMBOLS[TILE_COUNT] = {
 /* Tile indices are fixed (ui.c dispatches by them); a hidden tile is never
  * created and the remaining ones close the gap. */
 static int tile_available(int idx) {
+    if (idx == 9) return MUSICOS_FEATURE_EQ;
     return MUSICOS_FEATURE_WIRELESS || (idx != 3 && idx != 7 && idx != 10);
 }
 

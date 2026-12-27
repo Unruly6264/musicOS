@@ -30,6 +30,12 @@
 #define MUSICOS_FEATURE_WIRELESS    1
 #endif
 
+/* Equalizer entry in the UI.  The EQ is hardware only (CXD3778GF tone RAM, set
+ * up by S89eq); 0 hides its home tile on a model whose image has no S89eq. */
+#ifndef MUSICOS_FEATURE_EQ
+#define MUSICOS_FEATURE_EQ          1
+#endif
+
 #if defined(MUSICOS_SIM)
 /* Virtual device (ADR-0059): the capability exists, the backend is a state
  * machine in sim/ instead of a kernel interface.  Host and wasm both use this

@@ -43,8 +43,10 @@ done
 # Which entries that hides is checked on the real pages: make wireless-ui-test.
 for v in CFLAGS HOST_CFLAGS WASM_FLAGS CLASSIC_CFLAGS CLASSIC_DEV_CFLAGS; do
 	check "a55: no wireless UI in $v"  has a55 $v -DMUSICOS_FEATURE_WIRELESS=0
+	check "a55: no EQ UI in $v"        has a55 $v -DMUSICOS_FEATURE_EQ=0
 	for d in zx300a wm1a; do
 		check "$d: wireless UI kept in $v" not has $d $v -DMUSICOS_FEATURE_WIRELESS=0
+		check "$d: EQ UI kept in $v"   not has $d $v -DMUSICOS_FEATURE_EQ=0
 	done
 done
 check "a55: separate build dirs"       is a55 BUILD build-a55

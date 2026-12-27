@@ -1,9 +1,10 @@
-/* wireless_ui_test.c - MUSICOS_FEATURE_WIRELESS really decides what is shown.
+/* wireless_ui_test.c - MUSICOS_FEATURE_WIRELESS and _EQ decide what is shown.
  *
  * Builds the real home menu and the real settings pages on a headless LVGL
  * display and reads the text of every label.  The same source runs for each
  * DEVICE: with the switch off (a55) no Bluetooth, Wi-Fi, AirPlay or Web entry
  * may be left; with it on (zx300a, wm1a) every one of them must still be there.
+ * The Equalizer tile follows MUSICOS_FEATURE_EQ the same way.
  *
  *   make wireless-ui-test DEVICE=a55
  *   make wireless-ui-test DEVICE=zx300a
@@ -17,8 +18,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifndef EXPECT_WIRELESS
-#error "the Makefile passes EXPECT_WIRELESS per DEVICE"
+#if !defined(EXPECT_WIRELESS) || !defined(EXPECT_EQ)
+#error "the Makefile passes EXPECT_WIRELESS and EXPECT_EQ per DEVICE"
 #endif
 
 static int failures;
@@ -94,6 +95,7 @@ static void test_home(lv_obj_t *screen, const UiFonts *fonts) {
     expect(tiles, "home", TR(STR_HOME_TILE_BT), EXPECT_WIRELESS);
     expect(tiles, "home", TR(STR_HOME_TILE_BTSINK), EXPECT_WIRELESS);
     expect(tiles, "home", TR(STR_HOME_TILE_AIRPLAY), EXPECT_WIRELESS);
+    expect(tiles, "home", TR(STR_HOME_TILE_EQ), EXPECT_EQ);
     expect(tiles, "home", TR(STR_HOME_TILE_USBDAC), 1);
     expect(tiles, "home", TR(STR_HOME_TILE_SETTINGS), 1);
     expect(tiles, "home", TR(STR_POWER_TITLE), 1);
@@ -101,6 +103,7 @@ static void test_home(lv_obj_t *screen, const UiFonts *fonts) {
     for (unsigned i = 0; i < 3; i++)
         CHECK((quick_menu_tile(m, radio[i]) != NULL) == EXPECT_WIRELESS,
               "tile %d", radio[i]);
+    CHECK((quick_menu_tile(m, 9) != NULL) == EXPECT_EQ, "tile 9");
 
     /* The 1 s refresh writes to every index, also to tiles that do not exist. */
     for (int i = 0; i < quick_menu_tile_count(m); i++)
@@ -116,7 +119,7 @@ static void test_home(lv_obj_t *screen, const UiFonts *fonts) {
               "tile %d at %d,%d", i, (int)lv_obj_get_x(t), (int)lv_obj_get_y(t));
         shown++;
     }
-    CHECK(shown == (EXPECT_WIRELESS ? 11 : 8), "%d tiles", shown);
+    CHECK(shown == 7 + (EXPECT_WIRELESS ? 3 : 0) + (EXPECT_EQ ? 1 : 0), "%d tiles", shown);
 }
 
 static void test_settings(lv_obj_t *screen, const UiFonts *fonts) {
@@ -181,6 +184,8 @@ static void test_settings(lv_obj_t *screen, const UiFonts *fonts) {
 int main(void) {
     CHECK(MUSICOS_FEATURE_WIRELESS == EXPECT_WIRELESS,
           "MUSICOS_FEATURE_WIRELESS is %d", MUSICOS_FEATURE_WIRELESS);
+    CHECK(MUSICOS_FEATURE_EQ == EXPECT_EQ,
+          "MUSICOS_FEATURE_EQ is %d", MUSICOS_FEATURE_EQ);
     lv_init();
     lv_display_t *d = lv_display_create(UI_SCREEN_W, UI_SCREEN_H);
     lv_display_set_flush_cb(d, flush_cb);
@@ -197,6 +202,7 @@ int main(void) {
         printf("wireless_ui_test: %d failure(s)\n", failures);
         return 1;
     }
-    printf("wireless_ui_test: OK (wireless %s)\n", EXPECT_WIRELESS ? "shown" : "hidden");
+    printf("wireless_ui_test: OK (wireless %s, EQ %s)\n",
+           EXPECT_WIRELESS ? "shown" : "hidden", EXPECT_EQ ? "shown" : "hidden");
     return 0;
 }
