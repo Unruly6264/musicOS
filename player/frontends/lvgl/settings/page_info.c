@@ -433,7 +433,7 @@ void build_advanced(SettingsUI *s) {
         y = add_section(s, y, TR(STR_SET_ADV_SEC_CAL));
         char cal_value[16];
         snprintf(cal_value, sizeof(cal_value), "%d/%d",
-                 ui_volume_cal_saved_count(), VOLUME_CAL_ROUTE_COUNT);
+                 ui_volume_cal_saved_count(), VOLUME_CAL_ROUTE_UI_COUNT);
         s->pg.sound.advanced_cal = add_row(
             s, y, 84, LV_SYMBOL_AUDIO, TR(STR_SET_PAGE_CAL),
             NULL, cal_value, 1,
@@ -521,7 +521,7 @@ void refresh_advanced(SettingsUI *s) {
     if (s->pg.sound.advanced_cal.value) {
         char cal[16];
         snprintf(cal, sizeof(cal), "%d/%d", ui_volume_cal_saved_count(),
-                 VOLUME_CAL_ROUTE_COUNT);
+                 VOLUME_CAL_ROUTE_UI_COUNT);
         ui_label_set_if_changed(s->pg.sound.advanced_cal.value, cal);
     }
     if (s->pg.advanced.ssh_row.sub) {

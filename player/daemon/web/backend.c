@@ -131,6 +131,8 @@ static void refresh_hostname(void) {
 static const char *device_model_str(void) {
 #if defined(MUSICOS_DEVICE_WM1A)
     return "NW-WM1A";
+#elif defined(MUSICOS_DEVICE_A55)
+    return "NW-A55";
 #else
     return "NW-ZX300A";
 #endif

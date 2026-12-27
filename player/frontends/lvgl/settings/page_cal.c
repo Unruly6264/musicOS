@@ -55,7 +55,7 @@ static void cal_refresh_labels(SettingsUI *s) {
     SettingsCal *c = &s->cal;
     char buf[128];
 
-    for (int r = 0; r < VOLUME_CAL_ROUTE_COUNT; r++) {
+    for (int r = 0; r < VOLUME_CAL_ROUTE_UI_COUNT; r++) {
         if (!c->route_rows[r].value) continue;
         VolumeCalCurve curve;
         int saved = ui_volume_cal_load((VolumeCalRoute)r, &curve) == 0;
@@ -121,7 +121,7 @@ static void cal_route_cb(lv_event_t *e) {
     SettingsUI *s = (SettingsUI *)lv_event_get_user_data(e);
     lv_obj_t *row = lv_event_get_current_target_obj(e);
     int route = (int)(intptr_t)lv_obj_get_user_data(row);
-    if (!s || route < 0 || route >= VOLUME_CAL_ROUTE_COUNT) return;
+    if (!s || route < 0 || route >= VOLUME_CAL_ROUTE_UI_COUNT) return;
     SettingsCal *c = &s->cal;
     if (c->active) {
         ui_audio_cal_stop();
@@ -306,13 +306,13 @@ static void add_trim_row(SettingsUI *s, int y, int idx, const char *title) {
 void build_cal(SettingsUI *s) {
     if (!s) return;
     SettingsCal *c = &s->cal;
-    if (c->route < 0 || c->route >= VOLUME_CAL_ROUTE_COUNT) c->route = 0;
+    if (c->route < 0 || c->route >= VOLUME_CAL_ROUTE_UI_COUNT) c->route = 0;
     if (c->trim_db <= 0.0) c->trim_db = 10.0;
 
     int y = 12;
     y = add_section(s, y, TR(STR_SET_CAL_SEC_TARGET));
 
-    for (int r = 0; r < VOLUME_CAL_ROUTE_COUNT; r++) {
+    for (int r = 0; r < VOLUME_CAL_ROUTE_UI_COUNT; r++) {
         char sub[64], rname[64];
         int high = (r == VOLUME_CAL_ROUTE_SE_HG ||
                     r == VOLUME_CAL_ROUTE_BTL_100);
@@ -384,6 +384,6 @@ void cal_page_reset(SettingsUI *s) {
     if (c->active) ui_audio_cal_stop();
     int route = c->route;
     memset(c, 0, sizeof(*c));
-    if (route >= 0 && route < VOLUME_CAL_ROUTE_COUNT) c->route = route;
+    if (route >= 0 && route < VOLUME_CAL_ROUTE_UI_COUNT) c->route = route;
     c->trim_db = 10.0;
 }

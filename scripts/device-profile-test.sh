@@ -1,0 +1,126 @@
+#!/bin/sh
+#
+# Checks that the device profile (zx300a, wm1a, a55) is selected explicitly
+# and consistently.  Needs make and a C compiler, no toolchain or Buildroot.
+#
+#   scripts/device-profile-test.sh
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+MAKE=${MAKE:-make}
+mkdir -p "$ROOT/.tmp"
+T=$(mktemp -d "$ROOT/.tmp/profile-test.XXXXXX")
+trap 'rm -rf "$T"' EXIT
+unset DEVICE MUSICOS_DEVICE MUSICOS_BUILD_INFO
+
+pass=0 fail=0
+check() { # check <label> <command...>
+	label=$1; shift
+	if "$@"; then pass=$((pass + 1)); printf 'ok    %s\n' "$label"
+	else fail=$((fail + 1)); printf 'FAIL  %s\n' "$label"; fi
+}
+not() { ! "$@"; }
+
+# --- player/Makefile ------------------------------------------------------
+printf 'include Makefile\nprint-%%: ; @echo $($*)\n' >"$T/print.mk"
+var() { # var <device> <variable>
+	"$MAKE" -s --no-print-directory -C "$ROOT/player" -f "$T/print.mk" \
+		DEVICE="$1" "print-$2" 2>/dev/null | tail -n 1
+}
+has() { case " $(var "$1" "$2") " in *" $3 "*) return 0 ;; esac; return 1; }
+is()  { [ "$(var "$1" "$2")" = "$3" ]; }
+
+check "make rejects an unknown device" not "$MAKE" -s -C "$ROOT/player" DEVICE=a-55 -n clean 2>/dev/null
+check "make rejects an empty device"   not "$MAKE" -s -C "$ROOT/player" DEVICE= -n clean 2>/dev/null
+
+check "a55: 800 px panel"              is a55 PANEL_H 800
+check "a55: own model macro"           has a55 CFLAGS -DMUSICOS_DEVICE_A55
+check "a55: not built as ZX300A"       not has a55 CFLAGS -DMUSICOS_DEVICE_ZX300A
+for v in CFLAGS HOST_CFLAGS WASM_FLAGS; do
+	check "a55: no 4.4 mm in $v"       has a55 $v -DMUSICOS_FEATURE_BALANCED=0
+	check "zx300a: 4.4 mm kept in $v"  not has zx300a $v -DMUSICOS_FEATURE_BALANCED=0
+done
+check "a55: separate build dirs"       is a55 BUILD build-a55
+check "a55: separate host dir"         is a55 HOST_BUILD build-host-a55
+check "a55: separate wasm dir"         is a55 WASM_BUILD build-wasm-a55
+
+# The existing devices keep their profile and directories.
+check "zx300a: model macro"            has zx300a CFLAGS -DMUSICOS_DEVICE_ZX300A
+check "zx300a: build dir"              is zx300a BUILD build
+check "zx300a: host dir"               is zx300a HOST_BUILD build-host
+check "zx300a: wasm output"            is zx300a WASM_DIST dist
+check "wm1a: model macro"              has wm1a CFLAGS -DMUSICOS_DEVICE_WM1A
+check "wm1a: 854 px panel"             is wm1a PANEL_H 854
+check "wm1a: build dir"                is wm1a BUILD build-wm1a
+check "wm1a: host binary"              is wm1a HOST_BIN musicos-player-host-wm1a
+
+# --- scripts/buildroot.sh -------------------------------------------------
+br() { "$ROOT/scripts/buildroot.sh" "$@" >"$T/log" 2>&1; }
+export BUILD_DIR="$T/build" JOBS=1
+br_rejects() { rc=0; br "$@" || rc=$?; [ "$rc" -eq 2 ]; }
+check "buildroot.sh accepts a55"       br a55 help
+bad_env() { DEVICE=a-55 br_rejects help; }
+check "buildroot.sh rejects a typo"    bad_env
+clash() { DEVICE=zx300a br_rejects a55 help; }
+check "buildroot.sh rejects a conflicting device" clash
+
+# --- post-build.sh, against a fake target tree ----------------------------
+RADIO="S34wmt S35bt S36wifi S40btaddr S41bluealsa S89eq"
+fake_target() {
+	rm -rf "$T/target"
+	mkdir -p "$T/target/usr/bin" "$T/target/usr/lib/musicos/wifi" "$T/target/bin" \
+		"$T/target/sbin" "$T/target/lib"
+	cp -R "$ROOT/br2-external/board/musicos/rootfs-overlay/etc" "$T/target/etc"
+	for f in usr/bin/musicosd usr/bin/musicos-airplayd usr/bin/musicos-launcher \
+		usr/bin/musicos-shell usr/bin/musicos-ui-classic usr/bin/musicos-ctl \
+		usr/bin/musicos-eq-stock usr/bin/aplay bin/busybox sbin/init \
+		sbin/mkfs.ext4 etc/init.d/rcS lib/ld-linux-armhf.so.3 \
+		usr/lib/musicos/cxd3778gf_tone_apply.ko usr/lib/musicos/wifi/wlan_mt.ko; do
+		echo fake >"$T/target/$f"
+		chmod +x "$T/target/$f"
+	done
+}
+post_build() { # post_build <device>
+	fake_target
+	DEVICE=$1 "$ROOT/br2-external/board/musicos/post-build.sh" "$T/target" >"$T/log" 2>&1
+}
+release() { grep -qx "$1" "$T/target/etc/musicos-release"; }
+all_radio() { for s in $RADIO; do [ -e "$T/target/etc/init.d/$s" ] || return 1; done; }
+no_radio()  { for s in $RADIO; do [ ! -e "$T/target/etc/init.d/$s" ] || return 1; done; }
+
+for d in zx300a wm1a; do
+	check "$d: post-build passes"      post_build $d
+	check "$d: device recorded"        release "device=$d"
+	check "$d: radio services kept"    all_radio
+done
+check "unknown device: post-build fails" not post_build a-55
+
+check "a55: image blocked until the volume table is safe" not post_build a55
+check "a55: blocked for that reason only" grep -q 'BLOCKED, volume table' "$T/log"
+check "a55: device recorded"           release "device=a55"
+check "a55: board recorded"            release "board=NW-A55 (MT8590)"
+check "a55: radio and EQ services gone" no_radio
+check "a55: other services kept"       test -x "$T/target/etc/init.d/S90musicosd"
+check "a55: no leftover Wi-Fi modules" not test -e "$T/target/usr/lib/musicos/wifi"
+check "a55: no leftover EQ module"     not test -e "$T/target/usr/lib/musicos/cxd3778gf_tone_apply.ko"
+check "a55: no leftover EQ tool"       not test -e "$T/target/usr/bin/musicos-eq-stock"
+
+# --- model name read from /etc/musicos-release ----------------------------
+cat >"$T/id.c" <<'C'
+#include "airplayd/sender_internal.h"
+#include <stdio.h>
+int main(int argc, char **argv) {
+    char name[64], model[32];
+    airplay_detect_client_identity(argc > 1 ? argv[1] : "", name, sizeof(name), model, sizeof(model));
+    printf("%s|%s\n", name, model);
+    return 0;
+}
+C
+# Only this function is needed: drop the rest of the file with its bplist deps.
+sed '/^int airplay_build_setup_phase1/,$d' "$ROOT/player/airplayd/sender_setup.c" >"$T/setup.c"
+identity() { [ "$("$T/id" "$T/target/etc/musicos-release")" = "$1" ]; }
+check "identity helper compiles" cc -I"$ROOT/player" -o "$T/id" "$T/id.c" "$T/setup.c"
+check "a55: network name and model"    identity "musicOS - A55|NW-A55"
+
+echo "device-profile-test: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

@@ -285,7 +285,7 @@ def is_ui_or_gl_symbol(sym: str) -> bool:
 def check_a4_archive(player: str, report: Report) -> None:
     """Every built libmusicos_core.a must not reference LVGL or the UI layer."""
     found = False
-    for build in ("build", "build-wm1a"):
+    for build in ("build", "build-wm1a", "build-a55"):
         archive = os.path.join(player, build, "libmusicos_core.a")
         if not os.path.exists(archive):
             continue

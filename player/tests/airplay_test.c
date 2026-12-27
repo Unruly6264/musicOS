@@ -180,6 +180,14 @@ static void test_client_identity_and_setup_phase1(void) {
 
     f = fopen(tmp_path, "w");
     assert(f != NULL);
+    fprintf(f, "name=musicOS\nboard=NW-A55 (MT8590)\ndevice=a55\n");
+    fclose(f);
+    airplay_detect_client_identity(tmp_path, name, sizeof(name), model, sizeof(model));
+    assert(strcmp(name, "musicOS - A55") == 0);
+    assert(strcmp(model, "NW-A55") == 0);
+
+    f = fopen(tmp_path, "w");
+    assert(f != NULL);
     fprintf(f, "device=zx300a\n");
     fclose(f);
     airplay_detect_client_identity(tmp_path, name, sizeof(name), model, sizeof(model));

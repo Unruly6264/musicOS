@@ -11,6 +11,7 @@ build-host/
 build-*/
 musicos-player-host
 musicos-player-host-wm1a
+musicos-player-host-a55
 power_test
 display_config_test
 audio_test

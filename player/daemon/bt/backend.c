@@ -275,6 +275,7 @@ static void bt_apply_alias(void)
             if (strncmp(line, "board=", 6) != 0) continue;
             if (strstr(line, "WM1A")) snprintf(alias, sizeof(alias), "musicOS - WM1A");
             else if (strstr(line, "ZX300")) snprintf(alias, sizeof(alias), "musicOS - ZX300A");
+            else if (strstr(line, "NW-A55")) snprintf(alias, sizeof(alias), "musicOS - A55");
             break;
         }
         fclose(f);

@@ -3,6 +3,7 @@
 #   make fetch       download pinned LVGL into third_party/lvgl
 #   make             build the split ARM stack (daemon, launcher, shell, ctl)
 #   make DEVICE=wm1a build the 480x854 NW-WM1A layout
+#   make DEVICE=a55  build the 480x800 NW-A55 profile (no 4.4 mm output)
 #   make host        build ./musicos-player-host (desktop in-process debug shell)
 #   make wasm        build the browser shell (in-process daemon bridge)
 #   make DEBUG=1     ARM build with the 2 s fps/timing report (not for rootfs)
@@ -12,11 +13,20 @@
 # only the height differs.  This is deliberately a build-time profile: there
 # is no runtime resizing on either player.
 DEVICE     ?= zx300a
+# A typo must not silently build the ZX300A player.
+ifeq ($(filter $(DEVICE),zx300a wm1a a55),)
+$(error DEVICE must be zx300a, wm1a or a55 (got '$(DEVICE)'))
+endif
 ifeq ($(DEVICE),wm1a)
 PANEL_H    ?= 854
 else
 PANEL_H    ?= 800
 endif
+# Hardware differences every target needs (device, desktop and wasm), so the
+# simulator shows the same UI as the player.  Defaults: shared/platform.h.
+PROFILE_FLAGS := $(if $(filter a55,$(DEVICE)),-DMUSICOS_FEATURE_BALANCED=0)
+# Suffix of the per-device build directories; zx300a keeps the plain names.
+DEVICE_SUFFIX := $(if $(filter zx300a,$(DEVICE)),,-$(DEVICE))
 
 # Buildroot writes the cross toolchain into the *device's* output tree, so a
 # machine that only ever built `DEVICE=wm1a` has it under out/musicos-wm1a.
@@ -27,7 +37,7 @@ CROSS_CC   ?= $(OUT_ROOT)/host/bin/arm-buildroot-linux-gnueabihf-gcc
 CROSS_CXX  ?= $(OUT_ROOT)/host/bin/arm-buildroot-linux-gnueabihf-g++
 CROSS_AR   ?= $(OUT_ROOT)/host/bin/arm-buildroot-linux-gnueabihf-ar
 CROSS_NM   ?= $(OUT_ROOT)/host/bin/arm-buildroot-linux-gnueabihf-nm
-BUILD      ?= $(if $(filter wm1a,$(DEVICE)),build-wm1a,build)
+BUILD      ?= build$(DEVICE_SUFFIX)
 LVGL_DIR   := third_party/lvgl
 FT_DIR     ?= ../../third_party/freetype
 # A clean Buildroot tree has no `staging` symlink until staging-finalize; the
@@ -61,7 +71,7 @@ endif
 CFLAGS  := -O3 -g0 -Wall -Wextra -Wno-unused-parameter -DMUSICOS_SHELL \
            -march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard \
            -ffunction-sections -fdata-sections \
-           -DLV_CONF_INCLUDE_SIMPLE -DMUSICOS_DEVICE -DMUSICOS_PANEL_H=$(PANEL_H) \
+           -DLV_CONF_INCLUDE_SIMPLE -DMUSICOS_DEVICE -DMUSICOS_PANEL_H=$(PANEL_H) $(PROFILE_FLAGS) \
            -I. -I$(LVGL_DIR) -I$(LVGL_DIR)/include -I$(LVGL_DIR)/src \
            $(FT_CPPFLAGS) -Iplatform/include \
            -I$(STAGING)/usr/include $(GLIB_INC) -pthread
@@ -74,6 +84,8 @@ endif
 # every device reported "host"/800 (2026-12-03 fix review).
 ifeq ($(DEVICE),wm1a)
 CFLAGS += -DMUSICOS_DEVICE_WM1A
+else ifeq ($(DEVICE),a55)
+CFLAGS += -DMUSICOS_DEVICE_A55
 else
 CFLAGS += -DMUSICOS_DEVICE_ZX300A
 endif
@@ -251,8 +263,8 @@ $(EGL_STUB_STAMP): ../scripts/gen-egl-stub.sh platform/include/musicos_platform/
 	@touch $@
 
 clean:
-	rm -rf build build-wm1a build-host build-host-wm1a build-host-asan build-wasm dist .tmp
-	rm -f $(HOST_BIN) musicos-player-host-wm1a musicos-ui-ref-host musicos-ui-classic-host 	      musicos-shell-host musicos-shell-min-host musicosd-host musicos-airplayd-host musicos-ctl 	      $(REF_DEV_BIN) $(CLASSIC_DEV_BIN) $(CLASSIC_WHEEL_TEST_BIN) $(RPC_TEST_BIN) $(RPC_INPROC_TEST_BIN) $(MF_TEST_BIN) 	      $(TAP_LIVE_TEST_BIN) $(SESSION_TEST_BIN) $(TAP_TEST_BIN) 	      $(LAUNCHER_TEST_BIN) $(JSON_TEST_BIN) $(PNG_TEST_BIN) $(ARTWORK_TEST_BIN) 	      $(SETTINGS_TEST_BIN) $(SETTINGS_FEATURES_TEST_BIN) $(POWER_TEST_BIN) $(WIFI_TEST_BIN) $(AIRPLAY_TEST_BIN) $(DISPLAY_CONFIG_TEST_BIN) $(JACK_TEST_BIN) 	      $(AUDIO_TEST_BIN) $(MIX_ENGINE_TEST_BIN) $(SINK_TEST_BIN) 	      $(VOLUME_TEST_BIN) $(LOUDNESS_TARGET_TEST_BIN) $(VOLUME_CAL_TEST_BIN) 	      $(TONE_TEST_BIN) $(LOUDNESS_CALC_TEST_BIN) $(LOUDNESS_TEST_BIN) 	      $(MIX_TEST_BIN) $(VOLUME_FADER_TEST_BIN) $(VISUALIZER_TEST_BIN) 	      $(EQ_TEST_BIN) $(QUEUE_ORDER_TEST_BIN) $(AUDIO_POLICY_TEST_BIN) 	      $(RATE_PROBE_BIN) $(RATE_PROBE_HOST_BIN) $(PLATFORM_TEST_BIN)
+	rm -rf build build-wm1a build-a55 build-host build-host-wm1a build-host-a55 build-host-asan build-wasm build-wasm-a55 dist .tmp
+	rm -f $(HOST_BIN) musicos-player-host-wm1a musicos-player-host-a55 musicos-ui-ref-host musicos-ui-classic-host 	      musicos-shell-host musicos-shell-min-host musicosd-host musicos-airplayd-host musicos-ctl 	      $(REF_DEV_BIN) $(CLASSIC_DEV_BIN) $(CLASSIC_WHEEL_TEST_BIN) $(RPC_TEST_BIN) $(RPC_INPROC_TEST_BIN) $(MF_TEST_BIN) 	      $(TAP_LIVE_TEST_BIN) $(SESSION_TEST_BIN) $(TAP_TEST_BIN) 	      $(LAUNCHER_TEST_BIN) $(JSON_TEST_BIN) $(PNG_TEST_BIN) $(ARTWORK_TEST_BIN) 	      $(SETTINGS_TEST_BIN) $(SETTINGS_FEATURES_TEST_BIN) $(POWER_TEST_BIN) $(WIFI_TEST_BIN) $(AIRPLAY_TEST_BIN) $(DISPLAY_CONFIG_TEST_BIN) $(JACK_TEST_BIN) 	      $(AUDIO_TEST_BIN) $(MIX_ENGINE_TEST_BIN) $(SINK_TEST_BIN) 	      $(VOLUME_TEST_BIN) $(LOUDNESS_TARGET_TEST_BIN) $(VOLUME_CAL_TEST_BIN) 	      $(TONE_TEST_BIN) $(LOUDNESS_CALC_TEST_BIN) $(LOUDNESS_TEST_BIN) 	      $(MIX_TEST_BIN) $(VOLUME_FADER_TEST_BIN) $(VISUALIZER_TEST_BIN) 	      $(EQ_TEST_BIN) $(QUEUE_ORDER_TEST_BIN) $(AUDIO_POLICY_TEST_BIN) 	      $(RATE_PROBE_BIN) $(RATE_PROBE_HOST_BIN) $(PLATFORM_TEST_BIN)
 	rm -f *.rgba *.ppm sdlaudio.raw
 
 # ---------------------------------------------------------------------------
@@ -269,8 +281,8 @@ clean:
 
 HOST_CC    ?= cc
 HOST_CXX   ?= c++
-HOST_BUILD ?= $(if $(filter wm1a,$(DEVICE)),build-host-wm1a,build-host)
-HOST_BIN   ?= $(if $(filter wm1a,$(DEVICE)),musicos-player-host-wm1a,musicos-player-host)
+HOST_BUILD ?= build-host$(DEVICE_SUFFIX)
+HOST_BIN   ?= musicos-player-host$(DEVICE_SUFFIX)
 HOST_PKGS  := sdl3 freetype2 libavformat libavcodec libswresample libavutil sqlite3 libjpeg taglib
 # Applied only to the player's own sources: LVGL must keep its native units.
 # _GNU_SOURCE has to come from the command line: the forced include below pulls
@@ -295,7 +307,7 @@ HOST_BUILD := build-host-asan
 HOST_CC := $(HOST_CC) $(SAN_FLAGS)
 endif
 HOST_CFLAGS := $(SAN_FLAGS) -O1 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST -DMUSICOS_SIM -DMUSICOS_SHELL \
-               -DLV_CONF_INCLUDE_SIMPLE -DMUSICOS_PANEL_H=$(PANEL_H) \
+               -DLV_CONF_INCLUDE_SIMPLE -DMUSICOS_PANEL_H=$(PANEL_H) $(PROFILE_FLAGS) \
                -I. -Iplatform/host -I$(LVGL_DIR) -I$(LVGL_DIR)/include -I$(LVGL_DIR)/src \
                -Iplatform/include -pthread \
                $(shell pkg-config --cflags $(HOST_PKGS))
@@ -595,13 +607,13 @@ $(HOST_BUILD)/present_selftest.o: frontends/lvgl/app/present_selftest.c platform
 WASM_EMCC  ?= emcc
 WASM_CXX   ?= em++
 WASM_AR    ?= emar
-WASM_BUILD ?= build-wasm
-WASM_DIST  ?= dist
+WASM_BUILD ?= $(if $(filter a55,$(DEVICE)),build-wasm-a55,build-wasm)
+WASM_DIST  ?= $(if $(filter a55,$(DEVICE)),build-wasm-a55/dist,dist)
 WASM_DEPS  ?= ../.tools/wasm-deps
 WASM_TMP   := $(CURDIR)/$(WASM_BUILD)/tmp
 
 WASM_FLAGS := -O2 -pthread -DMUSICOS_HOST -DMUSICOS_WASM -DMUSICOS_SIM -DMUSICOS_SHELL -DMUSICOS_INPROC \
-              -DLV_CONF_INCLUDE_SIMPLE -DMUSICOS_PANEL_H=800 \
+              -DLV_CONF_INCLUDE_SIMPLE -DMUSICOS_PANEL_H=800 $(PROFILE_FLAGS) \
               -I. -Isdk/include -Ishared/wire/include -Iplatform/host -Iplatform/wasm/include \
               -I$(LVGL_DIR) -I$(LVGL_DIR)/include \
               -I$(LVGL_DIR)/src -Iplatform/include -I$(WASM_DEPS)/include \

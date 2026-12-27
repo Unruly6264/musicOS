@@ -10,6 +10,8 @@
 
 #include <math.h>
 
+#include "shared/platform.h"
+
 #define VOLUME_FADER_MIN (-300)
 #define VOLUME_FADER_MAX 0
 #define VOLUME_FADER_UNITY_Q20 (1 << 20)
@@ -31,6 +33,12 @@ typedef enum {
     VOLUME_CAL_ROUTE_BTL_100 = 3,
     VOLUME_CAL_ROUTE_COUNT
 } VolumeCalRoute;
+
+/* Routes the UI offers: the 4.4 mm ones come last and are left out on a
+ * player without that jack. */
+#define VOLUME_CAL_ROUTE_UI_COUNT \
+    (MUSICOS_FEATURE_BALANCED ? (int)VOLUME_CAL_ROUTE_COUNT \
+                              : (int)VOLUME_CAL_ROUTE_BTL_50)
 
 typedef struct {
     int valid;

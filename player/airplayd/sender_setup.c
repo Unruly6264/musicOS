@@ -27,6 +27,11 @@ void airplay_detect_client_identity(const char *release_path,
                         model = "NW-ZX300A";
                         break;
                     }
+                    if (strstr(line, "NW-A55")) {
+                        name = "musicOS - A55";
+                        model = "NW-A55";
+                        break;
+                    }
                 } else if (strncmp(line, "device=", 7) == 0) {
                     if (strstr(line + 7, "wm1a")) {
                         name = "musicOS - WM1A";
@@ -34,6 +39,9 @@ void airplay_detect_client_identity(const char *release_path,
                     } else if (strstr(line + 7, "zx300")) {
                         name = "musicOS - ZX300A";
                         model = "NW-ZX300A";
+                    } else if (strstr(line + 7, "a55")) {
+                        name = "musicOS - A55";
+                        model = "NW-A55";
                     }
                 }
             }

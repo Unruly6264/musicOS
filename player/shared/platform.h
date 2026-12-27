@@ -1,7 +1,7 @@
 /* platform.h - per-target capability switches.
  *
  * The player has three targets:
- *   - device: the NW-ZX300A build (player/Makefile default)
+ *   - device: the NW-ZX300A build (player/Makefile default), NW-WM1A or NW-A55
  *   - host:   a plain single-window desktop App (player/Makefile `host`,
  *             compiled with -DMUSICOS_HOST)
  *   - wasm:   the browser experience build (player/Makefile `wasm`), which is
@@ -15,6 +15,13 @@
  */
 #ifndef PLAYER_PLATFORM_H
 #define PLAYER_PLATFORM_H
+
+/* 4.4 mm balanced output.  A property of the player model, not of the target:
+ * player/Makefile passes 0 for DEVICE=a55 to the device, host and wasm builds.
+ * The RPC protocol and saved calibration keys do not depend on it. */
+#ifndef MUSICOS_FEATURE_BALANCED
+#define MUSICOS_FEATURE_BALANCED    1
+#endif
 
 #if defined(MUSICOS_SIM)
 /* Virtual device (ADR-0059): the capability exists, the backend is a state

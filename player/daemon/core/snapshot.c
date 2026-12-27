@@ -27,6 +27,9 @@
 #elif defined(MUSICOS_DEVICE_ZX300A)
 #define PANEL_H 800
 #define DEVICE_NAME "zx300a"
+#elif defined(MUSICOS_DEVICE_A55)
+#define PANEL_H 800
+#define DEVICE_NAME "a55"
 #else
 #define PANEL_H 800
 #define DEVICE_NAME "host"

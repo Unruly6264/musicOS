@@ -14,11 +14,15 @@ BR_VERSION="$(cat "$BOARD_DIR/buildroot-version")"
 DEVICE="${DEVICE:-${MUSICOS_DEVICE:-zx300a}}"
 export DEVICE
 export MUSICOS_DEVICE="$DEVICE"
-if [ "$DEVICE" = "wm1a" ]; then
-	BOARD_NAME="NW-WM1A (MT8590)"
-else
-	BOARD_NAME="NW-ZX300A (MT8590)"
-fi
+case "$DEVICE" in
+	zx300a) BOARD_NAME="NW-ZX300A (MT8590)" ;;
+	wm1a)   BOARD_NAME="NW-WM1A (MT8590)" ;;
+	a55)    BOARD_NAME="NW-A55 (MT8590)" ;;
+	*)
+		echo "post-build: unknown DEVICE '$DEVICE'" >&2
+		exit 1
+		;;
+esac
 
 # --- release identity -----------------------------------------------------
 GIT_REV="$(git -C "$MUSICOS_DIR" describe --always --dirty 2>/dev/null || echo unknown)"
@@ -115,6 +119,15 @@ fi
 # rest of the image still boots.
 EQ_KO="$MUSICOS_DIR/kernel/cxd3778gf_tone_apply/cxd3778gf_tone_apply.ko"
 EQ_TOOL="$MUSICOS_DIR/tools/eq/musicos-eq-stock"
+if [ "$DEVICE" = "a55" ]; then
+	# Not part of the first NW-A55 version, and never tested on it.  An
+	# output tree shared with another device may still hold its copies.
+	rm -f "$TARGET_DIR/usr/lib/musicos/cxd3778gf_tone_apply.ko" \
+	      "$TARGET_DIR/usr/bin/musicos-eq-stock"
+	rm -rf "$TARGET_DIR/usr/lib/musicos/wifi"
+	EQ_KO=/nonexistent
+	EQ_TOOL=/nonexistent
+fi
 if [ -f "$EQ_KO" ]; then
 	install -D -m 0644 "$EQ_KO" \
 		"$TARGET_DIR/usr/lib/musicos/cxd3778gf_tone_apply.ko"
@@ -227,6 +240,16 @@ chmod 0755 "$TARGET_DIR/etc/init.d/S00musicos" "$TARGET_DIR/etc/init.d/S15nvp" \
 	"$TARGET_DIR/etc/init.d/S90player" "$TARGET_DIR/etc/init.d/S91adbd" \
 	"$TARGET_DIR/etc/init.d/S95player-watchdog" \
 	2>/dev/null || true
+
+# First NW-A55 version: no Bluetooth, Wi-Fi or hardware EQ.  Their scripts load
+# kernel modules built for other models, so they are removed rather than
+# disabled.  The overlay restores them on the next build for another device.
+if [ "$DEVICE" = "a55" ]; then
+	for s in S34wmt S35bt S36wifi S40btaddr S41bluealsa S89eq; do
+		rm -f "$TARGET_DIR/etc/init.d/$s"
+	done
+	echo "post-build: a55: radio and hardware EQ services removed"
+fi
 chmod 0755 "$TARGET_DIR/usr/bin/player-watchdog" \
 	"$TARGET_DIR/usr/bin/musicos-ssh" \
 	"$TARGET_DIR/usr/bin/usb-watch" \
@@ -253,6 +276,14 @@ fi
 
 if [ "$fail" -ne 0 ]; then
 	echo "post-build: rootfs sanity check failed" >&2
+	exit 1
+fi
+
+# S17dac still falls back to the NW-ZX300A volume table on an unknown board,
+# which could be far too loud on NW-A55.  Produce no image until it accepts
+# only a verified NW-A55 table.
+if [ "$DEVICE" = "a55" ]; then
+	echo "post-build: a55: BLOCKED, volume table selection is not safe yet (S17dac)" >&2
 	exit 1
 fi
 

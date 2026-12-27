@@ -40,21 +40,33 @@ HOST_TOOLS="$BUILD_DIR/host-tools"
 # (`buildroot.sh menuconfig wm1a`); either way it is consumed here so
 # Buildroot's make never receives it as a target (P0-08).
 DEVICE_ARG=""
-if [ "$#" -ge 1 ] && { [ "$1" = "zx300a" ] || [ "$1" = "wm1a" ]; }; then
+is_device() {
+	case "$1" in
+		zx300a|wm1a|a55) return 0 ;;
+	esac
+	return 1
+}
+if [ "$#" -ge 1 ] && is_device "$1"; then
 	DEVICE_ARG="$1"
 	shift
-elif [ "$#" -ge 2 ] && { [ "$2" = "zx300a" ] || [ "$2" = "wm1a" ]; }; then
+elif [ "$#" -ge 2 ] && is_device "$2"; then
 	DEVICE_ARG="$2"
 	_keep="$1"
 	shift 2
 	set -- "$_keep" "$@"
 fi
 DEVICE="${DEVICE:-${MUSICOS_DEVICE:-${DEVICE_ARG:-zx300a}}}"
+# A leftover DEVICE in the environment must not win over the one typed.
+if [ -n "$DEVICE_ARG" ] && [ "$DEVICE_ARG" != "$DEVICE" ]; then
+	echo "buildroot.sh: argument '$DEVICE_ARG' conflicts with DEVICE/MUSICOS_DEVICE='$DEVICE'" >&2
+	exit 2
+fi
 case "$DEVICE" in
 	zx300a) OUT_DEFAULT="$ROOT/out/musicos" ;;
 	wm1a)   OUT_DEFAULT="$ROOT/out/musicos-wm1a" ;;
+	a55)    OUT_DEFAULT="$ROOT/out/musicos-a55" ;;
 	*)
-		echo "buildroot.sh: DEVICE must be zx300a or wm1a (got '$DEVICE')" >&2
+		echo "buildroot.sh: DEVICE must be zx300a, wm1a or a55 (got '$DEVICE')" >&2
 		exit 2
 		;;
 esac
@@ -187,7 +199,7 @@ usage() {
 	cat <<'EOF'
 Build the musicOS rootfs with Buildroot 2026.02.3.
 
-  ./scripts/buildroot.sh [zx300a|wm1a]   build (defconfig if .config is missing)
+  ./scripts/buildroot.sh [zx300a|wm1a|a55]  build (defconfig if .config is missing)
   DEVICE=wm1a ./scripts/buildroot.sh     same, explicit device
   ./scripts/buildroot.sh menuconfig      edit $OUT/.config
   ./scripts/buildroot.sh savedefconfig   normalize br2-external/configs/musicos_defconfig
@@ -197,10 +209,10 @@ Build the musicOS rootfs with Buildroot 2026.02.3.
   ./scripts/buildroot.sh clean           remove out/musicos only
 
 Environment:
-  DEVICE       zx300a (default) or wm1a; also accepted as $2 after the command
+  DEVICE       zx300a (default), wm1a or a55; also accepted as $2 after the command
   JOBS         parallel make jobs (default: nproc)
   OUT          output directory (default: out/musicos for zx300a,
-               out/musicos-wm1a for wm1a)
+               out/musicos-wm1a for wm1a, out/musicos-a55 for a55)
   BR2_DL_DIR   download cache (default: build/dl)
   BR2_PRIMARY_SITE  package mirror (default: https://sources.buildroot.net)
 
