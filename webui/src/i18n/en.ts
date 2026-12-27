@@ -352,6 +352,7 @@ export const en: Record<TranslationKey, string> = {
   "settings.displayPlaylist": "Playlist",
   "settings.displaySettings": "Settings",
   "settings.displayVisualizer": "Spectrum / Tape Animation",
+  "settings.frontendPrefsTitle": "Frontend: {name}",
   "settings.licensesTitle": "Open Source Licenses",
   "settings.licensesSummary": "musicOS player core & native frontends: GPL-3.0-or-later (with limited Sony graphics linking exception). SDK, wire layer, webd & Web UI: MIT. Kernel helpers: GPL-2.0-only.",
   "settings.licensesThirdParty": "Built with open-source components including Linux, Buildroot, BusyBox, GNU glibc, ALSA, BlueZ, BlueALSA (SBC/LDAC; FDK-AAC excluded in public builds), FFmpeg (LGPL audio-only build), LVGL, FreeType, TagLib, SQLite, OpenSSL 3, Tokio, Axum and React.",

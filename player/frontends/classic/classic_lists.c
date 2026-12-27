@@ -8,6 +8,7 @@
 
 #include "classic_i18n.h"
 #include "classic_library.h"
+#include "classic_prefs.h"
 
 #define NAV_QUEUE_CAP 2048
 
@@ -69,7 +70,7 @@ int classic_nav_row_count(ClassicApp *app) {
         return n;
     }
     case SCR_QUEUE:       return mf_queue_row_count(app->mf);
-    case SCR_SETTINGS:    return 8;
+    case SCR_SETTINGS:    return 9;
     default:              return 0;
     }
 }
@@ -244,16 +245,16 @@ void classic_nav_row_info(ClassicApp *app, int row,
     }
     case SCR_SETTINGS: {
         static const char *const kSetZh[] = {
-            "随机播放", "循环模式", "响度均衡", "高增益",
+            "随机播放", "循环模式", "响度均衡", "高增益", "按键音效",
             "外观", "语言", "重新扫描曲库", "切换到 musicOS"
         };
         static const char *const kSetEn[] = {
-            "Shuffle", "Repeat", "Loudness", "High Gain",
+            "Shuffle", "Repeat", "Loudness", "High Gain", "Clicker",
             "Appearance", "Language", "Rescan Library", "Switch to musicOS"
         };
         const char *on_s = classic_tr("开", "On");
         const char *off_s = classic_tr("关", "Off");
-        if (row >= 0 && row < 8)
+        if (row >= 0 && row < 9)
             copy_str(label, lcap, classic_tr(kSetZh[row], kSetEn[row]));
         if (row == 0)
             copy_str(val, vcap,
@@ -267,17 +268,19 @@ void classic_nav_row_info(ClassicApp *app, int row,
                      classic_nav_setting_bool(app->mf, "sound.high_gain")
                          ? on_s : off_s);
         else if (row == 4)
+            copy_str(val, vcap, classic_prefs_clicker_label(app));
+        else if (row == 5)
             copy_str(val, vcap,
                      app->theme == CLASSIC_THEME_SILVER
                          ? classic_tr("银色", "Silver")
                          : classic_tr("黑色", "Black"));
-        else if (row == 5)
-            copy_str(val, vcap, classic_i18n_native_name(classic_i18n_lang()));
         else if (row == 6)
+            copy_str(val, vcap, classic_i18n_native_name(classic_i18n_lang()));
+        else if (row == 7)
             copy_str(val, vcap,
                      v->library.scanning ? classic_tr("扫描中", "Scanning")
                                          : classic_tr("执行", "Run"));
-        else if (row == 7 && chevron)
+        else if (row == 8 && chevron)
             *chevron = true;
         break;
     }
@@ -360,13 +363,12 @@ static void activate_settings(ClassicApp *app, int row, uint32_t now_ms) {
         break;
     }
     case 4:
-        app->theme = (app->theme == CLASSIC_THEME_SILVER)
-                         ? CLASSIC_THEME_BLACK
-                         : CLASSIC_THEME_SILVER;
-        app->body_dirty = true;
-        app->dirty = true;
+        classic_prefs_cycle_clicker(app, now_ms);
         break;
-    case 5: {
+    case 5:
+        classic_prefs_toggle_theme(app, now_ms);
+        break;
+    case 6: {
         ClassicLang next = (classic_i18n_lang() == CLASSIC_LANG_ZH_CN)
                                ? CLASSIC_LANG_EN_US
                                : CLASSIC_LANG_ZH_CN;
@@ -380,7 +382,7 @@ static void activate_settings(ClassicApp *app, int row, uint32_t now_ms) {
         }
         break;
     }
-    case 6: {
+    case 7: {
         MfError err = mf_cmd_library_scan(app->mf, &op);
         if (err == MF_OK)
             classic_toast(app, classic_tr("已开始扫描曲库", "Library scan started"),
@@ -389,7 +391,7 @@ static void activate_settings(ClassicApp *app, int row, uint32_t now_ms) {
             classic_nav_toast_err(app, classic_tr("扫描", "scan"), err, now_ms);
         break;
     }
-    case 7: {
+    case 8: {
         MfError err = mf_system_switch_frontend(app->mf, "shell", &op);
         if (err == MF_OK)
             classic_toast(app, classic_tr("正在切换到 musicOS…",

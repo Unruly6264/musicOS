@@ -74,6 +74,11 @@ export const DAEMON_TOKENS: Record<string, TokenPair> = {
   SET_LOUD_SINK: { zh: "蓝牙接收目标响度", en: "Bluetooth receiver target loudness" },
   SET_BALANCE: { zh: "左右声道平衡", en: "L/R channel balance" },
   SET_MONO: { zh: "单声道模式", en: "Mono audio" },
+  SET_UI_SFX: { zh: "界面音效", en: "UI sound effects" },
+  SET_UI_SFX_WIRED: { zh: "界面音效：有线耳机", en: "UI sound effects: wired headphones" },
+  SET_UI_SFX_BT: { zh: "界面音效：蓝牙 (A2DP)", en: "UI sound effects: Bluetooth (A2DP)" },
+  SET_UI_SFX_AIRPLAY: { zh: "界面音效：AirPlay 2", en: "UI sound effects: AirPlay 2" },
+  SET_UI_SFX_GAIN: { zh: "界面音效增益 (dB)", en: "UI sound effects gain (dB)" },
   SET_AUTO_MOUNT: { zh: "插入 SD 卡后自动挂载", en: "Auto-mount SD card" },
 
   // Storage & UMS

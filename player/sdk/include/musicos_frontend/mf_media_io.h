@@ -82,6 +82,14 @@ int mf_scope_read_stereo(MfClient *mf, MfScopeSource source,
  * when new frames were scanned, 0 when idle, -1 when SHM scope is unavailable. */
 int mf_scope_read_meter(MfClient *mf, uint64_t *cursor, int *peak_out);
 
+/* Non-blocking write of interleaved S16 stereo 48 kHz UI sound-effect frames
+ * to the daemon's MusicosSfxShm ring (RFC-0001).  Lazily maps
+ * hello.shm_sfx_path for primary clients, re-opens automatically on reconnect
+ * or epoch change, and never blocks.  Returns frames accepted (0 when
+ * unavailable, non-primary, or the ring lacks space for the full burst). */
+size_t mf_sfx_write_pcm(MfClient *mf, const int16_t *interleaved,
+                        size_t frames);
+
 /* Non-blocking loudness lookup backed by a small owner-thread cache of
  * `loudness.get` replies.  Returns:
  *   0  - analyzed, `*lufs` populated;

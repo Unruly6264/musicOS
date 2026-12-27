@@ -154,6 +154,7 @@ static int rpc_method_counts_as_activity(const char *method) {
         "eq.profile_load",   "eq.profile_save",   "eq.profile_rename",
         "eq.profile_delete",
         "route.set_mix",     "settings.set",      "display.set",
+        "frontend.prefs_set",
         /* device / session */
         "session.set",       "bt.connect",        "bt.pair",
         "bt.scan",           "bt.power",          "btsink.set",
@@ -198,6 +199,7 @@ static int rpc_method_allowed_for_webd(const char *method) {
         "power.get",          "power.set_config",
         "display.get",        "display.set",
         "region.get",         "region.set",
+        "frontend.prefs_get", "frontend.prefs_set",
         NULL,
     };
     for (int i = 0; allow[i]; i++)

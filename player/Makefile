@@ -140,6 +140,7 @@ ALL_HEADERS := $(shell find . -name '*.h' -not -path './build*' -not -path './th
 CORESRCS := \
 	daemon/core/player.c daemon/core/queue.c daemon/core/playback.c daemon/core/session.c \
 	daemon/core/route.c daemon/core/settings.c daemon/core/settings_defaults.c \
+	daemon/core/frontend_prefs.c \
 	daemon/core/artwork.c daemon/core/png_decode.c daemon/core/snapshot.c \
 	daemon/core/keys.c daemon/core/eq_service.c daemon/core/usbdac_handover.c \
 	daemon/core/btsink_handover.c daemon/core/handover.c daemon/core/queue_order.c \
@@ -150,11 +151,12 @@ CORESRCS := \
 	daemon/rpc/rpc_route.c daemon/rpc/rpc_bt.c daemon/rpc/rpc_wifi.c daemon/rpc/rpc_airplay.c daemon/rpc/rpc_web.c daemon/rpc/rpc_usbdac.c \
 	daemon/rpc/rpc_eq.c daemon/rpc/rpc_btsink.c daemon/rpc/rpc_storage.c \
 	daemon/rpc/rpc_dirs.c daemon/rpc/rpc_queue.c daemon/rpc/rpc_display.c daemon/rpc/rpc_region.c \
+	daemon/rpc/rpc_frontend_prefs.c \
 	daemon/rpc/rpc_events.c daemon/rpc/rpc_ack.c daemon/rpc/rpc_op.c \
 	daemon/rpc/rpc_async.c daemon/rpc/rpc_media_async.c \
 	daemon/audio/audio.c daemon/audio/audio_policy.c daemon/audio/audio_settings.c \
 	daemon/audio/jack.c daemon/audio/loudness.c daemon/audio/loudness_calc.c \
-	daemon/audio/mix.c daemon/audio/volume.c daemon/audio/volume_cal.c \
+	daemon/audio/mix.c daemon/audio/sfx.c daemon/audio/volume.c daemon/audio/volume_cal.c \
 	daemon/audio/volume_state.c daemon/audio/writer.c daemon/audio/decoder.c \
 	daemon/audio/tap.c daemon/audio/out_alsa.c daemon/audio/out_airplay.c \
 	daemon/media/media.c \
@@ -190,7 +192,7 @@ CORE_CFLAGS := $(filter-out -I$(LVGL_DIR) -I$(LVGL_DIR)/include -I$(LVGL_DIR)/sr
 # so neither ever has to #include a core/ header to parse JSON or read a tap.
 # Compiled with the core flags (no LVGL include path), never the UI ones.
 # ---------------------------------------------------------------------------
-WIRESRCS   := shared/wire/json.c shared/wire/json_scan.c shared/wire/tap_shm.c shared/wire/eq_math.c
+WIRESRCS   := shared/wire/json.c shared/wire/json_scan.c shared/wire/tap_shm.c shared/wire/sfx_shm.c shared/wire/eq_math.c
 WIRE_BUILD := $(BUILD)/wire
 LIBWIRE    := $(BUILD)/libmusicos_wire.a
 WIRE_OBJS  := $(addprefix $(WIRE_BUILD)/,$(WIRESRCS:.c=.o))
@@ -772,6 +774,7 @@ audio-test: host-deps tests/audio_test.c daemon/audio/sample_convert.h daemon/au
             $(HOST_BUILD)/daemon/audio/audio_policy.o $(HOST_BUILD)/daemon/audio/volume_cal.o \
             $(HOST_BUILD)/daemon/audio/audio_settings.o $(HOST_BUILD)/daemon/audio/loudness_calc.o \
             $(HOST_BUILD)/daemon/audio/loudness.o $(HOST_BUILD)/daemon/audio/mix.o \
+            $(HOST_BUILD)/daemon/audio/sfx.o $(HOST_BUILD)/shared/wire/sfx_shm.o \
             $(HOST_BUILD)/daemon/audio/jack.o $(HOST_BUILD)/daemon/audio/out_sdl.o \
             $(HOST_BUILD)/daemon/audio/out_airplay.o $(HOST_BUILD)/platform/sim/airplay_sim.o \
             $(HOST_BUILD)/daemon/media/media.o $(HOST_BUILD)/daemon/media/taglib_probe.o \
@@ -782,6 +785,7 @@ audio-test: host-deps tests/audio_test.c daemon/audio/sample_convert.h daemon/au
 	  $(HOST_BUILD)/daemon/audio/tap.o $(HOST_BUILD)/daemon/audio/volume.o $(HOST_BUILD)/daemon/audio/audio_policy.o \
 	  $(HOST_BUILD)/daemon/audio/volume_cal.o $(HOST_BUILD)/daemon/audio/audio_settings.o \
 	  $(HOST_BUILD)/daemon/audio/loudness_calc.o $(HOST_BUILD)/daemon/audio/loudness.o $(HOST_BUILD)/daemon/audio/mix.o \
+	  $(HOST_BUILD)/daemon/audio/sfx.o $(HOST_BUILD)/shared/wire/sfx_shm.o \
 	  $(HOST_BUILD)/daemon/audio/jack.o $(HOST_BUILD)/daemon/audio/out_sdl.o \
 	  $(HOST_BUILD)/daemon/audio/out_airplay.o $(HOST_BUILD)/platform/sim/airplay_sim.o \
 	  $(HOST_BUILD)/daemon/media/media.o $(HOST_BUILD)/daemon/media/taglib_probe.o $(HOST_BUILD)/shared/pathcfg.o \
@@ -801,6 +805,7 @@ mix-engine-test: host-deps tests/mix_engine_test.c daemon/audio/mix.h daemon/aud
             $(HOST_BUILD)/daemon/audio/audio_policy.o $(HOST_BUILD)/daemon/audio/volume_cal.o \
             $(HOST_BUILD)/daemon/audio/audio_settings.o $(HOST_BUILD)/daemon/audio/loudness_calc.o \
             $(HOST_BUILD)/daemon/audio/loudness.o $(HOST_BUILD)/daemon/audio/mix.o \
+            $(HOST_BUILD)/daemon/audio/sfx.o $(HOST_BUILD)/shared/wire/sfx_shm.o \
             $(HOST_BUILD)/daemon/audio/jack.o $(HOST_BUILD)/daemon/audio/out_sdl.o \
             $(HOST_BUILD)/daemon/audio/out_airplay.o $(HOST_BUILD)/platform/sim/airplay_sim.o \
             $(HOST_BUILD)/daemon/media/media.o $(HOST_BUILD)/daemon/media/taglib_probe.o \
@@ -811,6 +816,7 @@ mix-engine-test: host-deps tests/mix_engine_test.c daemon/audio/mix.h daemon/aud
 	  $(HOST_BUILD)/daemon/audio/tap.o $(HOST_BUILD)/daemon/audio/volume.o $(HOST_BUILD)/daemon/audio/audio_policy.o \
 	  $(HOST_BUILD)/daemon/audio/volume_cal.o $(HOST_BUILD)/daemon/audio/audio_settings.o \
 	  $(HOST_BUILD)/daemon/audio/loudness_calc.o $(HOST_BUILD)/daemon/audio/loudness.o $(HOST_BUILD)/daemon/audio/mix.o \
+	  $(HOST_BUILD)/daemon/audio/sfx.o $(HOST_BUILD)/shared/wire/sfx_shm.o \
 	  $(HOST_BUILD)/daemon/audio/jack.o $(HOST_BUILD)/daemon/audio/out_sdl.o \
 	  $(HOST_BUILD)/daemon/audio/out_airplay.o $(HOST_BUILD)/platform/sim/airplay_sim.o \
 	  $(HOST_BUILD)/daemon/media/media.o $(HOST_BUILD)/daemon/media/taglib_probe.o $(HOST_BUILD)/shared/pathcfg.o \
@@ -1105,6 +1111,22 @@ tap-test: tests/tap_shm_test.c shared/wire/tap_shm.c shared/wire/tap_shm.h
 	  -o $(TAP_TEST_BIN) tests/tap_shm_test.c shared/wire/tap_shm.c -lpthread
 	./$(TAP_TEST_BIN)
 
+# Frontend-to-daemon SFX PCM ring & libswresample mixing (RFC-0001).
+SFX_TEST_BIN := sfx_shm_test
+
+sfx-shm-test: tests/sfx_shm_test.c shared/wire/sfx_shm.c shared/wire/sfx_shm.h \
+              daemon/audio/sfx.c daemon/audio/sfx.h daemon/audio/audio_settings.c \
+              $(HOST_BUILD)/shared/log.o $(HOST_BUILD)/shared/fsutil.o \
+              $(HOST_BUILD)/shared/pathcfg.o
+	$(HOST_CC) $(SAN_FLAGS) -O1 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST \
+	  -I. -Ishared/wire/include \
+	  -o $(SFX_TEST_BIN) tests/sfx_shm_test.c shared/wire/sfx_shm.c \
+	  daemon/audio/sfx.c daemon/audio/audio_settings.c \
+	  $(HOST_BUILD)/shared/log.o $(HOST_BUILD)/shared/fsutil.o \
+	  $(HOST_BUILD)/shared/pathcfg.o \
+	  -lswresample -lavutil -lm -lpthread $(SAN_LDFLAGS)
+	./$(SFX_TEST_BIN)
+
 # ---------------------------------------------------------------------------
 # musicos-shell-host: the split LVGL frontend.  Links LVGL, SDL3 and the SDK
 # archives - never FFmpeg/ALSA/SQLite/TagLib/GLib.  The link line is the
@@ -1262,6 +1284,8 @@ CLASSIC_SRCS    := frontends/classic/classic_main.c \
                    frontends/classic/classic_wheel.c \
                    frontends/classic/classic_lists.c \
                    frontends/classic/classic_nav.c \
+                   frontends/classic/classic_sfx.c \
+                   frontends/classic/classic_prefs.c \
                    frontends/classic/classic_render.c
 CLASSIC_HEADERS := $(wildcard frontends/classic/*.h)
 CLASSIC_BUILD   := $(HOST_BUILD)/classic
@@ -1540,6 +1564,22 @@ settings-features-test: tests/settings_features_test.c platform/inproc/inproc_br
 	  $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE) $(HOST_LDLIBS)
 	./$(SETTINGS_FEATURES_TEST_BIN)
 
+FRONTEND_PREFS_TEST_BIN := frontend_prefs_test
+
+frontend-prefs-test: tests/frontend_prefs_test.c platform/inproc/inproc_bridge.c platform/inproc/inproc_bridge.h \
+                     $(HOST_LIBFRONTEND) $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE) \
+                     $(HOST_BUILD)/daemon/audio/out_sdl_daemon.o $(DAEMON_HOST_SIM)
+	@mkdir -p $(HOST_BUILD)
+	$(HOST_CC) $(HOST_CORE_CFLAGS) -Isdk/include -Ishared/wire/include \
+	  -c tests/frontend_prefs_test.c -o $(HOST_BUILD)/frontend_prefs_test.o
+	$(HOST_CC) $(HOST_CORE_CFLAGS) -Isdk/include -Ishared/wire/include \
+	  -c platform/inproc/inproc_bridge.c -o $(HOST_BUILD)/inproc_bridge.o
+	$(HOST_CXX) -o $(FRONTEND_PREFS_TEST_BIN) $(HOST_BUILD)/frontend_prefs_test.o \
+	  $(HOST_BUILD)/inproc_bridge.o $(HOST_LIBFRONTEND) \
+	  $(HOST_BUILD)/daemon/audio/out_sdl_daemon.o $(DAEMON_HOST_SIM) \
+	  $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE) $(HOST_LDLIBS)
+	./$(FRONTEND_PREFS_TEST_BIN)
+
 tone-test: tests/tone_test.c daemon/media/media.c daemon/media/media.h daemon/media/taglib_probe.h $(HOST_BUILD)/daemon/media/taglib_probe.o
 	$(HOST_CC) -O2 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST \
 	  -I. -o $(TONE_TEST_BIN) tests/tone_test.c daemon/media/media.c $(HOST_BUILD)/daemon/media/taglib_probe.o \
@@ -1595,7 +1635,8 @@ rate-probe:
 	  -o $(RATE_PROBE_BIN) scripts/audio_rate_probe.c \
 	  daemon/audio/audio.c daemon/audio/audio_policy.c daemon/audio/decoder.c daemon/audio/writer.c daemon/audio/tap.c daemon/audio/volume.c \
 	  daemon/audio/volume_cal.c daemon/audio/audio_settings.c daemon/audio/loudness_calc.c daemon/audio/loudness.c \
-	  daemon/audio/jack.c daemon/audio/mix.c daemon/audio/out_alsa.c daemon/audio/out_airplay.c \
+	  daemon/audio/jack.c daemon/audio/mix.c daemon/audio/sfx.c daemon/audio/out_alsa.c daemon/audio/out_airplay.c \
+	  shared/wire/sfx_shm.c \
 	  daemon/airplay/backend.c daemon/airplay/ipc.c \
 	  daemon/media/media.c shared/pathcfg.c shared/log.c shared/fsutil.c \
 	  -L$(STAGING)/usr/lib -lasound -lavformat -lavcodec \
@@ -1613,7 +1654,8 @@ rate-probe-host:
 	  -o $(RATE_PROBE_HOST_BIN) scripts/audio_rate_probe.c \
 	  daemon/audio/audio.c daemon/audio/audio_policy.c daemon/audio/decoder.c daemon/audio/writer.c daemon/audio/tap.c daemon/audio/volume.c \
 	  daemon/audio/volume_cal.c daemon/audio/audio_settings.c daemon/audio/loudness_calc.c daemon/audio/loudness.c \
-	  daemon/audio/jack.c daemon/audio/mix.c daemon/audio/out_alsa.c daemon/audio/out_airplay.c \
+	  daemon/audio/jack.c daemon/audio/mix.c daemon/audio/sfx.c daemon/audio/out_alsa.c daemon/audio/out_airplay.c \
+	  shared/wire/sfx_shm.c \
 	  platform/sim/airplay_sim.c \
 	  daemon/media/media.c shared/pathcfg.c shared/log.c shared/fsutil.c \
 	  -lasound -lavformat -lavcodec -lswresample -lavutil -lsqlite3 -lm -lpthread -lz
@@ -1641,17 +1683,19 @@ HOST_TEST_BINS := $(POWER_TEST_BIN) $(DISPLAY_CONFIG_TEST_BIN) $(JACK_TEST_BIN) 
                   $(LOUDNESS_TEST_BIN) $(MIX_TEST_BIN) $(AUDIO_POLICY_TEST_BIN) \
                   $(VOLUME_FADER_TEST_BIN) $(VISUALIZER_TEST_BIN) $(EQ_TEST_BIN) \
                   $(QUEUE_ORDER_TEST_BIN) $(SETTINGS_TEST_BIN) $(SETTINGS_FEATURES_TEST_BIN) \
+                  $(FRONTEND_PREFS_TEST_BIN) \
                   $(ARTWORK_TEST_BIN) $(PNG_TEST_BIN) $(JSON_TEST_BIN) \
                   $(RPC_TEST_BIN) $(RPC_INPROC_TEST_BIN) $(MF_TEST_BIN) $(LAUNCHER_TEST_BIN) \
-                  $(TAP_TEST_BIN) $(PLATFORM_TEST_BIN) $(CLASSIC_WHEEL_TEST_BIN)
+                  $(TAP_TEST_BIN) $(SFX_TEST_BIN) $(PLATFORM_TEST_BIN) $(CLASSIC_WHEEL_TEST_BIN)
 
 SAN_TESTS := audio-policy-test power-test display-config-test jack-test \
              audio-test mix-engine-test sink-test volume-test \
              loudness-target-test volume-cal-test loudness-calc-test \
              loudness-test mix-test volume-fader-test tone-test \
              visualizer-test eq-test queue-order-test settings-test settings-features-test \
+             frontend-prefs-test \
              artwork-test png-test json-test rpc-test mf-test launcher-test \
-             tap-test platform-test classic-wheel-test
+             tap-test sfx-shm-test platform-test classic-wheel-test
 
 SAN_ENV := ASAN_OPTIONS=detect_leaks=0:abort_on_error=0 \
            UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=0

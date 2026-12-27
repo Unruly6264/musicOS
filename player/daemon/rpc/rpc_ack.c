@@ -88,7 +88,7 @@ int rpc_method_is_mutating(const char *method) {
         "usbdac.get", "usbdac.scope", "btsink.get", "btsink.scope",
         "route.get", "artwork.resolve",
         "loudness.get", "library.stats", "library.scan_status",
-        "eq.apply_result", "eq.profile_list",
+        "eq.apply_result", "eq.profile_list", "frontend.prefs_get",
         NULL
     };
     for (int i = 0; reads[i]; i++)
@@ -121,6 +121,8 @@ int rpc_method_is_mutating(const char *method) {
            !strncmp(method, "wifi.", 5) ||
            !strncmp(method, "airplay.", 8) ||
            !strncmp(method, "web.", 4) ||
+           !strcmp(method, "frontend.settings_register") ||
+           !strcmp(method, "frontend.prefs_set") ||
            !strcmp(method, "frontend.ack") ||
            !strcmp(method, "library.scan") ||
            !strcmp(method, "library.rebuild") ||

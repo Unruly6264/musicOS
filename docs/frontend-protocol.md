@@ -35,7 +35,7 @@ Request parameters: `protocol_version: 2` (integer, must equal `2`), `client` (s
   - `primary`: unique per daemon instance (second caller gets `ROLE_TAKEN`); the only role permitted to call `frontend.ack`.
   - `webd`: restricted service role for `musicos-webd`; verified via `SO_PEERCRED` (only `musicos-web` UID 3020 or `root`, otherwise `ROLE_TAKEN`) and confined to an explicit method whitelist (blocks shutdown, frontend switching, Wi-Fi/SSH config, storage writes, and self-approving device confirmations).
   - Re-sending `session.hello` on an already-shaken connection returns `BAD_REQUEST` (role renegotiation / privilege escalation is forbidden).
-- **Response**: returns the authoritative initial snapshot — `protocol_version`, capability flags, device/panel geometry, SHM tap name, initial `session_generation`, and initial per-connection `seq` (`0`).
+- **Response**: returns the authoritative initial snapshot — `protocol_version`, capability flags, device/panel geometry, SHM tap/scope/SFX paths (`shm_tap_path`, `shm_scope_path`, and for `primary` role `shm_sfx_path` + `sfx_epoch`), initial `session_generation`, and initial per-connection `seq` (`0`).
 - **Power snapshot**: `power` contains `{state, backlight, fade, mode}` plus `battery_capacity` (percent, `-1` if unknown), `battery_mv`, and `battery_charging` when a fuel gauge is present. `state` (`active` / `dim` / `off`) is the authoritative panel state.
 
 ## 3. Request Envelope & Commit Point
@@ -190,6 +190,9 @@ Request parameters: `protocol_version: 2` (integer, must equal `2`), `client` (s
 | `eq.profile_delete` | W | Delete EQ profile |
 | `artwork.resolve` | R | Decode and scale cover art into cached `.argb` file (§8) |
 | `frontend.ack` | R* | Acknowledge screen or suspend transition (`event` + `id` matching event `ack_id`; `primary` only) |
+| `frontend.settings_register` | W | Register declarative custom setting schema for `namespace` and return persisted values (`primary` / `controller` only; [RFC-0002](rfcs/0002-frontend-custom-settings.md)) |
+| `frontend.prefs_get` | R | Read custom setting schema and persisted values for one `namespace`, or list all registered frontends when omitted |
+| `frontend.prefs_set` | W | Validate, merge, and atomically persist custom `values` for `namespace` (`primary` / `controller` / `webd`; emits `frontend.prefs_changed`) |
 
 ## 6. Events
 
@@ -222,6 +225,7 @@ Wire format (no `id` field):
 | `power.suspend_resume` | Post-suspend EGL rebuild handshake | `ack_id` |
 | `power.screen_applied` | Transition finalized | Original event name, `ack_id`, `acked` |
 | `toast` | User notification | Message text and severity |
+| `frontend.prefs_changed` | Custom frontend preferences updated | `namespace`, full merged `values` object |
 | `op.finished` | Async daemon operation completed | `op_id`, terminal state |
 
 `seq` increments monotonically per connection and advances only for events matching that connection's subscription filter, so filtered clients never observe false gaps. Clients check continuity starting from `snapshot.seq + 1`. On a `seq` gap, buffer overflow, `STALE`, heartbeat timeout, or disconnect, clients enter resync: keep rendering the previous committed view read-only, pull a fresh `state.snapshot` and paginated lists, buffer incoming post-snapshot events, and commit atomically once all pages match the same generation. If a non-blocking server event write encounters a partial-frame `EAGAIN`, the daemon closes that connection rather than corrupting NDJSON framing.
@@ -250,6 +254,10 @@ Wire format (no `id` field):
 ### PCM Visualizer Tap (`MusicosTapShm`)
 
 Defined in `player/shared/wire/include/wire/tap_shm.h`: a read-only POSIX shared-memory ring with `magic = 0x4D544150` (`"MTAP"`), `version = 1`, `sample_rate`, `channels = 2`, `active_sources` bitmask (bit 0 local / bit 1 usbdac / bit 2 btsink / mix), `ring_frames = 32768`, monotonic `write_frame`, `peak_l`/`peak_r`, and monotonic mixer saturation counter `clip_seq`, followed by `pcm[32768 * 2]` (interleaved S16 stereo). Consumers read via `tap_reader_read()` / `tap_reader_meter()` and must never write to the mapping.
+
+### Frontend SFX PCM Ring (`MusicosSfxShm`)
+
+Defined in `player/shared/wire/include/wire/sfx_shm.h` ([RFC-0001](rfcs/0001-frontend-sfx-shm.md)): a frontend-to-daemon POSIX shared-memory ring (`<tap>-sfx`, mode `0600`) with `magic = 0x4D534658` (`"MSFX"`), `version = 1`, fixed wire format `sample_rate = 48000`, `channels = 2`, `ring_frames = 8192` (~170.7 ms, 32 KiB payload), atomic `session_epoch`, `write_frame`, `read_frame`, and `dropped_writes`, followed by `pcm[8192 * 2]` (interleaved S16 stereo). Only the active `primary` frontend receives `shm_sfx_path` + `sfx_epoch` and writes non-blocking bursts via `mf_sfx_write_pcm()` (`sfx_writer_write()`); `musicosd` resamples via `libswresample` when needed and mixes according to `sound.ui_sfx` and per-route gates (`sound.ui_sfx_wired` default `1`, `sound.ui_sfx_bt` default `0`, `sound.ui_sfx_airplay` default `0`). On primary frontend switch, `musicosd` bumps `session_epoch` and discards stale frames.
 
 ### Cover Art Cache (`artwork.resolve`)
 

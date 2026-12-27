@@ -22,6 +22,7 @@
 #include <unistd.h>
 
 #include "daemon/audio/audio.h"
+#include "daemon/audio/sfx.h"
 #include "daemon/bt/backend.h"
 #include "daemon/bt/prefs.h"
 #include "daemon/wifi/backend.h"
@@ -56,6 +57,8 @@ void daemon_poll(MusicosDaemon *d, int timeout_ms) {
     rpc_media_async_tick(d->rpc);
     rpc_eq_async_tick(d->rpc);
     daemon_scope_tick(d);
+    audio_sfx_tick(d->core.volume,
+                   d->power && power_state(d->power) == POWER_SCREEN_OFF);
     /* Sleep until an RPC arrives, a key is pressed, or the next scheduled
      * tick.  Only a running backlight fade needs a 16 ms cadence; otherwise a
      * quiet device wakes once a second (the old code spun every 50 ms). */
@@ -68,6 +71,11 @@ void daemon_poll(MusicosDaemon *d, int timeout_ms) {
         for (int i = 0; i < nkey; i++) keyfds[i] = keys_fd_at(i);
         int wait = timeout_ms;
         if (d->power && power_fade_active(d->power)) wait = 16;
+        if (audio_settings_ui_sfx() &&
+            (!d->power || power_state(d->power) != POWER_SCREEN_OFF) &&
+            wait > 15) {
+            wait = 15;
+        }
         if (rpc_eq_async_busy() || rpc_media_async_busy() ||
             (audio_external_output_active() && !audio_mix_active())) {
             if (wait > 20) wait = 20;

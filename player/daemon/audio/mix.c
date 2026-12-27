@@ -65,10 +65,17 @@ static atomic_int g_lvl_src[MIX_SRC_COUNT];
 static atomic_int g_clip_latch;
 static MixTapSink g_tap_sink;
 static void *g_tap_ctx;
+static MixSfxSink g_sfx_sink;
+static void *g_sfx_ctx;
 
 void mix_set_tap_sink(MixTapSink fn, void *ctx) {
     g_tap_sink = fn;
     g_tap_ctx = ctx;
+}
+
+void mix_set_sfx_sink(MixSfxSink fn, void *ctx) {
+    g_sfx_sink = fn;
+    g_sfx_ctx = ctx;
 }
 
 static void *thread_main(void *arg);
@@ -643,6 +650,8 @@ static void *thread_main(void *arg) {
 
         MixTapSink tap = g_tap_sink;
         if (tap && n > 0) tap(g_tap_ctx, out, n, (int)ch, rate, clipped);
+        MixSfxSink sfx = g_sfx_sink;
+        if (sfx && n > 0) sfx(g_sfx_ctx, out, n, rate, (int)ch);
 
         if (!started) { (void)audio_out_ops.start(); started = 1; }
         size_t done = 0;

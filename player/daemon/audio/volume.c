@@ -6,6 +6,7 @@
  * desktop), so this file has no host conditional either.
  */
 #include "daemon/audio/audio.h"
+#include "daemon/audio/sfx.h"
 #include "daemon/audio/audio_policy.h"
 #include "daemon/audio/audio_settings.h"
 #include "daemon/audio/jack.h"
@@ -276,6 +277,7 @@ int audio_set_volume(int volume) {
  * be stopped.  The backend selects the route per stream with
  * audio_external_output_set_bt(); until then this starts on the local path. */
 int audio_external_output_begin(int volume) {
+    audio_sfx_idle_preempt();
     pthread_mutex_lock(&g_vol_mu);
     g_volume = audio_clamp_volume(volume);
     g_external = 1;

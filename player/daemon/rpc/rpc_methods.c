@@ -23,7 +23,6 @@
 #include "daemon/core/route.h"
 #include "daemon/core/settings.h"
 #include "shared/wire/tap_shm.h"
-#include "daemon/audio/mix.h"
 #include "daemon/core/artwork.h"
 #include "shared/pathcfg.h"
 #include "daemon/library/library.h"
@@ -174,6 +173,7 @@ static int m_hello(RpcServer *srv, RpcClient *c, const JsonVal *params,
             : !strcmp(role, "controller") ? RPC_ROLE_CONTROLLER
             : RPC_ROLE_OBSERVER;
     c->is_primary = want_primary;
+    if (want_primary && srv->sfx_epoch_bump) (void)srv->sfx_epoch_bump(srv->sfx_ctx);
     apply_subscribe(c, subv);
     json_obj_open(out, NULL);
     rpc_write_snapshot(srv, c, out);   /* hello carries the full state */
@@ -505,6 +505,7 @@ static int m_system_info(RpcServer *srv, RpcClient *c, const JsonVal *params,
     json_int(out, "primary", rpc_server_has_primary(srv));
     json_str(out, "shm_tap_path", srv->shm_tap_path);
     json_str(out, "shm_scope_path", srv->shm_scope_path);
+    json_str(out, "shm_sfx_path", srv->shm_sfx_path);
     json_obj_close(out);
     return 0;
 }
@@ -556,44 +557,16 @@ const RpcMethod *rpc_find_method(const char *method) {
     if (!method) return NULL;
     for (size_t i = 0; i < sizeof(k_methods) / sizeof(k_methods[0]); i++)
         if (!strcmp(k_methods[i].method, method)) return &k_methods[i];
-    for (size_t i = 0; rpc_power_methods[i].method; i++)
-        if (!strcmp(rpc_power_methods[i].method, method))
-            return &rpc_power_methods[i];
-    for (size_t i = 0; rpc_bt_methods[i].method; i++)
-        if (!strcmp(rpc_bt_methods[i].method, method))
-            return &rpc_bt_methods[i];
-    for (size_t i = 0; rpc_wifi_methods[i].method; i++)
-        if (!strcmp(rpc_wifi_methods[i].method, method))
-            return &rpc_wifi_methods[i];
-    for (size_t i = 0; rpc_airplay_methods[i].method; i++)
-        if (!strcmp(rpc_airplay_methods[i].method, method))
-            return &rpc_airplay_methods[i];
-    for (size_t i = 0; rpc_web_methods[i].method; i++)
-        if (!strcmp(rpc_web_methods[i].method, method))
-            return &rpc_web_methods[i];
-    for (size_t i = 0; rpc_usbdac_methods[i].method; i++)
-        if (!strcmp(rpc_usbdac_methods[i].method, method))
-            return &rpc_usbdac_methods[i];
-    for (size_t i = 0; rpc_eq_methods[i].method; i++)
-        if (!strcmp(rpc_eq_methods[i].method, method))
-            return &rpc_eq_methods[i];
-    for (size_t i = 0; rpc_btsink_methods[i].method; i++)
-        if (!strcmp(rpc_btsink_methods[i].method, method))
-            return &rpc_btsink_methods[i];
-    for (size_t i = 0; rpc_storage_methods[i].method; i++)
-        if (!strcmp(rpc_storage_methods[i].method, method))
-            return &rpc_storage_methods[i];
-    for (size_t i = 0; rpc_dirs_methods[i].method; i++)
-        if (!strcmp(rpc_dirs_methods[i].method, method))
-            return &rpc_dirs_methods[i];
-    for (size_t i = 0; rpc_queue_methods[i].method; i++)
-        if (!strcmp(rpc_queue_methods[i].method, method))
-            return &rpc_queue_methods[i];
-    for (size_t i = 0; rpc_display_methods[i].method; i++)
-        if (!strcmp(rpc_display_methods[i].method, method))
-            return &rpc_display_methods[i];
-    for (size_t i = 0; rpc_region_methods[i].method; i++)
-        if (!strcmp(rpc_region_methods[i].method, method))
-            return &rpc_region_methods[i];
+    static const RpcMethod *const k_tables[] = {
+        rpc_power_methods, rpc_bt_methods, rpc_wifi_methods,
+        rpc_airplay_methods, rpc_web_methods, rpc_usbdac_methods,
+        rpc_eq_methods, rpc_btsink_methods, rpc_storage_methods,
+        rpc_dirs_methods, rpc_queue_methods, rpc_display_methods,
+        rpc_region_methods, rpc_frontend_prefs_methods
+    };
+    for (size_t t = 0; t < sizeof(k_tables) / sizeof(k_tables[0]); t++) {
+        for (size_t i = 0; k_tables[t][i].method; i++)
+            if (!strcmp(k_tables[t][i].method, method)) return &k_tables[t][i];
+    }
     return NULL;
 }

@@ -61,4 +61,24 @@ int audio_settings_balance_write(int balance);
 int audio_settings_mono(void);
 int audio_settings_mono_write(int on);
 
+/* Generic frontend UI SFX channel (RFC-0001): opt-in switch (default 0),
+ * per-route gates (wired default 1, Bluetooth A2DP & AirPlay 2 default 0),
+ * and relative gain in dB (-24..0, default -12 dB), persisted in audio.conf.
+ * `audio_settings_ui_sfx_gain_q15()` and `audio_settings_ui_sfx_route()` are
+ * single atomic loads for audio hot paths. */
+typedef enum {
+    AUDIO_SFX_ROUTE_WIRED = 0,
+    AUDIO_SFX_ROUTE_BT = 1,
+    AUDIO_SFX_ROUTE_AIRPLAY = 2,
+    AUDIO_SFX_ROUTE_COUNT
+} AudioSfxRoute;
+
+int audio_settings_ui_sfx(void);
+int audio_settings_ui_sfx_write(int on);
+int audio_settings_ui_sfx_route(AudioSfxRoute route);
+int audio_settings_ui_sfx_route_write(AudioSfxRoute route, int on);
+int audio_settings_ui_sfx_gain_db(void);
+int audio_settings_ui_sfx_gain_db_write(int db);
+int audio_settings_ui_sfx_gain_q15(void);
+
 #endif /* PLAYER_AUDIO_AUDIO_SETTINGS_H */

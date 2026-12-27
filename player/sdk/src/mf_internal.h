@@ -71,7 +71,8 @@ typedef enum MfReqKind {
     MF_REQ_SCOPE,
     MF_REQ_PLAYLIST_TRACKS,
     MF_REQ_POWER_CONFIG,
-    MF_REQ_LOUDNESS
+    MF_REQ_LOUDNESS,
+    MF_REQ_FRONTEND_PREFS
 } MfReqKind;
 
 /* One outstanding request.  Kept until its response arrives (or the
@@ -267,6 +268,9 @@ struct MfClient {
 
     MfScopeCache scope;
     MfTapReader *scope_reader;   /* ARCH-04: SHM ring, opened lazily */
+    void *sfx_writer;            /* RFC-0001: SfxWriter*, opened lazily */
+    uint32_t sfx_writer_epoch;   /* epoch bound to sfx_writer */
+    MfPrefSnapshot *prefs;       /* RFC-0002: cached frontend prefs snapshot */
     MfLoudnessEntry loudness[MF_LOUDNESS_CACHE_MAX];
     uint32_t loudness_clock;
 
@@ -361,6 +365,11 @@ void mf__apply_playlist_tracks(MfClient *mf, const char *path,
                                const JsonVal *root, const JsonVal *errv);
 void mf__handle_scope_response(MfClient *mf, int source, const JsonVal *root,
                                const JsonVal *errv);
+void mf__sfx_close(MfClient *mf);
+void mf__prefs_free(MfClient *mf);
+void mf__handle_prefs_response(MfClient *mf, MfOpId op, const JsonVal *root,
+                               const JsonVal *errv);
+void mf__apply_prefs_event(MfClient *mf, uint32_t seq, const JsonVal *data);
 void mf__handle_loudness_response(MfClient *mf, const char *path,
                                   const JsonVal *root, const JsonVal *errv);
 void mf__emit_ext(MfClient *mf, MfExtDomain domain, MfDirtyFlags dirty);
@@ -387,6 +396,8 @@ MfError mf__command(MfClient *mf, const char *method, const char *extra_json,
                     MfOpId *op_out);
 MfError mf__command_dynamic(MfClient *mf, const char *method, char *body,
                             size_t body_len, MfOpId *op_out);
+MfError mf__command_kind(MfClient *mf, MfReqKind kind, const char *method,
+                         const char *body, size_t body_len, MfOpId *op_out);
 MfError mf__read_call(MfClient *mf, const char *method, const char *params);
 MfError mf__require_commit(MfClient *mf, const MfCommitPoint *commit);
 

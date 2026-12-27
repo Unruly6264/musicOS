@@ -45,6 +45,10 @@ static atomic_int g_mix_rate = 96000;            /* 48 / 96 / 192 kHz */
 static atomic_int g_mix_bits = 32;               /* 16 / 24 / 32 */
 static atomic_int g_balance;                     /* -10..+10, 0 = center */
 static atomic_int g_mono;                        /* 0 = stereo, 1 = mono */
+static atomic_int g_ui_sfx;                      /* RFC-0001: default 0 (off) */
+static atomic_int g_ui_sfx_routes = (1 << AUDIO_SFX_ROUTE_WIRED);
+static atomic_int g_ui_sfx_gain_db = -12;        /* -24..0 dB */
+static atomic_int g_ui_sfx_gain_q15 = 8231;      /* round(10^(-12/20) * 32768) */
 /* D4 source faders as Q20 multipliers (default unity/2 = the -6.02 dB
  * never-clip position); persisted so they survive a restart (review P2). */
 static atomic_int g_fader_q20[2] = {
@@ -99,6 +103,16 @@ static int trim_q20_from(int loudness_on, int target) {
     return q;
 }
 
+static int sfx_gain_q15_from_db(int db) {
+    if (db > 0) db = 0;
+    if (db < -24) db = -24;
+    if (db == 0) return 32768;
+    int q = (int)lround(pow(10.0, (double)db / 20.0) * 32768.0);
+    if (q < 1) q = 1;
+    if (q > 32768) q = 32768;
+    return q;
+}
+
 /* Recompute every published trim.  Caller holds g_mu. */
 static void recompute_trims(void) {
     int loudness = atomic_load(&g_loudness);
@@ -108,6 +122,8 @@ static void recompute_trims(void) {
             v = trim_q20_from(loudness, atomic_load(&g_target[r]));
         atomic_store(&g_trim_q20[r], v);
     }
+    atomic_store(&g_ui_sfx_gain_q15,
+                 sfx_gain_q15_from_db(atomic_load(&g_ui_sfx_gain_db)));
 }
 
 static void load_once(void) {
@@ -171,6 +187,34 @@ static void load_once(void) {
                     atomic_store(&g_mono, (int)v);
                 continue;
             }
+            if (!strcmp(key, "ui_sfx")) {
+                char *end = NULL;
+                long v = strtol(value, &end, 10);
+                if (end != value && (v == 0 || v == 1))
+                    atomic_store(&g_ui_sfx, (int)v);
+                continue;
+            }
+            if (!strcmp(key, "ui_sfx_wired") || !strcmp(key, "ui_sfx_bt") ||
+                !strcmp(key, "ui_sfx_airplay")) {
+                char *end = NULL;
+                long v = strtol(value, &end, 10);
+                if (end != value && (v == 0 || v == 1)) {
+                    int bit = !strcmp(key, "ui_sfx_wired") ? (1 << AUDIO_SFX_ROUTE_WIRED)
+                            : !strcmp(key, "ui_sfx_bt")    ? (1 << AUDIO_SFX_ROUTE_BT)
+                                                           : (1 << AUDIO_SFX_ROUTE_AIRPLAY);
+                    int mask = atomic_load(&g_ui_sfx_routes);
+                    mask = v ? (mask | bit) : (mask & ~bit);
+                    atomic_store(&g_ui_sfx_routes, mask);
+                }
+                continue;
+            }
+            if (!strcmp(key, "ui_sfx_gain_db")) {
+                char *end = NULL;
+                long v = strtol(value, &end, 10);
+                if (end != value && v >= -24 && v <= 0)
+                    atomic_store(&g_ui_sfx_gain_db, (int)v);
+                continue;
+            }
             if (!strcmp(key, "mix_fader_local") ||
                 !strcmp(key, "mix_fader_external")) {
                 char *end = NULL;
@@ -214,7 +258,9 @@ static int write_settings(void) {
             "loudness_target_sink=%d\n"
             "mix_enabled=%d\nmix_rate=%d\nmix_bits=%d\n"
             "mix_fader_local=%d\nmix_fader_external=%d\n"
-            "balance=%d\nmono=%d\n",
+            "balance=%d\nmono=%d\n"
+            "ui_sfx=%d\nui_sfx_wired=%d\nui_sfx_bt=%d\nui_sfx_airplay=%d\n"
+            "ui_sfx_gain_db=%d\n",
             g_high_gain, g_loudness,
             g_target[AUDIO_LOUDNESS_ROUTE_PLAYBACK],
             g_target[AUDIO_LOUDNESS_ROUTE_USBDAC],
@@ -222,7 +268,12 @@ static int write_settings(void) {
             atomic_load(&g_mix_enabled), atomic_load(&g_mix_rate),
             atomic_load(&g_mix_bits),
             atomic_load(&g_fader_q20[0]), atomic_load(&g_fader_q20[1]),
-            atomic_load(&g_balance), atomic_load(&g_mono)) != 0) {
+            atomic_load(&g_balance), atomic_load(&g_mono),
+            atomic_load(&g_ui_sfx),
+            (atomic_load(&g_ui_sfx_routes) >> AUDIO_SFX_ROUTE_WIRED) & 1,
+            (atomic_load(&g_ui_sfx_routes) >> AUDIO_SFX_ROUTE_BT) & 1,
+            (atomic_load(&g_ui_sfx_routes) >> AUDIO_SFX_ROUTE_AIRPLAY) & 1,
+            atomic_load(&g_ui_sfx_gain_db)) != 0) {
         LOG_I("audio", "cannot persist audio.conf\n");
         return -1;
     }
@@ -442,4 +493,66 @@ int audio_settings_mono_write(int on) {
     if (rc != 0) atomic_store(&g_mono, old);
     pthread_mutex_unlock(&g_mu);
     return rc != 0 ? -1 : 0;
+}
+
+int audio_settings_ui_sfx(void) {
+    load_once();
+    return atomic_load(&g_ui_sfx);
+}
+
+int audio_settings_ui_sfx_write(int on) {
+    load_once();
+    pthread_mutex_lock(&g_mu);
+    int old = atomic_load(&g_ui_sfx);
+    atomic_store(&g_ui_sfx, on ? 1 : 0);
+    int rc = write_settings();
+    if (rc != 0) atomic_store(&g_ui_sfx, old);
+    pthread_mutex_unlock(&g_mu);
+    return rc != 0 ? -1 : 0;
+}
+
+int audio_settings_ui_sfx_route(AudioSfxRoute route) {
+    if (route < 0 || route >= AUDIO_SFX_ROUTE_COUNT) return 0;
+    load_once();
+    return (atomic_load(&g_ui_sfx_routes) >> (int)route) & 1;
+}
+
+int audio_settings_ui_sfx_route_write(AudioSfxRoute route, int on) {
+    if (route < 0 || route >= AUDIO_SFX_ROUTE_COUNT) return -1;
+    load_once();
+    pthread_mutex_lock(&g_mu);
+    int old = atomic_load(&g_ui_sfx_routes);
+    int bit = 1 << (int)route;
+    int next = on ? (old | bit) : (old & ~bit);
+    atomic_store(&g_ui_sfx_routes, next);
+    int rc = write_settings();
+    if (rc != 0) atomic_store(&g_ui_sfx_routes, old);
+    pthread_mutex_unlock(&g_mu);
+    return rc != 0 ? -1 : 0;
+}
+
+int audio_settings_ui_sfx_gain_db(void) {
+    load_once();
+    return atomic_load(&g_ui_sfx_gain_db);
+}
+
+int audio_settings_ui_sfx_gain_db_write(int db) {
+    if (db < -24 || db > 0) return -1;
+    load_once();
+    pthread_mutex_lock(&g_mu);
+    int old = atomic_load(&g_ui_sfx_gain_db);
+    atomic_store(&g_ui_sfx_gain_db, db);
+    atomic_store(&g_ui_sfx_gain_q15, sfx_gain_q15_from_db(db));
+    int rc = write_settings();
+    if (rc != 0) {
+        atomic_store(&g_ui_sfx_gain_db, old);
+        atomic_store(&g_ui_sfx_gain_q15, sfx_gain_q15_from_db(old));
+    }
+    pthread_mutex_unlock(&g_mu);
+    return rc != 0 ? -1 : 0;
+}
+
+int audio_settings_ui_sfx_gain_q15(void) {
+    load_once();
+    return atomic_load(&g_ui_sfx_gain_q15);
 }

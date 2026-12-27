@@ -47,8 +47,8 @@ MfError mf__read_call(MfClient *mf, const char *method, const char *params) {
 /* Build one command from a complete JSON object body.  The body is copied
  * into a heap buffer so queue.set() can carry thousands of items without an
  * arbitrary 4 KiB stack limit. */
-MfError mf__command_dynamic(MfClient *mf, const char *method, char *body,
-                            size_t body_len, MfOpId *op_out) {
+MfError mf__command_kind(MfClient *mf, MfReqKind kind, const char *method,
+                         const char *body, size_t body_len, MfOpId *op_out) {
     if (op_out) *op_out = 0;
     if (!mf || !method || !body || body_len < 2 || body[0] != '{' ||
         body[body_len - 1] != '}')
@@ -98,7 +98,7 @@ MfError mf__command_dynamic(MfClient *mf, const char *method, char *body,
         mf__seterr(mf, MF_ERR_PROTOCOL, "command params overflow");
         return MF_ERR_PROTOCOL;
     }
-    MfError rc = mf__enqueue(mf, MF_REQ_CALL, slot->id, op_str, method, params);
+    MfError rc = mf__enqueue(mf, kind, slot->id, op_str, method, params);
     free(params);
     if (rc != MF_OK) {
         slot->used = false;
@@ -107,6 +107,11 @@ MfError mf__command_dynamic(MfClient *mf, const char *method, char *body,
     }
     if (op_out) *op_out = slot->id;
     return MF_OK;
+}
+
+MfError mf__command_dynamic(MfClient *mf, const char *method, char *body,
+                            size_t body_len, MfOpId *op_out) {
+    return mf__command_kind(mf, MF_REQ_CALL, method, body, body_len, op_out);
 }
 
 MfError mf__command(MfClient *mf, const char *method, const char *extra_json,

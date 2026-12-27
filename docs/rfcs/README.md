@@ -1,0 +1,28 @@
+# musicOS RFCs
+
+Lightweight design documents for non-trivial architectural changes in `musicOS`.
+
+## When to Write an RFC
+
+Write an RFC before implementing changes that affect any of the following:
+
+- Cross-process IPC / SHM wire layouts or lifecycle contracts
+- Public MIT SDK (`libmusicos_frontend.a`) or wire (`libmusicos_wire.a`) APIs
+- Core audio, mixing, power/suspend, or dual-boot state machines
+- Buildroot packaging, OTA, or open-source compliance boundaries
+
+Skip RFCs for routine bug fixes, internal refactors, or single-frontend visual adjustments.
+
+## Lifecycle
+
+- `Draft`: Under design review; not yet approved for implementation.
+- `Accepted`: Design agreed; ready for implementation.
+- `Implemented`: Shipped in `main`; live protocol details have been folded into [docs/frontend-protocol.md](../frontend-protocol.md) and the RFC is frozen as historical context.
+- `Superseded`: Replaced by a newer RFC.
+
+## Index
+
+| ID | Title | Status |
+| --- | --- | --- |
+| [0001](0001-frontend-sfx-shm.md) | Generic Frontend SFX PCM SHM Channel | Implemented |
+| [0002](0002-frontend-custom-settings.md) | Third-Party Frontend Custom Settings & Declarative Schema | Implemented |

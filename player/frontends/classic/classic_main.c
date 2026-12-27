@@ -36,6 +36,7 @@
 #include "classic_i18n.h"
 #include "classic_library.h"
 #include "classic_nav.h"
+#include "classic_prefs.h"
 #include "classic_render.h"
 #include "classic_wheel.h"
 
@@ -108,7 +109,11 @@ static void on_mf_event(void *ctx, const MfEvent *ev) {
             }
         }
         if (app->lib) classic_lib_rebuild(app->lib, app->mf);
+        classic_prefs_register(app);
         app->dirty = true;
+        break;
+    case MF_EV_FRONTEND_PREFS:
+        classic_prefs_on_update(app);
         break;
     case MF_EV_LIBRARY_CHANGED:
         if (app->lib) classic_lib_rebuild(app->lib, app->mf);
@@ -307,6 +312,7 @@ int main(int argc, char **argv) {
     const char *dump_path = NULL;
     const char *start_screen = NULL;
     ClassicTheme theme = CLASSIC_THEME_SILVER;
+    bool theme_cli_override = false;
     uint32_t max_frames = 0;
 
     for (int i = 1; i < argc; i++) {
@@ -318,6 +324,7 @@ int main(int argc, char **argv) {
             theme = (!strcmp(t, "black") || !strcmp(t, "dark"))
                         ? CLASSIC_THEME_BLACK
                         : CLASSIC_THEME_SILVER;
+            theme_cli_override = true;
         } else if (!strcmp(argv[i], "--screen") && i + 1 < argc) {
             start_screen = argv[++i];
         } else if (!strcmp(argv[i], "--frames") && i + 1 < argc) {
@@ -344,6 +351,7 @@ int main(int argc, char **argv) {
     ClassicApp app;
     memset(&app, 0, sizeof(app));
     app.theme = theme;
+    app.theme_cli_override = theme_cli_override;
     app.body_dirty = true;
     app.dirty = true;
     init_layout(&app.layout, CLASSIC_PANEL_W, MUSICOS_PANEL_H);
@@ -421,6 +429,7 @@ int main(int argc, char **argv) {
     }
 
     classic_lib_rebuild(app.lib, app.mf);
+    classic_prefs_register(&app);
     classic_nav_goto(&app, parse_screen(start_screen), now_ms());
 
     ClassicWheel wheel;

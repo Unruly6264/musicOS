@@ -289,6 +289,12 @@ pub async fn get_settings(State(state): State<Arc<AppState>>, headers: HeaderMap
     let power = rpc.call("power.get", json!({}), false).await.ok();
     let display = rpc.call("display.get", json!({}), false).await.ok();
     let region = rpc.call("region.get", json!({}), false).await.ok();
+    let frontends = rpc
+        .call("frontend.prefs_get", json!({}), false)
+        .await
+        .ok()
+        .and_then(|v| v.get("frontends").cloned())
+        .unwrap_or_else(|| json!([]));
     (
         StatusCode::OK,
         axum::Json(json!({
@@ -296,6 +302,7 @@ pub async fn get_settings(State(state): State<Arc<AppState>>, headers: HeaderMap
             "power": power,
             "display": display,
             "region": region,
+            "frontends": frontends,
         })),
     )
         .into_response()
@@ -380,6 +387,30 @@ pub async fn patch_region_settings(
     match state
         .rpc_handle()
         .call("region.set", body, true)
+        .await
+    {
+        Ok(val) => (StatusCode::OK, axum::Json(val)).into_response(),
+        Err(e) => map_rpc_err(e),
+    }
+}
+
+pub async fn patch_frontend_prefs(
+    State(state): State<Arc<AppState>>,
+    Path(ns): Path<String>,
+    headers: HeaderMap,
+    axum::Json(values): axum::Json<Value>,
+) -> Response {
+    if let Err(r) = authenticate_any_scope(&state, &headers, &[Scope::Write, Scope::Control], true)
+    {
+        return r;
+    }
+    match state
+        .rpc_handle()
+        .call(
+            "frontend.prefs_set",
+            json!({ "namespace": ns, "values": values }),
+            true,
+        )
         .await
     {
         Ok(val) => (StatusCode::OK, axum::Json(val)).into_response(),

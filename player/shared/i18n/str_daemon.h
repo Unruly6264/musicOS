@@ -59,6 +59,11 @@ I18N_TOKEN(STR_DM_SET_LOUD_USBDAC, "SET_LOUD_USBDAC", "USB DAC 目标响度", "U
 I18N_TOKEN(STR_DM_SET_LOUD_SINK, "SET_LOUD_SINK", "蓝牙接收目标响度", "Bluetooth receiver target loudness")
 I18N_TOKEN(STR_DM_SET_BALANCE, "SET_BALANCE", "左右声道平衡", "L/R channel balance")
 I18N_TOKEN(STR_DM_SET_MONO, "SET_MONO", "单声道模式", "Mono audio")
+I18N_TOKEN(STR_DM_SET_UI_SFX, "SET_UI_SFX", "界面音效", "UI sound effects")
+I18N_TOKEN(STR_DM_SET_UI_SFX_WIRED, "SET_UI_SFX_WIRED", "界面音效：有线耳机", "UI sound effects: wired headphones")
+I18N_TOKEN(STR_DM_SET_UI_SFX_BT, "SET_UI_SFX_BT", "界面音效：蓝牙 (A2DP)", "UI sound effects: Bluetooth (A2DP)")
+I18N_TOKEN(STR_DM_SET_UI_SFX_AIRPLAY, "SET_UI_SFX_AIRPLAY", "界面音效：AirPlay 2", "UI sound effects: AirPlay 2")
+I18N_TOKEN(STR_DM_SET_UI_SFX_GAIN, "SET_UI_SFX_GAIN", "界面音效增益 (dB)", "UI sound effects gain (dB)")
 I18N_TOKEN(STR_DM_SET_AUTO_MOUNT, "SET_AUTO_MOUNT", "插入 SD 卡后自动挂载", "Auto-mount SD card")
 
 /* Storage & UMS */

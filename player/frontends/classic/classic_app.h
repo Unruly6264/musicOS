@@ -31,6 +31,13 @@ typedef enum ClassicTheme {
     CLASSIC_THEME_BLACK  = 1
 } ClassicTheme;
 
+typedef enum ClassicClickerMode {
+    CLASSIC_CLICKER_OFF      = 0,
+    CLASSIC_CLICKER_WIRED    = 1,
+    CLASSIC_CLICKER_WIRED_BT = 2,
+    CLASSIC_CLICKER_ALL      = 3
+} ClassicClickerMode;
+
 typedef enum ClassicScreenKind {
     SCR_MAIN = 0,          /* Split main menu + cover showcase */
     SCR_MUSIC,             /* Sub-menu: Cover Flow/Playlists/Artists/Albums/Songs/Folders/Queue */
@@ -95,6 +102,8 @@ typedef struct ClassicApp {
     MfClient           *mf;
     ClassicLayout       layout;
     ClassicTheme        theme;
+    bool                theme_cli_override;
+    ClassicClickerMode  clicker_mode;
     bool                body_dirty;       /* Re-bake metallic body + wheel tex */
     bool                dirty;            /* Re-rasterize LCD texture */
     bool                wheel_dirty;      /* GPU redraw for wheel press/glow */

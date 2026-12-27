@@ -20,6 +20,7 @@
 #include "shared/log.h"
 #include "daemon/audio/engine.h"
 #include "daemon/audio/mix.h"
+#include "daemon/audio/sfx.h"
 #include "daemon/media/media.h"
 
 AudioEngine g_eng = {
@@ -121,6 +122,7 @@ static int start_decoder(MediaDecoder *dec, const char *display_path,
     snprintf(path_copy, sizeof(path_copy), "%s",
              display_path ? display_path : "");
     audio_stop();
+    audio_sfx_idle_preempt();
     audio_ring_clear();
     if (!cal_mode) audio_cal_set_raw_step(-1);
 
@@ -507,6 +509,7 @@ static int handover_wait_writer(void) {
 
 int audio_mix_enter(const OutputSpec *spec) {
     if (!spec) return -1;
+    audio_sfx_idle_preempt();
     pthread_mutex_lock(&g_eng.mu);
     if (g_eng.mix_output) { pthread_mutex_unlock(&g_eng.mu); return 0; }
     /* 2026-11-19 review P1-2: v1 refuses to mix while the local route is
@@ -817,4 +820,13 @@ int audio_output_bit_depth(void) {
     int b = g_eng.started ? g_eng.spec.bits : 0;
     pthread_mutex_unlock(&g_eng.mu);
     return b;
+}
+
+int audio_output_device_busy(void) {
+    pthread_mutex_lock(&g_eng.mu); int b = g_eng.started || g_eng.output_closing || g_eng.mix_output; pthread_mutex_unlock(&g_eng.mu);
+    return b || mix_is_open() || audio_external_output_active();
+}
+int audio_output_is_remote(void) {
+    pthread_mutex_lock(&g_eng.mu); int r = g_eng.bt_output || g_eng.airplay_output; pthread_mutex_unlock(&g_eng.mu);
+    return r;
 }

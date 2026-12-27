@@ -57,6 +57,11 @@ void rpc_write_snapshot(RpcServer *srv, RpcClient *c, JsonWriter *w) {
     core_write_snapshot(srv->core, w);
     json_str(w, "shm_tap_path", srv->shm_tap_path);
     json_str(w, "shm_scope_path", srv->shm_scope_path);
+    int sfx_ok = c && c->is_primary && srv->shm_sfx_path[0];
+    json_str(w, "shm_sfx_path", sfx_ok ? srv->shm_sfx_path : "");
+    json_int(w, "sfx_epoch",
+             (sfx_ok && srv->sfx_epoch_get)
+                 ? (long long)srv->sfx_epoch_get(srv->sfx_ctx) : 0);
     json_int(w, "protocol_version", RPC_PROTOCOL_VERSION);
     json_int(w, "seq", c ? c->event_seq : srv->seq);
     rpc_write_session_generation(srv, w);

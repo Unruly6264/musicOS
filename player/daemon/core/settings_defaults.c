@@ -143,6 +143,41 @@ static int set_mono(void *ctx, int on) {
     return audio_settings_mono_write(on) == 0 ? 1 : -1;
 }
 
+/* --- sound.ui_sfx* (RFC-0001) ----------------------------------------- */
+
+static int get_ui_sfx(void *ctx) {
+    (void)ctx;
+    return audio_settings_ui_sfx();
+}
+
+static int set_ui_sfx(void *ctx, int on) {
+    (void)ctx;
+    return audio_settings_ui_sfx_write(on) == 0 ? 1 : -1;
+}
+
+static const int k_sfx_route_wired = AUDIO_SFX_ROUTE_WIRED;
+static const int k_sfx_route_bt = AUDIO_SFX_ROUTE_BT;
+static const int k_sfx_route_airplay = AUDIO_SFX_ROUTE_AIRPLAY;
+
+static int get_ui_sfx_route(void *ctx) {
+    return audio_settings_ui_sfx_route((AudioSfxRoute)*(const int *)ctx);
+}
+
+static int set_ui_sfx_route(void *ctx, int on) {
+    return audio_settings_ui_sfx_route_write((AudioSfxRoute)*(const int *)ctx,
+                                             on) == 0 ? 1 : -1;
+}
+
+static int get_ui_sfx_gain_db(void *ctx) {
+    (void)ctx;
+    return audio_settings_ui_sfx_gain_db();
+}
+
+static int set_ui_sfx_gain_db(void *ctx, int db) {
+    (void)ctx;
+    return audio_settings_ui_sfx_gain_db_write(db) == 0 ? 1 : -1;
+}
+
 /* A row plus where its context comes from.  Keeping `core_ctx` next to the
  * descriptor (instead of inferring it from a NULL ctx) is what makes a second
  * registration safe: re-running with a new PlayerCore must re-bind the
@@ -187,6 +222,19 @@ void core_settings_register_defaults(PlayerCore *core) {
                  get_balance, set_balance),
         ROW_CORE("@i18n:SET_GRP_SOUND", "sound.mono", "@i18n:SET_MONO", SETTINGS_BOOL, 0, 1,
                  get_mono, set_mono),
+        ROW_CORE("@i18n:SET_GRP_SOUND", "sound.ui_sfx", "@i18n:SET_UI_SFX", SETTINGS_BOOL, 0, 1,
+                 get_ui_sfx, set_ui_sfx),
+        ROW_STATIC("@i18n:SET_GRP_SOUND", "sound.ui_sfx_wired", "@i18n:SET_UI_SFX_WIRED",
+                   SETTINGS_BOOL, 0, 1, NULL, NULL, 0, get_ui_sfx_route, set_ui_sfx_route,
+                   (void *)&k_sfx_route_wired),
+        ROW_STATIC("@i18n:SET_GRP_SOUND", "sound.ui_sfx_bt", "@i18n:SET_UI_SFX_BT",
+                   SETTINGS_BOOL, 0, 1, NULL, NULL, 0, get_ui_sfx_route, set_ui_sfx_route,
+                   (void *)&k_sfx_route_bt),
+        ROW_STATIC("@i18n:SET_GRP_SOUND", "sound.ui_sfx_airplay", "@i18n:SET_UI_SFX_AIRPLAY",
+                   SETTINGS_BOOL, 0, 1, NULL, NULL, 0, get_ui_sfx_route, set_ui_sfx_route,
+                   (void *)&k_sfx_route_airplay),
+        ROW_CORE("@i18n:SET_GRP_SOUND", "sound.ui_sfx_gain_db", "@i18n:SET_UI_SFX_GAIN",
+                 SETTINGS_INT, -24, 0, get_ui_sfx_gain_db, set_ui_sfx_gain_db),
         ROW_CORE("@i18n:SET_GRP_STORAGE", "storage.auto_mount", "@i18n:SET_AUTO_MOUNT",
                  SETTINGS_BOOL, 0, 1, get_auto_mount, set_auto_mount),
     };

@@ -95,6 +95,10 @@ struct RpcServer {
      * the defaults. */
     char shm_tap_path[128];
     char shm_scope_path[128];
+    char shm_sfx_path[128];
+    void *sfx_ctx;
+    uint32_t (*sfx_epoch_bump)(void *ctx);
+    uint32_t (*sfx_epoch_get)(void *ctx);
     uint32_t started_ms;
     uint64_t instance_id;
     RpcOp ops[RPC_OP_SLOTS];
@@ -212,6 +216,7 @@ extern const RpcMethod rpc_dirs_methods[];
 extern const RpcMethod rpc_queue_methods[];
 extern const RpcMethod rpc_display_methods[];
 extern const RpcMethod rpc_region_methods[];
+extern const RpcMethod rpc_frontend_prefs_methods[];
 void rpc_region_init(void);
 void rpc_region_trigger_ntp_auto(void);
 int rpc_m_display_get(RpcServer *srv, RpcClient *c, const JsonVal *params,

@@ -69,3 +69,5 @@ musicos-ctl.arm
 platform_test
 musicos-ui-classic-host
 classic_wheel_test
+sfx_shm_test
+frontend_prefs_test

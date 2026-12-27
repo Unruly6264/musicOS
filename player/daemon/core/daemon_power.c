@@ -20,6 +20,7 @@
 #endif
 
 #include "daemon/audio/audio.h"
+#include "daemon/audio/sfx.h"
 #include "daemon/audio/audio_settings.h"
 #include "daemon/bt/backend.h"
 #include "daemon/wifi/backend.h"
@@ -99,6 +100,8 @@ static int ph_prepare_suspend(void *ctx) {
         d->bt_hci_down = 1;
     audio_settings_flush();
     volume_state_flush();
+    audio_sfx_idle_preempt();
+    audio_sfx_discard();
     core_suspend_audio(&d->core);
     sync();
     LOG_I("daemon", "suspend prepared: pcm closed bt_down=%d synced\n",
@@ -178,6 +181,7 @@ static void ph_prepare_shutdown(void *ctx, int reboot) {
     MusicosDaemon *d = (MusicosDaemon *)ctx;
     if (!d) return;
     session_save(&d->core);
+    audio_sfx_idle_preempt();
     audio_stop();
     sync();
 }

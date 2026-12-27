@@ -209,6 +209,13 @@ int  audio_external_output_hw_volume(void);
 /* 1 while an external mode (USB DAC or BT receiver) is active.  Power policy
  * treats this as an external mode: no CPU downclock and no idle auto-shutdown. */
 int  audio_external_output_active(void);
+/* 1 while local playback, closing drain, mix session, or external output holds
+ * audio_out_ops (used by RFC-0001 idle SFX pump to avoid device contention). */
+int  audio_output_device_busy(void);
+/* 1 while local route targets Bluetooth A2DP or AirPlay 2. */
+int  audio_output_is_remote(void);
+/* Wake a paused writer_thread so it can pump queued UI SFX frames. */
+void audio_sfx_wake_paused(void);
 
 /* Visualizer tap: the last PCM window the writer queued for output.
  * Interleaved 16-bit stereo frames (mono sources are duplicated); returns the

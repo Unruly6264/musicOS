@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "wire/tap_shm.h"
+#include "wire/sfx_shm.h"
 
 MfError mf_artwork_read_file_bgra(const char *cache_path, uint8_t *pixels,
                                   size_t cap, int *width, int *height) {
@@ -234,6 +235,35 @@ int mf_scope_read_meter(MfClient *mf, uint64_t *cursor, int *peak_out) {
         mf->scope_reader = mf_tap_open(mf->hello.shm_scope_path);
     if (!mf->scope_reader) return -1;
     return mf_tap_read_meter(mf->scope_reader, cursor, NULL, peak_out, NULL);
+}
+
+/* ---- frontend SFX PCM writer (RFC-0001) ------------------------------- */
+
+void mf__sfx_close(MfClient *mf) {
+    if (!mf) return;
+    if (mf->sfx_writer) {
+        sfx_writer_close((SfxWriter *)mf->sfx_writer);
+        mf->sfx_writer = NULL;
+    }
+    mf->sfx_writer_epoch = 0;
+}
+
+size_t mf_sfx_write_pcm(MfClient *mf, const int16_t *interleaved,
+                        size_t frames) {
+    if (!mf || !interleaved || frames == 0) return 0;
+    if (!mf->hello_valid || !mf->hello.shm_sfx_path[0] ||
+        mf->hello.sfx_epoch == 0)
+        return 0;
+    if (mf->sfx_writer && mf->sfx_writer_epoch != mf->hello.sfx_epoch)
+        mf__sfx_close(mf);
+    if (!mf->sfx_writer) {
+        SfxWriter *w = sfx_writer_open(mf->hello.shm_sfx_path,
+                                       mf->hello.sfx_epoch);
+        if (!w) return 0;
+        mf->sfx_writer = w;
+        mf->sfx_writer_epoch = mf->hello.sfx_epoch;
+    }
+    return sfx_writer_write((SfxWriter *)mf->sfx_writer, interleaved, frames);
 }
 
 /* ---- loudness lookup cache (loudness.get) ------------------------------ */

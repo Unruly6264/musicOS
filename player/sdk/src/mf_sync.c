@@ -371,6 +371,7 @@ void mf__enter_resync(MfClient *mf, MfSyncReason reason, const char *why) {
      * rings; drop the old scope mapping and re-open it from the new hello. */
     mf_tap_close(mf->scope_reader);
     mf->scope_reader = NULL;
+    mf__sfx_close(mf);
     mf->sync = MF_SYNC_RESYNCING;
     mf->sync_reason = reason;
     mf->view.sync_state = MF_SYNC_RESYNCING;
@@ -438,6 +439,7 @@ void mf__drop_connection(MfClient *mf, MfSyncReason reason, MfError code,
      * path; drop the old mapping now so the next session re-opens it. */
     mf_tap_close(mf->scope_reader);
     mf->scope_reader = NULL;
+    mf__sfx_close(mf);
     mf->refresh_pending = false;
     mf->scope.pending = false;
     mf__free_out_queue(mf);

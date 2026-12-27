@@ -12,6 +12,7 @@
 #include "daemon/rpc/rpc_internal.h"
 
 #include "daemon/audio/audio.h"
+#include "daemon/audio/sfx.h"
 #include "daemon/btsink/backend.h"
 #include "daemon/usbdac/backend.h"
 
@@ -49,10 +50,15 @@ void daemon_scope_publish(MusicosDaemon *d) {
 }
 
 
+static uint32_t rpc_sfx_bump_cb(void *ctx) { (void)ctx; return audio_sfx_bump_epoch(); }
+static uint32_t rpc_sfx_get_cb(void *ctx)  { (void)ctx; return audio_sfx_epoch(); }
+
 void daemon_scope_open(MusicosDaemon *d) {
     if (!d || !d->tap_name) return;
     snprintf(d->scope_name, sizeof(d->scope_name), "%s-scope", d->tap_name);
     d->scope_tap = tap_shm_create(d->scope_name);
+    char sfx_path[128] = "";
+    (void)audio_sfx_open(d->tap_name, sfx_path, sizeof(sfx_path));
     /* session.hello/system.info must name the ring this daemon actually
      * created, otherwise a frontend maps a stale/global path. */
     if (d->rpc) {
@@ -60,11 +66,17 @@ void daemon_scope_open(MusicosDaemon *d) {
                  "/dev/shm%s", d->tap_name);
         snprintf(d->rpc->shm_scope_path, sizeof(d->rpc->shm_scope_path),
                  "/dev/shm%s", d->scope_name);
+        snprintf(d->rpc->shm_sfx_path, sizeof(d->rpc->shm_sfx_path),
+                 "%s", sfx_path);
+        d->rpc->sfx_ctx = NULL;
+        d->rpc->sfx_epoch_bump = rpc_sfx_bump_cb;
+        d->rpc->sfx_epoch_get = rpc_sfx_get_cb;
     }
 }
 
 void daemon_scope_close(MusicosDaemon *d) {
     if (!d) return;
+    audio_sfx_close();
     if (d->scope_name[0]) tap_shm_unlink(d->scope_name);
     tap_shm_destroy(d->scope_tap);
     d->scope_tap = NULL;

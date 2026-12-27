@@ -268,6 +268,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/api/v1/settings/region",
             patch(api_config::patch_region_settings),
         )
+        .route(
+            "/api/v1/settings/frontend/{ns}",
+            patch(api_config::patch_frontend_prefs),
+        )
         // P3 stateless Streamable HTTP MCP endpoint + protected default API gate.
         .route(
             "/mcp",

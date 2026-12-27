@@ -92,4 +92,10 @@ typedef void (*MixTapSink)(void *ctx, const int32_t *pcm, size_t frames,
                            int channels, int rate, int clipped);
 void mix_set_tap_sink(MixTapSink fn, void *ctx);
 
+/* Optional pre-write UI SFX overlay callback (RFC-0001): decouples mix.c
+ * from daemon/audio/sfx.c so mix-test links standalone without SFX SHM. */
+typedef void (*MixSfxSink)(void *ctx, int32_t *pcm, size_t frames,
+                           int rate, int channels);
+void mix_set_sfx_sink(MixSfxSink fn, void *ctx);
+
 #endif /* PLAYER_AUDIO_MIX_H */

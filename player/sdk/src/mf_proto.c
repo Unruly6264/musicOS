@@ -65,6 +65,9 @@ void mf__fill_hello(MfClient *mf, const JsonVal *root) {
                  sizeof(mf->hello.shm_tap_path));
     mf__json_str(json_get(root, "shm_scope_path"), mf->hello.shm_scope_path,
                  sizeof(mf->hello.shm_scope_path));
+    mf__json_str(json_get(root, "shm_sfx_path"), mf->hello.shm_sfx_path,
+                 sizeof(mf->hello.shm_sfx_path));
+    mf->hello.sfx_epoch = (uint32_t)json_int_or(json_get(root, "sfx_epoch"), 0);
     const JsonVal *caps = json_get(root, "capabilities");
     if (caps && caps->type == JSON_ARR) {
         for (const JsonVal *v = caps->child; v; v = v->next) {
@@ -537,6 +540,9 @@ void mf__handle_response(MfClient *mf, MfRequest *req, const JsonVal *root) {
         break;
     case MF_REQ_PLAYLIST_TRACKS:
         mf__apply_playlist_tracks(mf, path, res ? res : root, errv);
+        break;
+    case MF_REQ_FRONTEND_PREFS:
+        mf__handle_prefs_response(mf, op, root, errv);
         break;
     case MF_REQ_CALL:
     default:

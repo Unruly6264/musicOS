@@ -84,6 +84,8 @@ typedef struct MfHelloInfo {
     int32_t panel_height;
     char shm_tap_path[256];
     char shm_scope_path[256];  /* external-input scope ring ("" if none) */
+    char shm_sfx_path[256];    /* primary UI SFX ring ("" if none/non-primary) */
+    uint32_t sfx_epoch;        /* MusicosSfxShm.session_epoch for this primary */
     MfCapFlags capabilities;
     char daemon_instance[MF_MAX_DAEMON_INSTANCE];
     uint32_t seq;

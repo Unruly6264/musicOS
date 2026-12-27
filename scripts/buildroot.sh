@@ -219,6 +219,15 @@ case "$cmd" in
 		fetch_buildroot
 		ensure_bc
 		configure
+		if [ "${MUSICOS_ENABLE_FDK_AAC:-0}" = "1" ]; then
+			log "internal build: enabling BlueALSA FDK-AAC (local/private builds only)"
+			if ! grep -q '^BR2_PACKAGE_MUSICOS_BLUEZ_ALSA_AAC=y' "$OUT/.config" 2>/dev/null; then
+				sed -i '/BR2_PACKAGE_MUSICOS_BLUEZ_ALSA_AAC/d; /BR2_PACKAGE_FDK_AAC/d' "$OUT/.config"
+				printf 'BR2_PACKAGE_FDK_AAC=y\nBR2_PACKAGE_MUSICOS_BLUEZ_ALSA_AAC=y\n' >> "$OUT/.config"
+				run_make olddefconfig
+				run_make musicos-bluez-alsa-dirclean
+			fi
+		fi
 		# RFS-13: the player is a Buildroot package now, so the rootfs build
 		# owns it.  Buildroot only watches files inside the package directory,
 		# and the player's sources live outside it, so a plain `make` would ship

@@ -38,8 +38,10 @@ musicOS/
 ├── webui/           # React management web client (MIT)
 ├── scripts/         # Buildroot, initramfs, EGL stub, slot-flashing, log collection & lint scripts
 ├── tools/           # Recovery scripts (backup/restore/verify) and BT/EQ helpers
+├── AGENTS.md        # Engineering guardrails, verification gates & contribution invariants
 └── docs/
-    └── frontend-protocol.md  # Authoritative IPC protocol v2 spec (verified by arch-check.py)
+    ├── frontend-protocol.md  # Authoritative IPC protocol v2 spec (verified by arch-check.py)
+    └── rfcs/                 # Lightweight design RFCs for protocol & core architecture changes
 ```
 
 ## Quick Build

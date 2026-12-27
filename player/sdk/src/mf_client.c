@@ -73,6 +73,7 @@ void mf__begin_session(MfClient *mf) {
     mf__resync_ev_clear(mf);
     mf_tap_close(mf->scope_reader);
     mf->scope_reader = NULL;
+    mf__sfx_close(mf);
     mf__free_replica(mf->staging_lib);
     mf->staging_lib = NULL;
     mf__clear_requests(mf);
@@ -201,6 +202,8 @@ MfClient *mf_open(const MfConfig *cfg, MfErrorInfo *err_out) {
         if (err_out) *err_out = mf->last_err;
         mf__resync_ev_clear(mf);
         mf_tap_close(mf->scope_reader);
+        mf__sfx_close(mf);
+        mf__prefs_free(mf);
         mf__free_replica(mf->staging_lib);
         mf__free_replica(mf->lib);
         mf__free_out_queue(mf);
@@ -219,6 +222,8 @@ void mf_close(MfClient *mf) {
     mf__resync_ev_clear(mf);
     mf__free_out_queue(mf);
     mf_tap_close(mf->scope_reader);
+    mf__sfx_close(mf);
+    mf__prefs_free(mf);
     mf__free_replica(mf->staging_lib);
     mf__free_replica(mf->lib);
     if (mf->tp.close) mf->tp.close(mf->tp.ctx);

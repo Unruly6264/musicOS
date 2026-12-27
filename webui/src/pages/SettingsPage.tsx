@@ -6,6 +6,7 @@ import {
   type CoreSettingDto,
   type DeviceSettingsResponse,
   type DisplayConfigDto,
+  type FrontendPrefSettingDto,
   type PowerConfigDto,
   type RegionConfigDto,
 } from "../api/client";
@@ -270,6 +271,47 @@ export function SettingsPage() {
     }
   };
 
+  const updateFrontendPref = async (
+    namespace: string,
+    item: FrontendPrefSettingDto,
+    nextVal: boolean | number | string
+  ) => {
+    setData((prev) =>
+      prev && prev.frontends
+        ? {
+            ...prev,
+            frontends: prev.frontends.map((fe) =>
+              fe.namespace !== namespace
+                ? fe
+                : {
+                    ...fe,
+                    values: { ...fe.values, [item.key]: nextVal },
+                    settings: fe.settings.map((s) =>
+                      s.key === item.key ? { ...s, value: nextVal } : s
+                    ),
+                  }
+            ),
+          }
+        : prev
+    );
+    if (demoMode) {
+      flashSaved();
+      return;
+    }
+    setError(null);
+    try {
+      await api.patchFrontendPrefs(namespace, { [item.key]: nextVal });
+      flashSaved();
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? localizeToken(err.message)
+          : t("common.saveFailed")
+      );
+      void loadSettings();
+    }
+  };
+
   // Group CoreSettings by `group` preserving server order.
   const groups: Array<{ rawName: string; items: CoreSettingDto[] }> = [];
   if (data) {
@@ -457,6 +499,111 @@ export function SettingsPage() {
                                 : val}
                             </span>
                           </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+
+          {data?.frontends?.map((fe) => (
+            <section className="card" key={`fe-${fe.namespace}`}>
+              <div className="card-header">
+                <h3 className="card-title">
+                  {t("settings.frontendPrefsTitle", {
+                    name: localizeToken(fe.title) || fe.namespace,
+                  })}
+                </h3>
+              </div>
+
+              <div className="setting-list">
+                {fe.settings.map((item) => {
+                  const val = item.value ?? item.default;
+                  return (
+                    <div className="setting-row" key={`${fe.namespace}.${item.key}`}>
+                      <div className="setting-label">
+                        <span>{localizeToken(item.title) || item.key}</span>
+                      </div>
+
+                      <div className="setting-ctrl">
+                        {item.type === "bool" && (
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={Boolean(val)}
+                            className={`switch${val ? " on" : ""}`}
+                            onClick={() =>
+                              void updateFrontendPref(fe.namespace, item, !val)
+                            }
+                          >
+                            <span className="switch-thumb" />
+                          </button>
+                        )}
+
+                        {item.type === "enum" && item.values && (
+                          <select
+                            className="select input-sm"
+                            value={String(val ?? "")}
+                            onChange={(e) =>
+                              void updateFrontendPref(
+                                fe.namespace,
+                                item,
+                                e.target.value
+                              )
+                            }
+                          >
+                            {item.values.map((v, idx) => (
+                              <option key={v} value={v}>
+                                {item.labels?.[idx] != null
+                                  ? localizeToken(item.labels[idx])
+                                  : v}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+
+                        {item.type === "int" && (
+                          <div className="toolbar-group" style={{ flexWrap: "nowrap" }}>
+                            <input
+                              type="range"
+                              min={item.min ?? 0}
+                              max={item.max ?? 100}
+                              step={1}
+                              value={Number(val ?? 0)}
+                              onChange={(e) =>
+                                void updateFrontendPref(
+                                  fe.namespace,
+                                  item,
+                                  Number(e.target.value)
+                                )
+                              }
+                              style={{ width: 120 }}
+                            />
+                            <span
+                              className="mono tabular"
+                              style={{ minWidth: 34, textAlign: "right", fontSize: 12.5 }}
+                            >
+                              {Number(val ?? 0)}
+                            </span>
+                          </div>
+                        )}
+
+                        {item.type === "string" && (
+                          <input
+                            type="text"
+                            className="input input-sm"
+                            value={String(val ?? "")}
+                            onChange={(e) =>
+                              void updateFrontendPref(
+                                fe.namespace,
+                                item,
+                                e.target.value
+                              )
+                            }
+                            style={{ width: 150 }}
+                          />
                         )}
                       </div>
                     </div>

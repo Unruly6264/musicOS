@@ -321,11 +321,33 @@ export interface RegionConfigDto {
   ntp_error?: string;
 }
 
+export interface FrontendPrefSettingDto {
+  key: string;
+  title: string;
+  group?: string;
+  type: "bool" | "int" | "enum" | "string";
+  default?: boolean | number | string;
+  min?: number;
+  max?: number;
+  values?: string[];
+  labels?: string[];
+  value?: boolean | number | string;
+}
+
+export interface FrontendPrefsGroupDto {
+  namespace: string;
+  title: string;
+  registered: boolean;
+  settings: FrontendPrefSettingDto[];
+  values: Record<string, boolean | number | string>;
+}
+
 export interface DeviceSettingsResponse {
   settings: CoreSettingDto[];
   power: PowerConfigDto | null;
   display: DisplayConfigDto | null;
   region?: RegionConfigDto | null;
+  frontends?: FrontendPrefsGroupDto[];
 }
 
 let currentCsrfToken: string | null = null;
@@ -777,5 +799,17 @@ export const api = {
     apiRequest<RegionConfigDto>("/api/v1/settings/region", {
       method: "PATCH",
       body: patch,
+    }),
+
+  patchFrontendPrefs: (
+    namespace: string,
+    values: Record<string, boolean | number | string>
+  ) =>
+    apiRequest<{
+      namespace: string;
+      values: Record<string, boolean | number | string>;
+    }>(`/api/v1/settings/frontend/${encodeURIComponent(namespace)}`, {
+      method: "PATCH",
+      body: values,
     }),
 };

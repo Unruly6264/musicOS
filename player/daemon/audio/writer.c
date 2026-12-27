@@ -6,6 +6,7 @@
  */
 #include "daemon/audio/engine.h"
 #include "daemon/audio/mix.h"
+#include "daemon/audio/sfx.h"
 
 #include <errno.h>
 #include <math.h>
@@ -13,6 +14,68 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+void audio_sfx_wake_paused(void) {
+    pthread_mutex_lock(&g_eng.mu);
+    if (g_eng.started && g_eng.pause_req && g_eng.pause_applied &&
+        !g_eng.mix_output && !g_eng.handover) {
+        pthread_cond_broadcast(&g_eng.cv);
+    }
+    pthread_mutex_unlock(&g_eng.mu);
+}
+
+static AudioSfxRoute active_sfx_route_locked(void) {
+    return g_eng.airplay_output ? AUDIO_SFX_ROUTE_AIRPLAY
+         : g_eng.bt_output      ? AUDIO_SFX_ROUTE_BT
+                                : AUDIO_SFX_ROUTE_WIRED;
+}
+
+/* Pump queued UI SFX frames through the already-open paused PCM for up to
+ * 2.5 s of silence, yielding within <= 10 ms to resume/seek/stop/handover.
+ * Caller holds g_eng.mu; returns with g_eng.mu unlocked. */
+static void pump_paused_sfx_locked(const AudioOutputOps *ops, int32_t *out,
+                                   size_t out_frames, int rate, int channels,
+                                   AudioSfxRoute route) {
+    int need_drop = !g_eng.pause_dropped;
+    g_eng.pause_dropped = 1;
+    g_eng.writer_ops = 1;
+    pthread_mutex_unlock(&g_eng.mu);
+
+    if (need_drop) (void)ops->drop();
+    (void)ops->prepare();
+    (void)ops->start();
+
+    int silent_ms = 0;
+    int err = 0;
+    while (silent_ms < 2500) {
+        pthread_mutex_lock(&g_eng.mu);
+        int keep = g_eng.run && g_eng.pause_req && !g_eng.seek_req &&
+                   !g_eng.handover;
+        pthread_mutex_unlock(&g_eng.mu);
+        if (!keep) break;
+
+        int had = audio_sfx_pending(route);
+        memset(out, 0, out_frames * (size_t)channels * sizeof(int32_t));
+        audio_sfx_mix_route(out, out_frames, rate, channels, route);
+        if (had || audio_sfx_pending(route)) silent_ms = 0;
+        else silent_ms += 10;
+
+        size_t done = 0;
+        while (done < out_frames) {
+            ssize_t w = ops->write(out + done * (size_t)channels,
+                                   out_frames - done);
+            if (w <= 0) { err = 1; break; }
+            done += (size_t)w;
+        }
+        if (err) break;
+    }
+
+    (void)ops->drop();
+    pthread_mutex_lock(&g_eng.mu);
+    g_eng.writer_ops = 0;
+    pthread_cond_broadcast(&g_eng.cv);
+    pthread_mutex_unlock(&g_eng.mu);
+}
 
 void *writer_thread(void *arg) {
     (void)arg;
@@ -194,6 +257,15 @@ void *writer_thread(void *arg) {
                 continue;
             }
             if (!g_eng.run) { pthread_mutex_unlock(&g_eng.mu); break; }
+            AudioSfxRoute p_route = active_sfx_route_locked();
+            if (!g_eng.mix_output && !g_eng.handover &&
+                audio_sfx_pending(p_route)) {
+                pump_paused_sfx_locked(ops, out, out_frames, (int)spec.rate,
+                                       channels, p_route);
+                continue;
+            }
+            if (!g_eng.mix_output && !audio_sfx_pending(p_route))
+                audio_sfx_discard();
             pthread_cond_wait(&g_eng.cv, &g_eng.mu);
             pthread_mutex_unlock(&g_eng.mu);
             continue;
@@ -276,7 +348,13 @@ void *writer_thread(void *arg) {
          * 10 ms chunk.  The tap is therefore ahead of the audible stream by
          * the output buffer latency, which is the same trade-off the old
          * decoder-side ring made - just 10x closer. */
-        if (take > 0 && !mix) push_ring(out, take, channels);
+        if (take > 0 && !mix) {
+            push_ring(out, take, channels);
+            AudioSfxRoute sfx_route = g_eng.airplay_output ? AUDIO_SFX_ROUTE_AIRPLAY
+                                    : g_eng.bt_output      ? AUDIO_SFX_ROUTE_BT
+                                                           : AUDIO_SFX_ROUTE_WIRED;
+            audio_sfx_mix_route(out, take, (int)spec.rate, channels, sfx_route);
+        }
 
         /* A backend may accept only part of the chunk: the ALSA PCM is opened
          * non-blocking, so snd_pcm_writei() returns a short count when its ring

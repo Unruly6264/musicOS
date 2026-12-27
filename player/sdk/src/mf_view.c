@@ -566,6 +566,8 @@ void mf__apply_event(MfClient *mf, const JsonVal *root, const char *name,
         mf__parse_eq(data, &mf->view.eq);
         mf->view.dirty |= MF_DIRTY_EQ;
         mf__emit_ext(mf, MF_EXT_EQ, MF_DIRTY_EQ);
+    } else if (!strcmp(name, "frontend.prefs_changed")) {
+        mf__apply_prefs_event(mf, seq, data);
     }
     /* Unknown events (state.heartbeat, power.wake, ...) still refreshed the
      * watermark at the top; their payload is simply not projected yet. */

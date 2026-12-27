@@ -66,7 +66,9 @@ typedef enum MfEventKind {
     /* A peripheral domain was refreshed; read the payload from mf_view(). */
     MF_EV_EXT_STATUS = 21,
     /* Device confirmation modal requested by musicos-webd (ADR-0103). */
-    MF_EV_WEB_CONFIRM = 23
+    MF_EV_WEB_CONFIRM = 23,
+    /* Namespaced frontend custom preferences updated (RFC-0002). */
+    MF_EV_FRONTEND_PREFS = 24
 } MfEventKind;
 
 /* Which peripheral domain MF_EV_EXT_STATUS refers to. */
@@ -214,6 +216,10 @@ typedef struct MfEventWebConfirm {
     int32_t ttl_s;
 } MfEventWebConfirm;
 
+typedef struct MfEventFrontendPrefs {
+    char ns[32];
+} MfEventFrontendPrefs;
+
 typedef union MfEventData {
     MfEventViewCommitted view_committed;
     MfEventSync sync;
@@ -238,6 +244,7 @@ typedef union MfEventData {
     MfEventBt bt;
     MfEventExt ext;
     MfEventWebConfirm web_confirm;
+    MfEventFrontendPrefs frontend_prefs;
 } MfEventData;
 
 typedef struct MfEvent {

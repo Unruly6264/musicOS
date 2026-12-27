@@ -30,5 +30,6 @@
 #include "musicos_frontend/mf_library.h"
 #include "musicos_frontend/mf_commands.h"
 #include "musicos_frontend/mf_media_io.h"
+#include "musicos_frontend/mf_prefs.h"
 
 #endif /* MUSICOS_FRONTEND_MF_H */

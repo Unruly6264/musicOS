@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /* classic_nav.c - menu stack, wheel/key routing, and scrub/volume timers. */
 #include "classic_nav.h"
+#include "classic_sfx.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -265,14 +266,18 @@ static void handle_coverflow_action(ClassicApp *app,
     case CW_ACT_LCD_SCROLL_X:
         if (count <= 0) break;
         if (app->cf_flipped) {
+            int prev_sel = app->cf_track_sel;
             app->cf_track_sel += act->delta;
             if (app->cf_track_sel < 0) app->cf_track_sel = 0;
+            if (app->cf_track_sel != prev_sel) classic_sfx_click(app->mf, now_ms);
             app->cf_card_dirty = true;
             app->wheel_dirty = true;
         } else {
+            int prev_target = app->cf_target;
             app->cf_target += act->delta;
             if (app->cf_target < 0) app->cf_target = 0;
             if (app->cf_target >= count) app->cf_target = count - 1;
+            if (app->cf_target != prev_target) classic_sfx_click(app->mf, now_ms);
             app->cf_last_ms = now_ms;
             app->dirty = true;
             app->wheel_dirty = true;
@@ -403,8 +408,10 @@ void classic_nav_handle_action(ClassicApp *app, const ClassicWheelAction *act,
                 app->dirty = true;
             }
         } else {
+            int prev_sel = fr->sel;
             fr->sel += act->delta;
             classic_nav_clamp(app);
+            if (fr->sel != prev_sel) classic_sfx_click(app->mf, now_ms);
             if (act->fast && (fr->kind == SCR_SONGS || fr->kind == SCR_ARTISTS ||
                               fr->kind == SCR_ALBUMS)) {
                 char lbl[96], sub[16], val[16];
