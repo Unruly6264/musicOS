@@ -118,11 +118,13 @@ E
 #   cpio    only the ramdisk
 # Other CHANGEs are of the ramdisk: NAME=type:perm:uid:gid:major,minor:text adds or
 # replaces an entry, NAME= drops it, NAME==OTHER makes it a hard link to OTHER.
+# tail=TEXT follows the archive, twice=NAME packs an entry again, after=TEXT
+# follows the gzip data, cut=N drops its last N bytes.
 cat >"$T/p8.py" <<'E'
 import gzip, os, stat, struct, sys
 kind, out, base, *changes = sys.argv[1:]
 TYPES = {"d": 0o040000, "f": 0o100000, "l": 0o120000, "c": 0o020000, "b": 0o060000}
-files, links, tail, part = {}, {}, b"", ""
+files, links, tail, part, twice, after, cut = {}, {}, b"", "", "", b"", 0
 for d, dirs, names in os.walk(base):
     for n in dirs + names:
         f = os.path.join(d, n); m = os.lstat(f).st_mode
@@ -132,6 +134,9 @@ for c in changes:
     n, eq, v = c.partition("="); links.pop(n, None)
     if not eq: part = n
     elif n == "tail": tail = v.encode()
+    elif n == "twice": twice = v
+    elif n == "after": after = v.encode()
+    elif n == "cut": cut = int(v)
     elif not v: del files[n]
     elif v[0] == "=": links[n] = v[1:]; files[n] = files[v[1:]][:]
     else:
@@ -147,8 +152,10 @@ for n in order:
     first = links.get(n, n); group = [x for x in order if links.get(x, x) == first]
     f = files[n] if n == group[-1] else files[n][:5] + [b""] # as GNU cpio does it
     cpio += entry(order.index(group[0]) + 1, len(group), n, *f)
+if twice: cpio += entry(len(order) + 1, 1, twice, *files[twice])
 cpio += entry(0, 1, "TRAILER!!!", 0, 0, 0, 0, 0, b"") + tail
 rd = gzip.compress(cpio, 9)
+rd = rd[:len(rd) - cut] + after
 if kind == "cpio": open(out, "wb").write(rd); sys.exit()
 page, kernel = 2048, bytes(range(1, 251)) * 20
 h = bytearray(b"ANDROID!".ljust(page, b"\0"))
@@ -383,6 +390,8 @@ E
 	check_changed "finished image: header changed" $K 's/^    header = .*/&; header[50] ^= 1/' "finished image: the header"
 	check_changed "finished image: ramdisk changed" $K 's/^    blob += rd$/    blob += rd[:-1] + b"x"/' "finished image: the ramdisk"
 	check_changed "finished image: MediaTek header lost" $K 's/^    blob += gap$/    blob += bytes(512)/' "finished image: no MediaTek header"
+	check_changed "finished image: rest of the MediaTek header changed" $K 's/^    blob += gap$/    gap[100] ^= 1; blob += gap/' "finished image: the MediaTek header differs"
+	check_changed "finished image: not only zeros after the ramdisk" $K 's/^    blob += rd$/    blob += rd + b"x"/' "finished image: the ramdisk"
 	check_changed "finished image: the 16 MiB file differs" $K 's/^        f.write(blob)$/        f.write(blob[:-2048] + bytes(2048))/' "finished image: the 16 MiB file"
 	check_changed "finished image: the 16 MiB file is short" $K 's/(limit - len(blob)))$/(limit - len(blob) - 1))/' "finished image: the 16 MiB file"
 
@@ -422,6 +431,8 @@ E
 		# GNU cpio fails, that of a Mac only warns; then the comparison finds it.
 		check "device node without root" refused "cannot unpack\\|ramdisk differs: dev/console: missing" "" DEVICE=a55 ASSETS="$T/assets" STOCK_BOOT="$T/pair.img"
 	fi
+	pair .=d:700:0:0:0,0:
+	check "the original sets rights for /" refused "sets rights 700 for /" "" DEVICE=a55 ASSETS="$T/assets" STOCK_BOOT="$T/pair.img"
 	p8 p8 "$T/used.img" "$T/previous"
 	check "p8 that already holds musicOS" refused "not the player's original" "$T/previous" DEVICE=a55 STOCK_BOOT="$T/used.img"
 	check "folder changed by hand" changed_folder
@@ -480,7 +491,10 @@ bootui:.content bootui=f:755:0:0:0,0:x
 bootui:.missing bootui=
 sbin/ueventd:.content sbin/ueventd=l:777:0:0:0,0:/init
 init.rc:.missing init.rc=
-data.after.the.end tail=070701
+data.after.the.end.of.the.archive tail=070701
+data.after.the.end.of.the.gzip after=070701
+gzip.data.breaks.off cut=4
+init.rc.*there.twice twice=init.rc
 E
 	check "comparison: every difference is told" not compare etc/Conf= etc/new=f:644:0:0:0,0:x
 	check "comparison: every difference is told: both" [ "$(grep -c '^ramdisk differs' "$T/said")" = 2 ]
