@@ -10,6 +10,13 @@
 
 #define TRIAL_HOLD_MS 3000u
 
+/* Milliseconds from then to now.  The daemon reads the clock once per round and
+ * the keys after that, so `then` can be slightly newer: that is 0, not 49 days. */
+static inline uint32_t ms_since(uint32_t now, uint32_t then) {
+    uint32_t t = now - then;
+    return t > INT32_MAX ? 0 : t;
+}
+
 typedef struct {
     uint32_t since;
     uint8_t down;
@@ -31,13 +38,13 @@ static inline void hold_release(HoldTimer *h) {
 /* 0-100 for the progress bar. */
 static inline int hold_percent(const HoldTimer *h, uint32_t now) {
     if (!h->down || h->fired) return 0;
-    uint32_t t = now - h->since;
+    uint32_t t = ms_since(now, h->since);
     return t >= TRIAL_HOLD_MS ? 100 : (int)(t * 100u / TRIAL_HOLD_MS);
 }
 
 /* 1 exactly once, when the key has been down long enough. */
 static inline int hold_fire(HoldTimer *h, uint32_t now) {
-    if (!h->down || h->fired || now - h->since < TRIAL_HOLD_MS) return 0;
+    if (!h->down || h->fired || ms_since(now, h->since) < TRIAL_HOLD_MS) return 0;
     h->fired = 1;
     return 1;
 }

@@ -117,7 +117,7 @@ void trial_setup(const char *dir, const char *script, const TrialRunner *runner)
 }
 
 static int shown_now(uint32_t now) {
-    return g_shown && now - g_shown_ms < TRIAL_SHOWN_MS;
+    return g_shown && ms_since(now, g_shown_ms) < TRIAL_SHOWN_MS;
 }
 
 static void end_saving(int failed) {
@@ -149,7 +149,7 @@ int trial_tick(uint32_t now, int screen_on) {
     s->timer_ok = still < (s->ending ? TRIAL_END_MS : TRIAL_STALL_MS);
     if (s->saving && !running)
         end_saving(1);
-    else if (s->saving && now - g_saving_ms >= TRIAL_SAVE_MS)
+    else if (s->saving && ms_since(now, g_saving_ms) >= TRIAL_SAVE_MS)
         end_saving(1);
     if (g_hold.down && !shown_now(now)) hold_release(&g_hold);
     s->hold = hold_percent(&g_hold, now);

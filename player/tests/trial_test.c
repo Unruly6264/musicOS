@@ -61,9 +61,14 @@ static void settle(void) {
     for (int i = 0; i < 500; i++) { trial_tick(now, 1); if (!snap().saving) return; usleep(10000); }
     printf("FAIL the stand-in did not end\n"); failures++;
 }
+/* One that hangs must have read its mode before the test writes the next one. */
+static void wait_hung(void) {
+    for (int i = 0; i < 1000; i++) { if (access(path("hung"), F_OK) == 0) return; usleep(10000); }
+    printf("FAIL the stand-in did not start\n"); failures++;
+}
 static void fresh(const char *mode) {   /* a new power-up */
     unlink(path("trial-boot.ok")); unlink(path("trial-boot.end"));
-    unlink(path("trial-boot.left")); unlink(path("calls"));
+    unlink(path("trial-boot.left")); unlink(path("calls")); unlink(path("hung"));
     put("mode", mode);
     left(300);
     trial_setup(dir, path("script"), NULL);
@@ -82,6 +87,9 @@ static void test_hold(void) {
     CHECK(!hold_fire(&h, 0xffffff00u + 6000));      /* once only */
     hold_release(&h);
     CHECK(hold_percent(&h, 0) == 0);
+    hold_press(&h, 5);                              /* newer than the clock of the tick */
+    CHECK(hold_percent(&h, 4) == 0 && !hold_fire(&h, 4));
+    CHECK(!hold_fire(&h, 3004) && hold_fire(&h, 3005));
 }
 
 #if MUSICOS_FEATURE_TRIAL
@@ -134,6 +142,33 @@ static void test_end(void) {
     CHECK(!snap().ending);
 }
 
+/* The daemon reads its clock, then the keys, then comes the tick: what a key
+ * or a request noted can be some milliseconds newer than the tick. */
+static void test_newer(void) {
+    fresh("ok"); run(299, 1);
+    trial_shown(1, now + 2);
+    CHECK(trial_play_key(1, now + 3) == 1);
+    trial_tick(now, 1);
+    CHECK(!snap().saving && snap().hold == 0 && trial_busy());
+    tick(1500); trial_shown(1, now);
+    CHECK(!snap().saving && snap().hold == 49);
+    tick(1502);
+    CHECK(!snap().saving);
+    tick(1);
+    CHECK(snap().saving);                           /* 3 s after the press */
+    settle();
+    CHECK(calls() == 1 && !snap().active);
+
+    fresh("hang"); run(299, 1);
+    trial_shown(1, now + 2);
+    CHECK(trial_confirm(now + 3) == TRIAL_STARTED);
+    trial_tick(now, 1);
+    CHECK(snap().saving && !snap().failed);
+    wait_hung();
+    tick(15100);
+    CHECK(!snap().saving && snap().failed);
+}
+
 static void test_confirm(void) {
     fresh("ok"); run(299, 1);
     CHECK(trial_active());
@@ -174,6 +209,7 @@ static void test_confirm(void) {
 
     fresh("hang"); run(299, 1);
     CHECK(trial_confirm(now) == TRIAL_STARTED);
+    wait_hung();
     tick(14000);
     CHECK(snap().saving);
     tick(1500);
@@ -368,13 +404,13 @@ int main(void) {
     snprintf(text, sizeof(text),
              "#!/bin/sh\ncd '%s' || exit 9\n[ \"$1\" = confirm ] || exit 2\necho x >> calls\n"
              "case $(cat mode) in\nok) echo ok > trial-boot.ok ;;\nfail) exit 1 ;;\nlie) ;;\n"
-             "hang) exec sleep 5 ;;\nesac\n", dir);
+             "hang) echo x > hung; exec sleep 5 ;;\nesac\n", dir);
     put("script", text);
     chmod(path("script"), 0755);
     CHECK(!trial_active() && !trial_blocks_ums());  /* desktop default: none */
     test_hold();
 #if MUSICOS_FEATURE_TRIAL
-    test_state(); test_end(); test_confirm(); test_shown(); test_play();
+    test_state(); test_end(); test_newer(); test_confirm(); test_shown(); test_play();
 #endif
     test_rpc();
     snprintf(text, sizeof(text), "rm -rf '%s'", dir);
