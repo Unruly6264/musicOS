@@ -318,7 +318,7 @@ static int do_mount(int argc, char **argv) {
         else if (!src) src = argv[i];
         else dst = argv[i];
     }
-    if (strstr(opts, "remount")) return 0;
+    if (!strncmp(opts, "remount", 7)) return 0; /* not errors=remount-ro */
     if (!src || !dst) return 1;
     struct stat sb;
     if (stat(dst, &sb) != 0) return 1;
@@ -326,10 +326,12 @@ static int do_mount(int argc, char **argv) {
     if (!strcmp(type, "proc")) {
         sh("cd '%s' && ln -sf '%s/mounts' mounts && ln -sf '%s/cmdline' cmdline && "
            "mkdir -p sys/kernel bus/input && ln -sf '%s/panic' sys/kernel/panic && "
-           "ln -sf '%s/sysrq' sysrq-trigger && : > interrupts && : > bus/input/devices",
+           "ln -sf '%s/sysrq' sysrq-trigger && : > interrupts && : > bus/input/devices && "
+           "mkdir -p sys/vm self && : > sys/vm/drop_caches && : > self/oom_score_adj",
            dst, W, W, W, W);
     } else if (!strcmp(type, "sysfs")) {
-        sh("cd '%s' && mkdir -p class/BOOT/BOOT/boot module/icx_pm_helper/parameters && "
+        sh("cd '%s' && mkdir -p power class/BOOT/BOOT/boot module/icx_pm_helper/parameters && "
+           ": > power/wake_lock && : > power/wake_unlock && "
            "{ [ ! -e '%s/boot_mode' ] || ln -sf '%s/boot_mode' class/BOOT/BOOT/boot/boot_mode; } && "
            "{ [ ! -e '%s/boot_option' ] || ln -sf '%s/boot_option' "
            "module/icx_pm_helper/parameters/icx_boot_option; }", dst, W, W, W, W);
@@ -351,8 +353,39 @@ static int do_mount(int argc, char **argv) {
         sh("cd '%s' && mkdir -p sbin dev proc sys contents opt3", dst);
         if (strcmp(b, "rootfs-noinit") != 0)
             sh("cp '%s/fake' '%s/sbin/init'", W, dst);
+    } else if (!strcmp(type, "tmpfs") && strcmp(vis(dst), "/dev") != 0) {
+        /* Whatever was there before is out of sight now. */
+        sh("chmod u+w '%s'; cd '%s' && find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +", dst, dst);
     }
     add_mount(src, dst, type);
+    return 0;
+}
+
+/* After drop_caches a look at /contents shows what really is on the disk. */
+static void reread(void) {
+    char b[16], c[700];
+    snprintf(c, sizeof c, "%s/contents", R);
+    if (get(wpath("r/proc/sys/vm/drop_caches"), b, sizeof b) != 0 || strcmp(b, "3") != 0 || !mounted(c)) return;
+    put(wpath("r/proc/sys/vm/drop_caches"), "w", "%s", "");
+    sh("chmod -R u+w '%s'; cd '%s' && find . -mindepth 1 -maxdepth 1 -exec rm -rf {} + ; cp -R '%s/disk/p29/.' '%s/'", c, c, W, c);
+}
+
+/* Files that our processes have open below DIR, their current folder included. */
+static int open_files(const char *dir) {
+    struct proc p[MAXP];
+    int n = session(p, MAXP);
+#ifdef __APPLE__
+    char pids[8 * MAXP] = "";
+    for (int i = 0; i < n; i++)
+        if (p[i].pid != getpid()) snprintf(pids + strlen(pids), sizeof pids - strlen(pids), "%s%d", *pids ? "," : "", p[i].pid);
+    sh("lsof -n -P -w -F n -p %s | sed -n 's/^n//p' | grep -F '%s/' | sed 's/^/open /' >> '%s/open'", pids, dir, W);
+#else
+    for (int i = 0; i < n; i++)
+        if (p[i].pid != getpid())
+            sh("for f in /proc/%d/fd/* /proc/%d/cwd; do readlink \"$f\"; done | grep -F '%s/' | sed 's/^/open /' >> '%s/open'",
+               p[i].pid, p[i].pid, dir, W);
+#endif
+    put(wpath("open"), "a", "looked at %d\n", n);
     return 0;
 }
 
@@ -681,6 +714,12 @@ static int applet(int argc, char **argv) {
         return rc;
     }
     if (!strcmp(a, "mount")) return do_mount(argc, argv);
+    if (!strcmp(a, "mountpoint")) return !mounted(argv[argc - 1]);
+    if (!strcmp(a, "openfiles")) return open_files(argv[argc - 1]);
+    if (!strcmp(a, "ls")) reread();
+    /* From S00musicos.  The image for /data stays small, it gets copied a lot. */
+    if (!strcmp(a, "truncate")) { put(argv[argc - 1], "a", "data\n"); return 0; }
+    if (!strcmp(a, "ip") || !strcmp(a, "hostname") || !strcmp(a, "mkfs.ext4")) return 0;
     if (!strcmp(a, "sync")) { writeback(); return 0; }
     if (!strcmp(a, "insmod")) {
         event("loaded %s", tgt);
@@ -691,6 +730,7 @@ static int applet(int argc, char **argv) {
             put(argv[argc > 4 ? argc - 4 : 1], "a", "%s", "");
         return 0;
     }
+    if (!strcmp(a, "losetup") && argc > 1 && strstr(argv[argc - 1 - (argc > 2 && argv[1][0] != '-')], "loop1")) return 0;
     if (!strcmp(a, "losetup")) {
         if (argc > 1 && !strcmp(argv[1], "-d")) { unlink(wpath("loop")); return 0; }
         if (access(argv[argc - 1], R_OK) != 0) return 1;

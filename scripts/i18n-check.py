@@ -127,7 +127,7 @@ def scan_cjk(dirs: list[str]) -> list[str]:
 def scan_boot_text() -> list[str]:
     """CJK outside comments in the init scripts, which print to screen and logs."""
     hits: list[str] = []
-    for sub in ("initramfs/root", "initramfs/root-a55", "br2-external/board/musicos/rootfs-overlay"):
+    for sub in ("initramfs/root", "initramfs/root-a55", "br2-external/board/musicos/a55", "br2-external/board/musicos/rootfs-overlay"):
         for dp, _, fns in os.walk(os.path.join(ROOT, sub)):
             for fn in sorted(fns):
                 p = os.path.join(dp, fn)

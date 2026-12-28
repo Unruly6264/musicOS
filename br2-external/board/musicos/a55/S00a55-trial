@@ -1,0 +1,121 @@
+#!/bin/sh
+#
+# Trial start of musicOS on NW-A55: without the user's confirmation the player
+# restarts after 5 minutes.  The marker boot.menu, which our /init has left on
+# /contents, then sends it to Sony's system.
+#
+#   start     counts in the background, returns at once
+#   confirm   the user says that musicOS works: marker removed, no restart
+#   stop      nothing: a shutdown that hangs is to end in Sony too
+#
+# Installed by post-build.sh, for this player only.  The name puts it before
+# S00musicos.  rcS starts one service after the other, so behind any of them it
+# would never run if that one hangs, and S00musicos switches the hardware
+# watchdog off.
+#
+# At that point / is read-only, S00musicos has yet to mount /run and /tmp and
+# mounts /contents anew.  So the counter keeps everything it needs in memory,
+# has no file open outside the image, and never touches /contents, where a dead
+# storage would block it.  It does not remove the marker; only confirm does.
+#
+#   /run/trial-boot.left   seconds left, for the screen
+#   /run/trial-boot.ok     the marker is gone from the disk: stop counting
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+MARKER=/contents/musicOS/boot.menu
+DONE=/contents/musicOS/boot.ok
+LEFT=/run/trial-boot.left
+OK=/run/trial-boot.ok
+LOCK=musicos_trial
+# Seconds
+TRIAL=300 IO=10 RESTART=10
+
+say() { [ ! -e /dev/kmsg ] || echo "musicos-trial: $*" > /dev/kmsg; }
+
+# --- the counter ---------------------------------------------------------------
+restart() { # does not return
+	say "not confirmed, restart"
+	# In the background, because each of these may hang for good.
+	( sync; reboot -n -f ) &
+	sleep $IO
+	while :; do
+		reboot -n -f &
+		sleep $RESTART
+		say "reboot has no effect, sysrq"
+		echo b > /proc/sysrq-trigger
+		sleep $RESTART
+	done
+}
+count() {
+	# If this shell ends for whatever reason, such as no memory for a new
+	# process, nobody would count any more: restart then, without any program.
+	trap 'echo b > /proc/sysrq-trigger' EXIT
+	trap '' HUP INT QUIT TERM
+	cd /
+	# After an exec that fails the trap above restarts, so look first.
+	[ ! -c /dev/null ] || exec < /dev/null > /dev/null 2>&1
+	echo -1000 > /proc/self/oom_score_adj
+	# Asleep the seconds would stand still.
+	echo $LOCK > /sys/power/wake_lock
+	say "restart in $TRIAL s unless confirmed"
+	left=$TRIAL
+	while [ $left -gt 0 ]; do
+		if [ -e $OK ]; then
+			trap - EXIT
+			echo $LOCK > /sys/power/wake_unlock
+			say "confirmed"
+			exit 0
+		fi
+		echo $left > $LEFT # fails until /run is mounted
+		sleep 1
+		left=$((left - 1))
+	done
+	restart
+}
+
+# --- confirm ---------------------------------------------------------------------
+contents_mounted() { # not so while a computer has it, or if S00musicos failed
+	while read -r src dir rest; do [ "$dir" != /contents ] || return 0; done < /proc/mounts
+	return 1
+}
+# Renamed instead of deleted: an unreadable folder looks like one without the
+# marker, but it does not show boot.ok either.
+remove_marker() {
+	contents_mounted || { say "/contents is not mounted"; return 1; }
+	mv -f $MARKER $DONE || return 1
+	sync
+	# Otherwise the answer would come from memory and not from the disk.
+	echo 3 > /proc/sys/vm/drop_caches || return 1
+	names=" $(ls /contents/musicOS | tr '\n' ' ') " || return 1
+	case $names in *" ${MARKER##*/} "*) return 1 ;; esac
+	case $names in *" ${DONE##*/} "*) ;; *) return 1 ;; esac
+	contents_mounted || return 1
+	echo ok > $OK
+}
+# It may be gone from memory only, and the sync before the restart would then
+# write that to the disk after all.
+put_marker_back() {
+	contents_mounted || return 1
+	[ -e $MARKER ] || echo trial > $MARKER
+	sync
+}
+confirm() { # 0 only when the counter has been told
+	remove_marker < / &
+	n=0
+	while [ ! -e $OK ]; do
+		if [ $n -ge $IO ]; then
+			say "marker not removed for certain, the trial start goes on"
+			put_marker_back < / &
+			return 1
+		fi
+		sleep 1
+		n=$((n + 1))
+	done
+}
+
+case ${1:-} in
+start) count & ;;
+confirm) confirm ;;
+stop) ;;
+*) echo "usage: $0 start|confirm|stop" >&2; exit 2 ;;
+esac

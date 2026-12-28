@@ -4,6 +4,7 @@
 #
 #   scripts/boot-fallback-test.sh            everything
 #   scripts/boot-fallback-test.sh a55        only the A55 cases
+#   scripts/boot-fallback-test.sh trial      only the 5 minutes in which musicOS has to be confirmed
 #   scripts/boot-fallback-test.sh authors    only ZX300A / WM1A
 #   scripts/boot-fallback-test.sh only 'c_module_hang lcd.ko'   one case, with traces
 #
@@ -11,9 +12,6 @@
 # moved into a throwaway root and every command goes to a stand-in.  Time runs
 # faster.  Nothing is mounted, no foreign process is touched.  It shows what
 # the scripts decide, not that they work on a player.
-#
-# WAIT N marks a check that needs step N of PLAN-MENU.md, which is not done yet.
-# It runs like any other.  Once it passes that is an error: take the mark off.
 #
 # Environment: BOOT_TEST_SH (shell to test, e.g. "/bin/busybox ash"),
 # BOOT_TEST_SECOND (length of a simulated second), BOOT_TEST_JOBS, KEEP=1.
@@ -37,7 +35,7 @@ set -u
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 A55=$ROOT/initramfs/root-a55
 AUTHORS=$ROOT/initramfs/root
-TRIAL=$ROOT/br2-external/board/musicos/a55/S99trial-boot
+BOARD=$ROOT/br2-external/board/musicos
 # Shorter is faster, but a computer that stalls for ten of these looks like a
 # storage that hangs: at 0.04 that takes 0.4 s, and it did happen.
 SECOND=${BOOT_TEST_SECOND:-0.1}
@@ -128,14 +126,7 @@ power_on() {
 }
 
 # --- checks --------------------------------------------------------------------
-say() { # say ok|FAIL <text>
-	case ${STEP:-}$1 in
-	ok|FAIL) printf '%-5s %s: %s\n' "$1" "$GROUP" "$2" ;;
-	*ok) printf 'FAIL  %s: %s: passes, but is marked as waiting for step %s\n' "$GROUP" "$2" "$STEP" ;;
-	*) printf 'WAIT%s %s: %s\n' "$STEP" "$GROUP" "$2" ;;
-	esac
-}
-waits() { STEP=$1; shift; "$@"; STEP=; } # waits <step> <case...>
+say() { printf '%-5s %s: %s\n' "$1" "$GROUP" "$2"; } # say ok|FAIL <text>
 check() { # check <label> <command...>
 	label=$1; shift
 	if "$@"; then say ok "$label"; else say FAIL "$label (went: ${SEQ:-nothing})"; return 1; fi
@@ -448,29 +439,129 @@ c_switch_root() {
 	world a55; bootui frames 2 choose a; fault "1 switch_root - * fail"; power_on
 	check "switch_root fails: kernel restarts, then Sony" went "panic init.real"
 }
-c_trial() { # c_trial confirmed|unconfirmed: musicOS runs
-	world a55
-	check "trial start $1: script exists" test -f "$TRIAL" || return
-	CAP=420; : >"$W/disk/p29/musicOS/boot.menu"; mv "$R/init" "$W/init.a55"
-	for a in sleep reboot sync mount umount kill cat rm test; do ln "$T/fake" "$R/sbin/$a"; done
-	place "$TRIAL" etc/init.d/S99trial-boot
+
+# --- A55: musicOS runs, trial start -----------------------------------------------------------------------
+# The services are those of the finished image, see image().  S00a55-trial and
+# S00musicos are the real ones, the others only report that they were started.
+run_musicos() { # run_musicos [LINE...]: the menu chooses musicOS, then LINEs run after its services
+	world a55; bootui frames 2 choose a; power_on
+	went switch_root && marker || { check "trial start: musicOS chosen" false; return 1; }
+	CAP=1200
+	mv "$R/init" "$W/init.a55"
+	mkdir -p "$R/run" "$R/var" "$R/data" "$R/mnt" "$R/etc/init.d"; chmod 555 "$R/run" # / is read-only
+	for a in awk chmod chown cp date hostname ip ln losetup ls mkdir mkfs.ext4 mknod mount mountpoint mv \
+		reboot rm sleep sync tr truncate umount; do ln "$W/fake" "$R/sbin/$a"; done
+	for f in "$T"/image/etc/init.d/S??*; do
+		s=${f##*/}
+		case $s in
+		S00*) place "$f" "etc/init.d/$s" ;;
+		*) printf '#!/bin/sh\n[ "$1" != start ] || /sbin/busybox insmod %s.ko\n' "$s" >"$W/stub"; place "$W/stub" "etc/init.d/$s" ;;
+		esac
+	done
+	[ -z "${EDIT:-}" ] || { sed "$EDIT" "$R/etc/init.d/S00a55-trial" >"$W/stub"; cat "$W/stub" >"$R/etc/init.d/S00a55-trial"; }
 	{
-		echo "BB=$R/sbin/busybox"
-		echo "\$BB mount -t proc proc $R/proc"
-		echo "\$BB mount -t vfat $R/dev/block/mmcblk0p29 $R/contents"
-		echo "\$BB sh $R/etc/init.d/S99trial-boot start"
-		[ "$1" != confirmed ] || echo "\$BB rm -f $R/contents/musicOS/boot.menu"
-		echo "while :; do \$BB sleep 5; done"
-	} >"$R/init"
+		echo 'BB=/sbin/busybox'
+		echo '$BB mount -t tmpfs tmpfs /dev; $BB mount -t proc proc /proc; $BB mount -t sysfs sysfs /sys'
+		echo '$BB mount -t vfat /dev/block/mmcblk0p29 /contents'
+		echo 'for i in /etc/init.d/S??*; do $BB sh $i start; done' # as rcS does it
+		[ $# -eq 0 ] || printf '%s\n' "$@"
+		echo 'while :; do $BB sleep 5; done'
+	} >"$W/init.src"
+	place "$W/init.src" init
+	[ -z "${FAULTS:-}" ] || echo "$FAULTS" | while read -r f; do fault "2 $f"; done
+	[ -z "${MODE:-}" ] || echo "$MODE" >"$W/p29mode"
 	boot; SEQ=$RES
-	if [ "$1" = confirmed ]; then
-		check "trial start confirmed: keeps running" went hang
-		return
-	fi
-	check "trial start not confirmed: restart" went reboot || return
-	check "trial start not confirmed: after 5 min" waited 290 340
-	mv "$W/init.a55" "$R/init"; power_on
-	check "trial start not confirmed: then Sony" went init.real
+	mv "$W/init.a55" "$R/init"; CAP=260
+	check "trial start: no unknown program" not grep -i "not found" "$W/console"
+}
+TRIAL_SH='$BB sh /etc/init.d/S00a55-trial'
+started() { grep -q "^2 insmod $1.ko" "$W/events"; }
+counted() { # seconds that the counter let pass, without the waiting for the restart
+	n=$(awk '$2 == "1.000" {n[$1]++} END {for (p in n) if (n[p] > m) m = n[p]; print m + 0}' "$W/run/sleeps")
+	[ "$n" -ge "$1" ] && [ "$n" -le "$2" ]
+}
+then_sony() { # then_sony <label> [how it restarted]: after 5 minutes, and Sony is next
+	check "$1: restart" went "${2:-reboot}" || return
+	check "$1: after 5 min" counted 300 300 || return
+	check "$1: marker still on disk" marker
+	no_faults; power_on
+	check "$1: then Sony, without a restart" went init.real
+	check "$1: Sony finds the usual state" clean
+}
+c_trial() {
+	run_musicos '$BB openfiles /contents' '$BB openfiles /tmp' '$BB openfiles /run' "$TRIAL_SH stop" || return
+	check "trial start: all services started" [ "$(grep -c '^2 insmod S' "$W/events")" = "$(ls "$T"/image/etc/init.d | grep -vc S00)" ]
+	check "trial start: counter runs before S00musicos" [ "$(grep -n 'musicos-trial\|musicos: ' "$W/kmsg" | head -n 1 | grep -c trial)" = 1 ]
+	check "trial start: test looked at the open files" [ "$(grep -c '^looked at [1-9]' "$W/open")" = 3 ]
+	check "trial start: no file open on /contents, /tmp or /run" not grep '^open' "$W/open"
+	check "trial start: seconds left can be read" [ "$(cat "$R/run/trial-boot.left")" = 1 ]
+	check "trial start: player kept awake" grep -qx musicos_trial "$R/sys/power/wake_lock"
+	check "trial start: spared when memory runs out" grep -qx -e -1000 "$R/proc/self/oom_score_adj"
+	then_sony "trial start not confirmed" && menu_returns "trial start not confirmed"
+}
+c_trial_hang() { # c_trial_hang <service>: it never comes back
+	next=$(ls "$T/image/etc/init.d" | sed -n "/^$1\$/{n;p;}")
+	FAULTS="insmod $1.ko * hang" run_musicos || return
+	check "trial start, $1 hangs: it had been started" started "$1"
+	[ -z "$next" ] || check "trial start, $1 hangs: $next not started" not started "$next"
+	then_sony "trial start, $1 hangs"
+}
+c_trial_hang_s00() { # c_trial_hang_s00 <applet> <target> <nth>: S00musicos never comes back
+	FAULTS="$1 $2 $3 hang" run_musicos || return
+	check "trial start, S00musicos hangs, $1 $2: next service not started" not started S15nvp
+	then_sony "trial start, S00musicos hangs, $1 $2"
+}
+c_trial_sync_hangs() { FAULTS="sync - * hang" run_musicos && then_sony "trial start, sync hangs"; }
+c_trial_reboot() { # c_trial_reboot hang|ignore
+	FAULTS="reboot - * $1" run_musicos && then_sony "trial start, reboot: $1" sysrq
+}
+c_trial_all_hangs() {
+	FAULTS="sync - * hang
+reboot - * hang" run_musicos && then_sony "trial start, sync and reboot hang" sysrq
+}
+c_trial_counter_dies() { # as without memory for a new process: the shell ends
+	EDIT='s|^\([[:space:]]*\)sleep 1$|\1[ $left -gt 290 ] \&\& sleep 1 \|\| : > /no/such/file|' run_musicos || return
+	check "trial start, counter dies: restart at once" went sysrq || return
+	check "trial start, counter dies: marker still on disk" marker
+	power_on; check "trial start, counter dies: then Sony" went init.real
+}
+c_trial_signals() {
+	run_musicos '$BB kill -HUP -1' '$BB kill -INT -1' '$BB kill -TERM -1' && then_sony "trial start, signals to everyone"
+}
+c_trial_marker_deleted() { # by a computer or a file manager
+	run_musicos '$BB rm -f /contents/musicOS/boot.menu; $BB sync' || return
+	check "trial start, marker deleted by hand: no confirmation" went reboot && check "trial start, marker deleted by hand: after 5 min" counted 300 300
+}
+c_trial_confirmed() {
+	FAULTS="insmod none * fail" run_musicos '$BB sleep 20' "$TRIAL_SH confirm; echo \$? > /confirm.rc" '$BB sleep 5' '$BB openfiles /nowhere' || return
+	check "trial start confirmed: reported" [ "$(cat "$R/confirm.rc")" = 0 ]
+	check "trial start confirmed: keeps running" went hang
+	check "trial start confirmed: counter has ended" counted 5 60
+	check "trial start confirmed: said so" grep -q 'musicos-trial: confirmed' "$W/kmsg"
+	check "trial start confirmed: marker removed from the disk" not marker
+	check "trial start confirmed: player may sleep" grep -qx musicos_trial "$R/sys/power/wake_unlock"
+	menu_returns "trial start confirmed"
+}
+c_trial_refused() { # c_trial_refused <how>: the marker cannot be removed for certain
+	l="trial start, confirmed but $1"; mode= faults= before=
+	case $1 in
+	read-only) mode=ro ;;
+	"writes vanish") mode=lossy ;;
+	"sync hangs") faults="sync - 1 hang" ;;
+	"renaming hangs") faults="mv * * hang" ;;
+	"the folder is unreadable") faults="ls * * fail" ;;
+	"/contents is not mounted") before='$BB umount /contents; $BB mkdir -p /contents/musicOS; echo > /contents/musicOS/boot.menu' ;;
+	esac
+	MODE=$mode FAULTS=$faults run_musicos '$BB sleep 20' "${before:-:}" "$TRIAL_SH confirm; echo \$? > /confirm.rc" || return
+	check "$l: reported" [ "$(cat "$R/confirm.rc")" = 1 ]
+	then_sony "$l"
+}
+body() { sed -n "/^$1() {/,/^}/p" "$2"; }
+c_trial_file() {
+	f=$T/image/etc/init.d/S00a55-trial
+	check "trial start: valid syntax" sh -n "$f"
+	check "trial start: counter does not touch /contents" [ "$( (body count "$f"; body restart "$f") | grep -c 'contents\|MARKER\|DONE\|remove_marker')" = 0 ]
+	check "trial start: test read the counter" [ "$( (body count "$f"; body restart "$f") | grep -c 'sleep')" -ge 4 ]
 }
 
 # --- A55: cleaning up and restarting ------------------------------------------------------------------
@@ -546,7 +637,6 @@ c_ums_init_hangs() {
 }
 
 # --- A55: the files themselves ----------------------------------------------------------------------------
-body() { sed -n "/^$1() {/,/^}/p" "$2"; }
 same_body() {
 	[ -f "$A55/start-musicos.sh" ] && [ -n "$(body "$1" "$AUTHORS/boot.sh")" ] &&
 		[ "$(body "$1" "$AUTHORS/boot.sh")" = "$(body "$1" "$A55/start-musicos.sh")" ]
@@ -643,7 +733,15 @@ a55_cases() {
 	echo "c_slot a opt3/musicOS/rootfs-b.ext4 b p27/rootfs-b.ext4"
 	echo "c_slot a contents/musicOS/rootfs-a.ext4 a p29/rootfs-a.ext4"
 	echo "c_slot a opt3/musicOS/rootfs-a.ext4 a p27/rootfs-a.ext4 p29/rootfs-a.ext4"
-	for i in confirmed unconfirmed; do echo "waits 5 c_trial $i"; done
+	for i in $(ls "$T/image/etc/init.d" | grep -v S00); do echo "c_trial_hang $i"; done
+	for i in "mount /mnt 1" "mount /run 1" "mount /tmp 1" "umount /contents 1" "mount /contents 2" "mount /data 1" "mount /opt3 1"; do
+		echo "c_trial_hang_s00 $i"
+	done
+	for i in read-only "writes vanish" "sync hangs" "renaming hangs" "the folder is unreadable" "/contents is not mounted"; do
+		echo "c_trial_refused '$i'"
+	done
+	printf 'c_trial%s\n' "" _sync_hangs "_reboot hang" "_reboot ignore" _all_hangs _counter_dies _signals \
+		_marker_deleted _confirmed _file
 	printf 'c_%s\n' mode_unreadable mode_empty option option_unreadable \
 		choose_sony choose_music shutdown once \
 		step2_hang step3_hang step4_hang umount_hang sync_hang rm_hang \
@@ -662,6 +760,18 @@ a55_cases() {
 		restart_broken restart_dead init_hangs init_dies \
 		ums ums_fresh_limit ums_stop_hangs ums_crash ums_marker_lost ums_init_hangs
 }
+# The services of the finished image: post-build.sh on the overlay, with
+# made-up programs.  It stops at its block of the A55 image, after all that.
+image() {
+	mkdir -p "$T/image/usr/bin" "$T/image/bin" "$T/image/sbin" "$T/image/lib"
+	cp -R "$BOARD/rootfs-overlay/etc" "$T/image/etc"
+	for f in usr/bin/musicosd usr/bin/musicos-airplayd usr/bin/musicos-launcher usr/bin/musicos-shell \
+		usr/bin/musicos-ui-classic usr/bin/musicos-ctl usr/bin/aplay bin/busybox sbin/init sbin/mkfs.ext4 \
+		etc/init.d/rcS lib/ld-linux-armhf.so.3; do echo fake >"$T/image/$f"; chmod +x "$T/image/$f"; done
+	DEVICE=a55 "$BOARD/post-build.sh" "$T/image" >"$T/image.log" 2>&1
+	rm "$T/image/etc/init.d/rcS"
+	grep -q BLOCKED "$T/image.log" && [ -f "$T/image/etc/init.d/S17dac" ]
+}
 baselines() {
 	GROUP=setup
 	ID=baseline; world authors; echo sony >"$W/disk/p29/musicOS/boot.once"; power_on
@@ -672,7 +782,7 @@ baselines() {
 
 if [ "${1:-}" = --job ]; then # --job <group> <number> <case>, started below
 	case ${T:?} in "$ROOT"/.tmp/boot-test.*) ;; *) echo "unexpected test directory $T" >&2; exit 2 ;; esac
-	GROUP=$2 ID=$3 STEP=
+	GROUP=$2 ID=$3
 	eval "$4" >"$T/out/$ID" 2>&1
 	[ -s "$T/out/$ID" ] || say FAIL "$4: no result" >"$T/out/$ID"
 	# What our own start code said, to tell a stalled computer from a mistake.
@@ -689,14 +799,16 @@ else trap 'chmod -R u+w "$T"; rm -rf "${T:?}"' EXIT; fi
 trap 'exit 1' INT TERM
 mkdir "$T/w" "$T/out"
 ${CC:-cc} -O1 -Wall -o "$T/fake" "$ROOT/scripts/boot-fallback-fake.c" || exit 2
+image || { tail -n 5 "$T/image.log"; echo "post-build.sh fails: test setup broken"; exit 2; }
 baselines || { echo "the authors' files do not reach Sony or musicOS here: test setup broken"; exit 2; }
 
 case ${1:-all} in
 all) { authors_cases | sed 's/^/zx300a,wm1a|/'; a55_cases | sed 's/^/a55|/'; } ;;
 authors) authors_cases | sed 's/^/zx300a,wm1a|/' ;;
 a55) a55_cases | sed 's/^/a55|/' ;;
+trial) a55_cases | grep '^c_trial' | sed 's/^/a55|/' ;;
 only) echo "a55|${2:?case missing}" ;;
-*) echo "usage: $0 [a55|authors|only CASE]" >&2; exit 2 ;;
+*) echo "usage: $0 [a55|trial|authors|only CASE]" >&2; exit 2 ;;
 esac >"$T/jobs"
 # Three arguments per job: group, number, case.
 awk -F'|' '{printf "%s|%04d|%s\n", $1, NR, $2}' "$T/jobs" | tr '|\n' '\000\000' |
@@ -708,9 +820,7 @@ cat "$T/all"
 bad=0
 for g in zx300a,wm1a a55; do
 	p=$(grep -c "^ok  *$g: " "$T/all"); f=$(grep -c "^FAIL  *$g: " "$T/all"); bad=$((bad + f))
-	w=$(grep "^WAIT[0-9]*  *$g: " "$T/all" | cut -d' ' -f1 | sort | uniq -c |
-		awk '{sub("WAIT", "", $2); printf ", %d waiting for step %s", $1, $2}')
-	[ $((p + f)) -eq 0 ] && [ -z "$w" ] || echo "boot-fallback-test, $g: $p passed, $f failed$w"
+	[ $((p + f)) -eq 0 ] || echo "boot-fallback-test, $g: $p passed, $f failed"
 done
 if grep -h UNMODELLED "$T"/w/*/events | sort | uniq -c | grep .; then
 	echo "applets missing in boot-fallback-fake.c, results above are not reliable"; bad=1
