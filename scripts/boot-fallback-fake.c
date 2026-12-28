@@ -289,12 +289,8 @@ static int mounted(const char *dst) {
 
 /* What reaches the partition: the cached copy in /contents is only written
  * back by sync and umount, so a forced reboot loses the rest. */
-static void writeback(void) {
-    char mode[32], c[700];
-    snprintf(c, sizeof c, "%s/contents", R);
-    if (!mounted(c)) return;
-    /* Two at a time would mix up p29.new; the lock goes with the process. */
-    flock(open(wpath("writeback.lock"), O_RDWR | O_CREAT | O_CLOEXEC, 0644), LOCK_EX);
+static void writeback_locked(const char *c) {
+    char mode[32];
     get(wpath("p29mode"), mode, sizeof mode);
     if (!strcmp(mode, "ro") || !strcmp(mode, "noentry") || !strcmp(mode, "lossy")) return;
     if (!strcmp(mode, "full")) {
@@ -307,6 +303,18 @@ static void writeback(void) {
     }
     sh("rm -rf '%s/disk/p29.new' && cp -R '%s' '%s/disk/p29.new' && "
        "rm -rf '%s/disk/p29' && mv '%s/disk/p29.new' '%s/disk/p29'", W, c, W, W, W, W);
+}
+
+static void writeback(void) {
+    char c[700];
+    snprintf(c, sizeof c, "%s/contents", R);
+    if (!mounted(c)) return;
+    /* Two at a time would mix up p29.new.  Closed right after the write: bootui
+     * unmounts /contents and lives on, and the next writer must not wait for it. */
+    int lock = open(wpath("writeback.lock"), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    flock(lock, LOCK_EX);
+    writeback_locked(c);
+    close(lock);
 }
 
 static void add_mount(const char *src, const char *dst, const char *type) {

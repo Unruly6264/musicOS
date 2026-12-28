@@ -785,7 +785,9 @@ a55_cases() {
 	for i in read-only "writes vanish" "writes vanish next to an older boot.ok" "sync hangs" "renaming hangs" "the last word cannot be written" "writing the last word hangs" "the folder is unreadable" "/contents is not mounted"; do
 		echo "c_trial_refused '$i'"
 	done
-	for i in 20 3 2 1 0 restart; do for j in 0 2 5; do echo "c_trial_last $i $j"; done; done
+	for i in 20 3 2 1 0; do for j in 0 2 5; do echo "c_trial_last $i $j"; done; done
+	# With a sync of 0 s the restart is over before anything could be confirmed.
+	for j in 1 2 5; do echo "c_trial_last restart $j"; done
 	printf 'c_trial%s\n' "_last_word hang" "_last_word fail" "" _sync_hangs "_reboot hang" "_reboot ignore" _all_hangs _counter_dies _signals \
 		_marker_deleted _confirmed _file
 	printf 'c_%s\n' mode_unreadable mode_empty option option_unreadable \
