@@ -452,7 +452,7 @@ run_musicos() { # run_musicos [LINE...]: the menu chooses musicOS, then LINEs ru
 	went switch_root && marker || { check "trial start: musicOS chosen" false; return 1; }
 	CAP=1200
 	mv "$R/init" "$W/init.a55"
-	mkdir -p "$R/run" "$R/var" "$R/data" "$R/mnt" "$R/etc/init.d"; chmod 555 "$R/run" # / is read-only
+	mkdir -p "$R/run" "$R/var" "$R/data" "$R/mnt" "$R/etc/init.d" "$R/etc/out"; chmod 555 "$R/run" # / is read-only
 	for a in $COMMANDS; do ln "$W/fake" "$R/sbin/$a"; done
 	for f in "$T"/image/etc/init.d/S??*; do
 		s=${f##*/}
@@ -466,12 +466,13 @@ run_musicos() { # run_musicos [LINE...]: the menu chooses musicOS, then LINEs ru
 		echo 'BB=/sbin/busybox'
 		echo '$BB mount -t tmpfs tmpfs /dev; $BB mount -t proc proc /proc; $BB mount -t sysfs sysfs /sys'
 		echo '$BB mount -t vfat /dev/block/mmcblk0p29 /contents'
-		echo 'for i in /etc/init.d/S??*; do $BB sh $i start; done' # as rcS does it
+		echo 'for i in /etc/init.d/S??*; do $BB sh $i start; done'"${RCS:-}" # as rcS does it
 		[ $# -eq 0 ] || printf '%s\n' "$@"
 		echo 'while :; do $BB sleep 5; done'
 	} >"$W/init.src"
 	place "$W/init.src" init
 	[ -z "${FAULTS:-}" ] || echo "$FAULTS" | while read -r f; do fault "2 $f"; done
+	[ -z "${OLD_OK:-}" ] || : >"$W/disk/p29/musicOS/boot.ok"
 	[ -z "${MODE:-}" ] || echo "$MODE" >"$W/p29mode"
 	boot; SEQ=$RES
 	mv "$W/init.a55" "$R/init"; CAP=260
@@ -492,11 +493,14 @@ then_sony() { # then_sony <label> [how it restarted]: after 5 minutes, and Sony 
 	check "$1: Sony finds the usual state" clean
 }
 c_trial() {
-	run_musicos '$BB openfiles /contents' '$BB openfiles /tmp' '$BB openfiles /run' "$TRIAL_SH stop" || return
+	RCS=' > /etc/out/rcS.log 2>&1' run_musicos '$BB openfiles /contents' '$BB openfiles /tmp' '$BB openfiles /run' \
+		'$BB openfiles /etc/out' "$TRIAL_SH stop" 'echo song > /contents/unsaved' || return
+	check "trial start: output of the services was in a file" test -f "$R/etc/out/rcS.log"
+	check "trial start: what was not written yet is on the disk after the restart" [ -s "$W/disk/p29/unsaved" ]
 	check "trial start: all services started" [ "$(grep -c '^2 insmod S' "$W/events")" = "$(ls "$T"/image/etc/init.d | grep -vc S00)" ]
 	check "trial start: counter runs before S00musicos" [ "$(grep -n 'musicos-trial\|musicos: ' "$W/kmsg" | head -n 1 | grep -c trial)" = 1 ]
-	check "trial start: test looked at the open files" [ "$(grep -c '^looked at [1-9]' "$W/open")" = 3 ]
-	check "trial start: no file open on /contents, /tmp or /run" not grep '^open' "$W/open"
+	check "trial start: test looked at the open files" [ "$(grep -c '^looked at [1-9]' "$W/open")" = 4 ]
+	check "trial start: no file open on /contents, /tmp, /run or where the services write" not grep '^open' "$W/open"
 	check "trial start: seconds left can be read" [ "$(cat "$R/run/trial-boot.left")" = 1 ]
 	check "trial start: player kept awake" grep -qx musicos_trial "$R/sys/power/wake_lock"
 	check "trial start: spared when memory runs out" grep -qx -e -1000 "$R/proc/self/oom_score_adj"
@@ -546,16 +550,17 @@ c_trial_confirmed() {
 	menu_returns "trial start confirmed"
 }
 c_trial_refused() { # c_trial_refused <how>: the marker cannot be removed for certain
-	l="trial start, confirmed but $1"; mode= faults= before=
+	l="trial start, confirmed but $1"; mode= faults= before= old=
 	case $1 in
 	read-only) mode=ro ;;
 	"writes vanish") mode=lossy ;;
+	"writes vanish next to an older boot.ok") mode=lossy old=1 ;;
 	"sync hangs") faults="sync - 1 hang" ;;
 	"renaming hangs") faults="mv * * hang" ;;
 	"the folder is unreadable") faults="ls * * fail" ;;
 	"/contents is not mounted") before='$BB umount /contents; $BB mkdir -p /contents/musicOS; echo > /contents/musicOS/boot.menu' ;;
 	esac
-	MODE=$mode FAULTS=$faults run_musicos '$BB sleep 20' "${before:-:}" "$TRIAL_SH confirm; echo \$? > /confirm.rc" || return
+	OLD_OK=$old MODE=$mode FAULTS=$faults run_musicos '$BB sleep 20' "${before:-:}" "$TRIAL_SH confirm; echo \$? > /confirm.rc" || return
 	check "$l: reported" [ "$(cat "$R/confirm.rc")" = 1 ]
 	then_sony "$l"
 }
@@ -740,7 +745,7 @@ a55_cases() {
 	for i in "mount /mnt 1" "mount /run 1" "mount /tmp 1" "umount /contents 1" "mount /contents 2" "mount /data 1" "mount /opt3 1"; do
 		echo "c_trial_hang_s00 $i"
 	done
-	for i in read-only "writes vanish" "sync hangs" "renaming hangs" "the folder is unreadable" "/contents is not mounted"; do
+	for i in read-only "writes vanish" "writes vanish next to an older boot.ok" "sync hangs" "renaming hangs" "the folder is unreadable" "/contents is not mounted"; do
 		echo "c_trial_refused '$i'"
 	done
 	printf 'c_trial%s\n' "" _sync_hangs "_reboot hang" "_reboot ignore" _all_hangs _counter_dies _signals \
