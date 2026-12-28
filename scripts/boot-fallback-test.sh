@@ -450,7 +450,7 @@ COMMANDS="awk chmod chown cp date hostname ip ln losetup ls mkdir mkfs.ext4 mkno
 run_musicos() { # run_musicos [LINE...]: the menu chooses musicOS, then LINEs run after its services
 	world a55; bootui frames 2 choose a; power_on
 	went switch_root && marker || { check "trial start: musicOS chosen" false; return 1; }
-	CAP=1200
+	CAP=${LIMIT:-1200}
 	mv "$R/init" "$W/init.a55"
 	mkdir -p "$R/run" "$R/var" "$R/data" "$R/mnt" "$R/etc/init.d" "$R/etc/out"; chmod 555 "$R/run" # / is read-only
 	for a in $COMMANDS; do ln "$W/fake" "$R/sbin/$a"; done
@@ -557,12 +557,49 @@ c_trial_refused() { # c_trial_refused <how>: the marker cannot be removed for ce
 	"writes vanish next to an older boot.ok") mode=lossy old=1 ;;
 	"sync hangs") faults="sync - 1 hang" ;;
 	"renaming hangs") faults="mv * * hang" ;;
+	"the last word cannot be written") faults="ln /run/trial-boot.end * fail" ;;
+	"writing the last word hangs") faults="ln /run/trial-boot.end * hang" ;;
 	"the folder is unreadable") faults="ls * * fail" ;;
 	"/contents is not mounted") before='$BB umount /contents; $BB mkdir -p /contents/musicOS; echo > /contents/musicOS/boot.menu' ;;
 	esac
 	OLD_OK=$old MODE=$mode FAULTS=$faults run_musicos '$BB sleep 20' "${before:-:}" "$TRIAL_SH confirm; echo \$? > /confirm.rc" || return
 	check "$l: reported" [ "$(cat "$R/confirm.rc")" = 1 ]
 	then_sony "$l"
+}
+# Confirmed at the very end of the time.  Either it was confirmed and nothing
+# restarts, or it was not and the player restarts; never "confirmed" and then a
+# restart.  Whatever is on the disk by then, no loop follows.
+c_trial_last() { # c_trial_last <second, or restart: when that has begun> <seconds a sync takes>
+	l="trial start, confirmed at $1, sync takes $2 s"
+	case $1 in
+	restart) at='until $BB grep -q "not confirmed, restart" /dev/kmsg; do $BB sleep 0.2; done' ;;
+	0) at='l=; until [ "$l" = 1 ]; do $BB sleep 0.1; read -r l < /run/trial-boot.left; done; $BB sleep 0.8' ;;
+	*) at="l=; until [ \"\$l\" = $1 ]; do \$BB sleep 0.2; read -r l < /run/trial-boot.left; done" ;;
+	esac
+	EDIT='s/^TRIAL=300 /TRIAL=60 /' LIMIT=300 FAULTS="sync - * slow$2" run_musicos "$at" 'echo > /confirm.began' \
+		"$TRIAL_SH confirm; echo \$? > /confirm.rc" || return
+	check "$l: was tried" [ -e "$R/confirm.began" ] || return
+	rc=$(cat "$R/confirm.rc" 2>/dev/null)
+	case "$rc $SEQ" in
+	"0 hang") check "$l: confirmed, marker removed" not marker; check "$l: confirmed, the screen can say so" [ -e "$R/run/trial-boot.ok" ] ;;
+	"1 reboot" | " reboot") check "$l: refused, the screen does not say confirmed" [ ! -e "$R/run/trial-boot.ok" ] ;;
+	*) check "$l: one answer (confirm said: ${rc:-nothing})" false ;;
+	esac
+	case "$1 $2" in
+	"20 "*) check "$l: in time" [ "$rc" = 0 ] ;;
+	restart*) check "$l: marker left alone" not grep -q '^2 mv /contents/musicOS/boot.ok' "$W/events"; check "$l: Sony is next" marker ;;
+	"3 5") check "$l: too late" [ "$rc" = 1 ]; check "$l: marker is back" marker ;;
+	esac
+	no_faults; bootui frames 1 choose sony
+	for i in 1 2 3; do
+		power_on
+		went init.real || { menu && went "reboot init.real"; } || # one restart is how the menu gets to Sony
+			check "$l: no loop, power-up $i after it" false || return
+	done
+	check "$l: no loop" true
+}
+c_trial_last_word() { # c_trial_last_word hang|fail: nothing may keep the counter from restarting
+	FAULTS="ln /run/trial-boot.end * $1" run_musicos && then_sony "trial start, writing the last word: $1"
 }
 body() { sed -n "/^$1() {/,/^}/p" "$2"; }
 c_trial_file() {
@@ -745,10 +782,11 @@ a55_cases() {
 	for i in "mount /mnt 1" "mount /run 1" "mount /tmp 1" "umount /contents 1" "mount /contents 2" "mount /data 1" "mount /opt3 1"; do
 		echo "c_trial_hang_s00 $i"
 	done
-	for i in read-only "writes vanish" "writes vanish next to an older boot.ok" "sync hangs" "renaming hangs" "the folder is unreadable" "/contents is not mounted"; do
+	for i in read-only "writes vanish" "writes vanish next to an older boot.ok" "sync hangs" "renaming hangs" "the last word cannot be written" "writing the last word hangs" "the folder is unreadable" "/contents is not mounted"; do
 		echo "c_trial_refused '$i'"
 	done
-	printf 'c_trial%s\n' "" _sync_hangs "_reboot hang" "_reboot ignore" _all_hangs _counter_dies _signals \
+	for i in 20 3 2 1 0 restart; do for j in 0 2 5; do echo "c_trial_last $i $j"; done; done
+	printf 'c_trial%s\n' "_last_word hang" "_last_word fail" "" _sync_hangs "_reboot hang" "_reboot ignore" _all_hangs _counter_dies _signals \
 		_marker_deleted _confirmed _file
 	printf 'c_%s\n' mode_unreadable mode_empty option option_unreadable \
 		choose_sony choose_music shutdown once \

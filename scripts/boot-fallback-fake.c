@@ -18,8 +18,9 @@
  *   r/          root of the initramfs      disk/pN/    partition contents
  *   mounts      simulated /proc/mounts     events      what happened, in order
  *   faults      "BOOTS APPLET TARGET NTH ACTION", '*' matches anything, NTH "3+"
- *               the third call and all after it; ACTION is hang, fail, ignore
- *               or lateN: fails until N seconds after the first such call
+ *               the third call and all after it; ACTION is hang, fail, ignore,
+ *               lateN: fails until N seconds after the first such call, or
+ *               slowN: works, but takes N seconds
  *   p29mode     rw, ro, noentry, lossy or full
  */
 #define _GNU_SOURCE
@@ -34,6 +35,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -291,6 +293,8 @@ static void writeback(void) {
     char mode[32], c[700];
     snprintf(c, sizeof c, "%s/contents", R);
     if (!mounted(c)) return;
+    /* Two at a time would mix up p29.new; the lock goes with the process. */
+    flock(open(wpath("writeback.lock"), O_RDWR | O_CREAT | O_CLOEXEC, 0644), LOCK_EX);
     get(wpath("p29mode"), mode, sizeof mode);
     if (!strcmp(mode, "ro") || !strcmp(mode, "noentry") || !strcmp(mode, "lossy")) return;
     if (!strcmp(mode, "full")) {
@@ -700,6 +704,7 @@ static int applet(int argc, char **argv) {
         if (act && !strcmp(act, "hang")) stuck();
         if (act && !strcmp(act, "fail")) return 1;
         if (act && !strcmp(act, "ignore")) return 0;
+        if (act && !strncmp(act, "slow", 4)) fsleep(atof(act + 4));
     }
     if (n_umount) {
         int rc = 0;

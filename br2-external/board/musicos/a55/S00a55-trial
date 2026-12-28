@@ -20,12 +20,16 @@
 #
 #   /run/trial-boot.left   seconds left, for the screen
 #   /run/trial-boot.ok     the marker is gone from the disk: stop counting
+#   /run/trial-boot.end    the last word, for a confirmation at the very end of
+#                          the time: a link that only one of the two can create.
+#                          Confirmed if it leads to a file, restart if not.
 PATH=/sbin:/bin:/usr/sbin:/usr/bin
 export PATH
 MARKER=/contents/musicOS/boot.menu
 DONE=/contents/musicOS/boot.ok
 LEFT=/run/trial-boot.left
 OK=/run/trial-boot.ok
+END=/run/trial-boot.end
 LOCK=musicos_trial
 # Seconds
 TRIAL=300 IO=10 RESTART=10
@@ -46,6 +50,12 @@ restart() { # does not return
 		sleep $RESTART
 	done
 }
+confirmed() { # does not return
+	trap - EXIT
+	echo $LOCK > /sys/power/wake_unlock
+	say "confirmed"
+	exit 0
+}
 count() {
 	# If this shell ends for whatever reason, such as no memory for a new
 	# process, nobody would count any more: restart then, without any program.
@@ -60,16 +70,15 @@ count() {
 	say "restart in $TRIAL s unless confirmed"
 	left=$TRIAL
 	while [ $left -gt 0 ]; do
-		if [ -e $OK ]; then
-			trap - EXIT
-			echo $LOCK > /sys/power/wake_unlock
-			say "confirmed"
-			exit 0
-		fi
+		[ ! -e $OK ] || confirmed
 		echo $left > $LEFT # fails until /run is mounted
+		# From here on no confirmation counts.  In the background, because a
+		# program may not even load from a dead storage.
+		if [ $left -eq 1 ]; then ln -s restart $END & fi
 		sleep 1
 		left=$((left - 1))
 	done
+	[ ! -e $END ] || confirmed
 	restart
 }
 
@@ -90,6 +99,8 @@ remove_marker() {
 	case $names in *" ${MARKER##*/} "*) return 1 ;; esac
 	case $names in *" ${DONE##*/} "*) ;; *) return 1 ;; esac
 	contents_mounted || return 1
+	echo ok > $END.ok || return 1
+	ln -s $END.ok $END || { put_marker_back; return 1; }
 	echo ok > $OK
 }
 # It may be gone from memory only, and the sync before the restart would then
@@ -99,11 +110,14 @@ put_marker_back() {
 	[ -e $MARKER ] || echo trial > $MARKER
 	sync
 }
-confirm() { # 0 only when the counter has been told
+too_late() { [ -h $END ] && [ ! -e $END ]; }
+confirm() { # 0 only when the counter will not restart any more
+	[ ! -e $OK ] || return 0
+	too_late && { say "too late, the restart has begun"; return 1; }
 	remove_marker < / &
 	n=0
 	while [ ! -e $OK ]; do
-		if [ $n -ge $IO ]; then
+		if [ $n -ge $IO ] || too_late; then
 			say "marker not removed for certain, the trial start goes on"
 			put_marker_back < / &
 			return 1
