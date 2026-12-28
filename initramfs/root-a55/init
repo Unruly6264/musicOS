@@ -1,0 +1,412 @@
+#!/sbin/busybox sh
+# PID 1 on NW-A55.  Whatever goes wrong here has to end in Sony's /init.real.
+#
+# The rule behind everything below: restart only if the marker
+# /contents/musicOS/boot.menu was confirmed on disk during this very start.
+# The next start finds it, removes it and goes straight to Sony.  Without that
+# confirmation a restart could repeat for ever (storage that cannot be mounted
+# or loses writes), so /init.real is started right away instead.
+#
+# This process must never wait for something that can block in the kernel.  It
+# touches only /tmp and /proc itself.  Mounts, modules, /sys and /contents are
+# left to child processes that get a time limit and are not waited for.
+#
+# In dash and ash a failed `: >file`, `. file` or `exec` ends the shell, which
+# here means a kernel panic.  Do not use them; the final exec is the exception.
+#
+# Shared with menu.sh and /bootui:
+#   /tmp/marker.ok        the marker is confirmed; bootui removes it before UMS
+#   /tmp/bootui.ums       UMS is "on" or "stopping": /contents is not ours
+#   /tmp/init.contents    init is using /contents: bootui must not start UMS
+#   /tmp/bootui.alive     changes with every frame
+#   /tmp/boot.choice      a, b, sony or shutdown, counts with exit code 0 only
+#   /tmp/init.alive, /tmp/watchdog.pid    see watchdog()
+# To start UMS bootui creates bootui.ums, waits until init.contents is gone,
+# removes marker.ok and only then lets go of /contents.  When UMS is off it
+# mounts /contents and removes bootui.ums last.
+BB=/sbin/busybox
+export PATH=/sbin:/system/bin:/bin
+export LD_LIBRARY_PATH=/lib:/system/lib
+
+MARKER=/contents/musicOS/boot.menu
+CONFIRMED=/tmp/marker.ok
+UMS=/tmp/bootui.ums
+JOB=0 BEAT=0 DOG= PANIC= SHORT=
+# Seconds
+IO=10 FIRST_FRAME=20 FROZEN=10 MENU=90 UMS_STOP=120 IMAGE=60 RESTART=10 QUIET=30
+
+# --- waiting -----------------------------------------------------------------
+kmsg() { [ ! -e /dev/kmsg ] || echo "musicos-init: $*" > /dev/kmsg; }
+say() { echo "init: $*" >> /tmp/boot.log; kmsg "$*"; }
+
+# Sign of life for watchdog().
+beat() { BEAT=$((BEAT + 1)); echo $BEAT > /tmp/init.alive; }
+second() { beat; $BB sleep 1; }
+# A fifth of a second where busybox can do that.
+nap() { beat; if [ -n "$SHORT" ]; then $BB usleep 200000; else $BB sleep 1; fi; }
+pause() { # pause SECONDS
+    local n=$1
+    while [ $n -gt 0 ]; do second; n=$((n - 1)); done
+}
+
+# limit SECONDS COMMAND...: its exit code, or 124 if it takes too long.  Then it
+# is left behind: a process stuck in the kernel cannot be killed anyway.
+# Input comes from / because a background job otherwise holds /dev/null open,
+# and /dev could not be unmounted.
+limit() {
+    local left=$1 out n=0 rc=124
+    shift
+    JOB=$((JOB + 1))
+    out=/tmp/job.$JOB
+    ( "$@"; echo $? > $out ) < / &
+    while [ ! -s $out ]; do
+        [ $left -gt 0 ] || return 124
+        if [ $n -lt 5 ] && [ -n "$SHORT" ]; then nap; else second; left=$((left - 1)); fi
+        n=$((n + 1))
+    done
+    read -r rc < $out
+    $BB rm -f $out
+    return $rc
+}
+
+# --- /contents, always called through limit ------------------------------------
+mounted() { # mounted DIR
+    local src dir rest
+    while read -r src dir rest; do [ "$dir" != "$1" ] || return 0; done < /proc/mounts
+    return 1
+}
+try_mount() { # remembers the options that worked, so that later mounts match
+    $BB mount -t vfat -o "$1" /dev/block/mmcblk0p29 /contents 2>/dev/null &&
+        echo "$1" > /tmp/contents.options
+}
+# Same options as in the authors' init (ADR-0103: group musicos-media).
+mount_contents() {
+    local known=
+    [ ! -s /tmp/contents.options ] || read -r known < /tmp/contents.options
+    if [ -n "$known" ]; then try_mount "$known"; return; fi
+    try_mount rw,gid=3010,fmask=0002,dmask=0002,utf8,shortname=mixed ||
+        try_mount rw,utf8,shortname=mixed
+}
+store_log() {
+    $BB cat /tmp/boot.log >> /contents/musicOS/boot.log && $BB rm -f /tmp/boot.log
+    $BB sync
+}
+log_start_mode() { # does not create anything but the log
+    mount_contents && [ -d /contents/musicOS ] || return 1
+    store_log
+}
+# 0: nothing there, 3: Sony was asked for, anything else: not usable
+look_for_marker() {
+    mount_contents || return 1
+    [ ! -e $MARKER ] || return 3
+    [ "$($BB cat /contents/musicOS/boot.once 2>/dev/null | $BB tr -d '\r\n')" != sony ] || return 3
+}
+remove_marker() {
+    $BB rm -f $MARKER
+    [ "$($BB cat /contents/musicOS/boot.once 2>/dev/null | $BB tr -d '\r\n')" != sony ] ||
+        $BB rm -f /contents/musicOS/boot.once
+    $BB sync
+    store_log
+}
+# Reading it back without unmounting would only show the kernel's memory.
+write_marker() {
+    local n=0
+    mounted /contents || mount_contents || return 1
+    $BB mkdir -p /contents/musicOS
+    $BB cat /dev/null > $MARKER || return 1
+    store_log
+    while mounted /contents; do
+        [ $n -lt 3 ] || return 1
+        [ $n -eq 0 ] || $BB sleep 1
+        $BB umount /contents
+        n=$((n + 1))
+    done
+    mount_contents && [ -e $MARKER ]
+}
+confirm_marker() {
+    echo busy > /tmp/init.contents
+    if [ -e $UMS ]; then $BB rm -f /tmp/init.contents; return 1; fi
+    limit $IO write_marker || return 1 # still busy if it hangs
+    echo ok > $CONFIRMED
+    $BB rm -f /tmp/init.contents
+}
+save_log() { # before leaving
+    [ ! -e $UMS ] && [ -s /tmp/boot.log ] && mounted /contents || return 0
+    limit $IO store_log
+}
+
+# --- start mode ------------------------------------------------------------------
+word() { case $1 in ''|*[!A-Za-z0-9_,-]*) echo unreadable ;; *) echo "$1" ;; esac; }
+read_mode() { # only these three values, /proc/cmdline holds the serial number
+    local reason= w
+    set -f
+    for w in $($BB cat /proc/cmdline); do
+        case $w in androidboot.bootreason=*) reason=$reason${reason:+,}${w#*=} ;; esac
+    done
+    echo "boot_mode=$(word "$($BB cat /sys/class/BOOT/BOOT/boot/boot_mode 2>/dev/null)")" \
+        "icx_boot_option=$(word "$($BB cat /sys/module/icx_pm_helper/parameters/icx_boot_option 2>/dev/null)")" \
+        "bootreason=$(word "$reason")" > /tmp/boot.mode
+}
+
+# --- leaving ---------------------------------------------------------------------
+# Our processes, as OTHERS.  Not in a subshell, which would find itself.  Leaves
+# out kernel threads, zombies and, if given, one process with its children.
+others() { # others [PID]
+    local d line pid
+    OTHERS=
+    for d in /proc/[0-9]*; do
+        read -r line 2>/dev/null < "$d/stat" || continue
+        pid=${line%% *}
+        line=${line##*) } # the name before it may contain anything
+        set -- "${1:-}" $line
+        [ "$pid" != $$ ] && [ "$pid" != 2 ] && [ "$3" != 2 ] && [ "$2" != Z ] || continue
+        [ -z "$1" ] || { [ "$pid" != "$1" ] && [ "$3" != "$1" ]; } || continue
+        OTHERS="$OTHERS $pid"
+    done
+}
+stop_processes() { # stop_processes [PID to keep]
+    local n=0
+    while others "${1:-}"; [ -n "$OTHERS" ]; do
+        [ $n -lt 8 ] || { say "still running:$OTHERS"; return 1; }
+        $BB kill -9 $OTHERS 2>/dev/null
+        nap
+        n=$((n + 1))
+    done
+}
+stop_usb() { # the host must not write to a partition that Sony mounts
+    local f
+    cd /sys/class/android_usb/android0 || return 0
+    echo 0 > enable
+    for f in f_mass_storage/lun*/file; do [ ! -e "$f" ] || echo > "$f"; done
+}
+drop_mount() { # drop_mount DIR
+    $BB umount "$1" || return 1
+    [ "$1" != /newroot ] || $BB losetup -d /dev/loop0
+    return 0
+}
+# Newest mount first, so that nothing is mounted below the one that goes.
+drop_mounts() {
+    local src dir rest top failed=" "
+    while :; do
+        top=
+        while read -r src dir rest; do
+            case $failed in *" $dir "*) continue ;; esac
+            [ "$dir" = / ] || [ "$dir" = /proc ] || top=$dir
+        done < /proc/mounts
+        [ -n "$top" ] || break
+        limit $IO drop_mount "$top" && continue
+        kmsg "cannot unmount $top"
+        failed="$failed$top "
+    done
+    [ "$failed" = " " ]
+}
+wait_for_user() { while :; do $BB sleep 60; done; }
+
+# Hand over to Sony in the state the authors' boot.once=sony leaves behind:
+# same process, no mounts, no processes, untouched kernel.panic.
+to_sony() { # does not return
+    local confirmed= dirty=
+    say "sony original-root handoff: $*"
+    [ ! -e $CONFIRMED ] || confirmed=1
+    save_log
+    stop_processes || dirty=1
+    [ ! -e $UMS ] || limit 30 stop_usb
+    cd /
+    drop_mounts || dirty=1
+    stop_processes || dirty=1
+    [ -z "$PANIC" ] || echo "$PANIC" > /proc/sys/kernel/panic
+    $BB umount /proc
+    [ ! -e /proc/mounts ] || dirty=1
+    $BB rm -f /tmp/job.* /tmp/init.alive /tmp/boot.log
+    # Not confirmed: Sony in any case.  Confirmed: every way to restart failed
+    # before this, and switching off and on leads to a clean Sony.
+    [ -z "$dirty" ] || [ -z "$confirmed" ] || wait_for_user
+    [ -x /init.real ] || wait_for_user
+    exec /init.real
+}
+sysrq() { echo "$1" > /proc/sysrq-trigger; }
+# For everything that fails once the menu was allowed to start.
+give_up() { # does not return
+    [ -e $CONFIRMED ] || to_sony "$*, marker not confirmed"
+    say "restart: $*"
+    save_log
+    stop_processes "$DOG"
+    ! mounted /contents || limit $IO $BB umount /contents
+    # -n: without it busybox syncs first, which may never end.
+    limit $RESTART $BB reboot -n -f
+    pause $RESTART
+    limit $RESTART sysrq b
+    pause $RESTART
+    to_sony "restart has no effect"
+}
+shut_down() { # does not return
+    say "shutdown"
+    # From here on nothing may restart: the marker goes away.
+    $BB rm -f $CONFIRMED
+    limit $IO remove_marker
+    stop_processes
+    ! mounted /contents || limit $IO $BB umount /contents
+    limit $RESTART $BB poweroff -n -f
+    pause $RESTART
+    limit $RESTART sysrq o
+    pause $RESTART
+    to_sony "shutdown has no effect"
+}
+to_musicos() { # to_musicos SLOT: returns if that is not possible
+    local newinit= image= d
+    limit $IMAGE $BB sh /start-musicos.sh "$1" || return 1
+    [ -s /tmp/newroot.init ] && [ -s /tmp/newroot.image ] || return 1
+    read -r newinit < /tmp/newroot.init
+    read -r image < /tmp/newroot.image
+    say "switch_root $image"
+    save_log
+    # The watchdog too: it would restart a running musicOS.
+    stop_processes || return 1
+    # As in boot.sh.  /contents stays busy if the image is a file on it.
+    for d in /system /contents; do
+        mounted $d || continue
+        limit $IO $BB umount $d && continue
+        [ $d = /contents ] || return 1
+        case $image in /contents/*) ;; *) return 1 ;; esac
+    done
+    stop_processes || return 1
+    cd /
+    exec $BB switch_root /newroot "$newinit"
+}
+
+# --- watching ----------------------------------------------------------------------
+# A second process, in case this one hangs.  Harmless without the confirmed
+# marker, and gone before Sony or musicOS start.
+watchdog() {
+    local last= now quiet=0
+    while :; do
+        $BB sleep 1
+        now=$($BB cat /tmp/init.alive 2>/dev/null)
+        quiet=$((quiet + 1))
+        [ "$now" = "$last" ] || quiet=0
+        last=$now
+        [ $quiet -ge $QUIET ] && [ -e $CONFIRMED ] || continue
+        kmsg "init hangs, restart"
+        $BB reboot -n -f &
+        $BB sleep $RESTART
+        echo b > /proc/sysrq-trigger
+        quiet=0
+    done
+}
+# Wait for the menu.  0: it ended, exit code in MENU_RC.  Otherwise WHY.
+watch_menu() {
+    local total=0 quiet=0 stopping=0 unsure=0 seen= last= now
+    MENU_RC= WHY=
+    while :; do
+        second
+        if [ -s /tmp/menu.rc ]; then read -r MENU_RC < /tmp/menu.rc; return 0; fi
+        if [ -e $UMS ]; then # no limits, except for stopping it
+            total=0 quiet=0 unsure=0 now=
+            read -r now 2>/dev/null < $UMS
+            [ "$now" = stopping ] || { stopping=0; continue; }
+            stopping=$((stopping + 1))
+            [ $stopping -lt $UMS_STOP ] || { WHY="UMS does not stop"; return 1; }
+            continue
+        fi
+        stopping=0
+        if [ ! -e $CONFIRMED ]; then
+            # The host may have deleted the marker.  Twice in a row, so as not
+            # to step in while bootui is just switching UMS on.
+            unsure=$((unsure + 1))
+            [ $unsure -ge 2 ] || continue
+            confirm_marker || [ -e $UMS ] || { WHY="marker lost during UMS"; return 1; }
+            total=0 quiet=0
+            continue
+        fi
+        unsure=0 now=
+        read -r now 2>/dev/null < /tmp/bootui.alive
+        total=$((total + 1)) quiet=$((quiet + 1))
+        [ "$now" = "$last" ] || { last=$now quiet=0 seen=1; }
+        [ $total -lt $MENU ] || { WHY="menu without an end"; return 1; }
+        if [ -n "$seen" ]; then
+            [ $quiet -lt $FROZEN ] || { WHY="menu froze"; return 1; }
+        else
+            [ $quiet -lt $FIRST_FRAME ] || { WHY="menu did not appear"; return 1; }
+        fi
+    done
+}
+
+# --- start ---------------------------------------------------------------------------
+$BB mkdir -p /proc /sys /dev /dev/pts /dev/socket /tmp /contents /newroot /system
+# As in the authors' init: no devtmpfs on this kernel.
+$BB mount -t tmpfs -o size=16m tmpfs /dev 2>/dev/null
+$BB mknod /dev/null c 1 3 2>/dev/null
+$BB mknod /dev/zero c 1 5 2>/dev/null
+$BB mknod /dev/full c 1 7 2>/dev/null
+$BB mknod /dev/random c 1 8 2>/dev/null
+$BB mknod /dev/urandom c 1 9 2>/dev/null
+$BB mknod /dev/kmsg c 1 11 2>/dev/null
+$BB mknod /dev/tty c 5 0 2>/dev/null
+$BB mknod /dev/console c 5 1 2>/dev/null
+$BB mknod /dev/ptmx c 5 2 2>/dev/null
+$BB chmod 666 /dev/null /dev/zero /dev/full /dev/random /dev/urandom /dev/tty /dev/ptmx 2>/dev/null
+$BB chmod 600 /dev/kmsg /dev/console 2>/dev/null
+$BB mkdir -p /dev/pts
+$BB mount -t devpts devpts /dev/pts 2>/dev/null
+$BB mkdir -p /dev/socket /dev/graphics /dev/block /dev/input /dev/snd /dev/shm
+$BB mknod /dev/mali c 10 63 2>/dev/null
+$BB mknod /dev/graphics/fb0 c 29 0 2>/dev/null
+$BB chmod 666 /dev/mali /dev/graphics/fb0 2>/dev/null
+for n in 19 20 23 24 25 26 27 28 29; do
+    $BB mknod /dev/block/mmcblk0p$n b 179 $n 2>/dev/null
+    $BB chmod 660 /dev/block/mmcblk0p$n 2>/dev/null
+done
+$BB mount -t proc proc /proc 2>/dev/null
+$BB mount -t sysfs sysfs /sys 2>/dev/null
+$BB mount -t tmpfs tmpfs /tmp 2>/dev/null
+cd /
+! $BB usleep 1 2>/dev/null || SHORT=1
+read -r PANIC 2>/dev/null < /proc/sys/kernel/panic
+
+# 1. Charging, Sony's updater, factory modes and anything unknown: not for us.
+limit 5 read_mode
+MODE="boot_mode=unreadable icx_boot_option=unreadable bootreason=unreadable"
+[ ! -s /tmp/boot.mode ] || read -r MODE < /tmp/boot.mode
+say "$($BB date) $MODE"
+case $MODE in
+"boot_mode=0 icx_boot_option=0 bootreason=power_key") ;;
+"boot_mode=0 icx_boot_option=0 bootreason=wdt_by_pass_pwk") ;;
+*)
+    limit $IO log_start_mode
+    to_sony "start mode"
+    ;;
+esac
+
+# 2. The menu was started before and nobody confirmed that all went well.
+limit $IO look_for_marker
+case $? in
+0) ;;
+3)
+    limit $IO remove_marker
+    to_sony "marker or boot.once"
+    ;;
+*) to_sony "/contents not usable" ;;
+esac
+
+# 3. No menu without a marker that is really on disk.
+confirm_marker || to_sony "marker cannot be kept"
+
+# 4. From here on a restart leads to Sony, also if this process dies.
+echo 10 > /proc/sys/kernel/panic
+watchdog < / &
+DOG=$!
+echo $DOG > /tmp/watchdog.pid
+$BB rm -f /tmp/boot.choice
+( $BB sh /menu.sh; echo $? > /tmp/menu.rc ) < / &
+watch_menu || give_up "$WHY"
+[ "$MENU_RC" = 0 ] || give_up "menu ended with $MENU_RC"
+CHOICE=
+[ ! -s /tmp/boot.choice ] || read -r CHOICE < /tmp/boot.choice
+case $CHOICE in a|b|sony|shutdown) ;; *) give_up "no valid choice" ;; esac
+say "choice $CHOICE"
+[ "$CHOICE" != shutdown ] || shut_down
+# Chosen right after UMS.
+[ -e $CONFIRMED ] || confirm_marker || give_up "marker lost during UMS"
+[ "$CHOICE" != sony ] || give_up "Sony chosen"
+to_musicos "$CHOICE"
+give_up "musicOS cannot be started"
