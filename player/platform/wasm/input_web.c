@@ -16,6 +16,7 @@
 #define WEB_EV_DOWN 2
 #define WEB_EV_UP   3
 #define WEB_EV_KEY  4
+#define WEB_EV_KEY_UP 5
 #define WEB_EV_MAX  32
 
 static bool         g_down;
@@ -124,17 +125,34 @@ EM_JS(void, web_indev_install, (int ui_w, int ui_h), {
     e.preventDefault();
     push(4, 0, 0, code);
   }, true);
+  /* Only Play is ever held.  A window that loses the focus gets no keyup. */
+  var playDown = false;
+  function playUp() {
+    if (playDown) push(5, 0, 0, 164);
+    playDown = false;
+  }
+  window.addEventListener('keydown', function (e) {
+    if (e.key === ' ') playDown = true;
+  }, true);
+  window.addEventListener('keyup', function (e) {
+    if (e.key === ' ') playUp();
+  }, true);
+  window.addEventListener('blur', playUp);
 });
 
-EM_JS(void, web_key_enqueue, (int code), {
+EM_JS(void, web_key_enqueue, (int type, int code), {
   var q = Module.__musicosEvents;
   if (!q) return;
   if (q.length > 256) q.shift();
-  q.push([4, 0, 0, code]);
+  q.push([type, 0, 0, code]);
 });
 
 EMSCRIPTEN_KEEPALIVE void web_key_push(int code) {
-    web_key_enqueue(code);
+    web_key_enqueue(WEB_EV_KEY, code);
+}
+
+EMSCRIPTEN_KEEPALIVE void web_key_release(int code) {
+    web_key_enqueue(WEB_EV_KEY_UP, code);
 }
 
 EM_JS(int, web_indev_drain, (int32_t *out, int max), {
@@ -200,6 +218,11 @@ static void drain_web(void) {
                 ev.kind = MP_IN_KEY;
                 ev.keycode = code;
             }
+            mp__iq_push(&g_queue, &ev);
+            break;
+        case WEB_EV_KEY_UP:
+            ev.kind = MP_IN_KEY_UP;
+            ev.keycode = code;
             mp__iq_push(&g_queue, &ev);
             break;
         default:

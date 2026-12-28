@@ -25,6 +25,11 @@ bool mp__iq_pop(MpInputQueue *q, MpInputEvent *out);
 /* Monotonic microsecond clock helper (CLOCK_MONOTONIC). */
 uint64_t mp__mono_us(void);
 
+/* One Linux key event (value 0 up, 1 down, 2 repeat) as an input event; false:
+ * nothing to report.  `play_up`: also report the release of Play, and accept
+ * KEY_PLAY for it (which code the NW-A55 sends is not known yet). */
+bool mp__key_event(int code, int value, bool play_up, MpInputEvent *ev);
+
 /* Linear axis mapping clamped to [0..out_len - 1]. */
 int mp__map_axis(int v, int min_v, int max_v, int out_len);
 

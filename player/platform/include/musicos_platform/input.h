@@ -24,7 +24,9 @@ typedef enum MpInputKind {
     MP_IN_MOVE,       /* pointer move: x, y, pressed, timestamp_us */
     MP_IN_RELEASE,    /* pointer up:   x, y, pressed=false, timestamp_us */
     MP_IN_KEY,        /* evdev keycode (164/163/165/115/114/116...), repeat */
-    MP_IN_QUIT        /* window close / Esc quit on desktop or web */
+    MP_IN_QUIT,       /* window close / Esc quit on desktop or web */
+    MP_IN_KEY_UP      /* Play released: keycode as in MP_IN_KEY.  Only from
+                       * builds with a trial start (NW-A55) and the browser. */
 } MpInputKind;
 
 typedef struct MpInputEvent {

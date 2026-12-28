@@ -68,6 +68,25 @@ uint64_t mp__mono_us(void) {
     return (uint64_t)ts.tv_sec * 1000000u + (uint64_t)(ts.tv_nsec / 1000u);
 }
 
+/* linux/input-event-codes.h, which the desktop builds do not have. */
+enum { K_ENTER = 28, K_VOLDOWN = 114, K_VOLUP = 115, K_POWER = 116,
+       K_PLAYPAUSE = 164, K_PLAY = 207 };
+
+bool mp__key_event(int code, int value, bool play_up, MpInputEvent *ev) {
+    if (code == K_POWER) return false;
+    if (play_up && code == K_PLAY) code = K_PLAYPAUSE;
+    bool play = code == K_ENTER || code == K_PLAYPAUSE;
+    bool volume = code == K_VOLUP || code == K_VOLDOWN;
+    MpInputKind kind = MP_IN_KEY;
+    if (value == 0 && play_up && play) kind = MP_IN_KEY_UP;
+    else if (value != 1 && !(value == 2 && volume)) return false;
+    memset(ev, 0, sizeof(*ev));
+    ev->kind = kind;
+    ev->keycode = code;
+    ev->repeat = value == 2;
+    return true;
+}
+
 int mp__map_axis(int v, int min_v, int max_v, int out_len) {
     if (out_len <= 1 || max_v <= min_v) return 0;
     if (v < min_v) v = min_v;

@@ -828,7 +828,31 @@
       } else {
         el.textContent = b.label;
       }
-      el.addEventListener('click', function () {
+      function key(fn) {
+        if (!window.__musicosReady || !Module.ccall) return;
+        try { Module.ccall(fn, 'number', ['number'], [b.code]); }
+        catch (e) { console.warn(fn, e); }
+      }
+      // Play can be held (trial start of the NW-A55), so it reports both ends.
+      if (b.id === 'play') {
+        var held = false;
+        el.addEventListener('pointerdown', function (e) {
+          if (el.setPointerCapture) el.setPointerCapture(e.pointerId);
+          held = true;
+          el.classList.add('pressed');
+          key('web_key_push');
+        });
+        ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (n) {
+          el.addEventListener(n, function () {
+            if (!held) return;
+            held = false;
+            el.classList.remove('pressed');
+            key('web_key_release');
+          });
+        });
+      }
+      el.addEventListener('click', function (e) {
+        if (b.id === 'play' && e.detail !== 0) return;   // handled above
         el.classList.add('pressed');
         setTimeout(function () { el.classList.remove('pressed'); }, 140);
         if (b.action === 'sd') {
@@ -836,9 +860,8 @@
           if (sdBtn) sdBtn.click();
           return;
         }
-        if (!window.__musicosReady || !Module.ccall) return;
-        try { Module.ccall('web_key_push', 'number', ['number'], [b.code]); }
-        catch (e) { console.warn('web_key_push', e); }
+        key('web_key_push');
+        if (b.id === 'play') key('web_key_release');
       });
       host.appendChild(el);
       els.push({ el: el, key: b.key });

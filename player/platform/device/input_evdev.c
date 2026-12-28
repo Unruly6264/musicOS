@@ -18,6 +18,12 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
+/* Trial start of NW-A55 (shared/platform.h, which this library cannot see):
+ * holding Play confirms it, so its release matters. */
+#ifndef MUSICOS_FEATURE_TRIAL
+#define MUSICOS_FEATURE_TRIAL 0
+#endif
+
 #define BITS_LONGS(n) (((n) + 8 * sizeof(unsigned long) - 1) / \
                        (8 * sizeof(unsigned long)))
 #define ABS_BITS_LONGS BITS_LONGS(ABS_CNT)
@@ -100,7 +106,10 @@ static int key_device_wanted(int fd) {
     if (bits_isset(key_bits, KEY_POWER)) return 0;
     static const int want[] = {
         KEY_VOLUMEUP, KEY_VOLUMEDOWN, KEY_PLAYPAUSE,
-        KEY_NEXTSONG, KEY_PREVIOUSSONG, KEY_ENTER, KEY_LEFT, KEY_RIGHT
+        KEY_NEXTSONG, KEY_PREVIOUSSONG, KEY_ENTER, KEY_LEFT, KEY_RIGHT,
+#if MUSICOS_FEATURE_TRIAL
+        KEY_PLAY,
+#endif
     };
     for (size_t i = 0; i < sizeof(want) / sizeof(want[0]); i++)
         if (bits_isset(key_bits, want[i])) return 1;
@@ -284,17 +293,12 @@ static void drain_keys(void) {
         struct input_event ie;
         ssize_t n = read(g_key_fd, &ie, sizeof(ie));
         if (n != (ssize_t)sizeof(ie)) break;
-        if (ie.type != EV_KEY || ie.code == KEY_POWER) continue;
-        bool repeat_ok = (ie.code == KEY_VOLUMEUP || ie.code == KEY_VOLUMEDOWN);
-        if (ie.value == 1 || (ie.value == 2 && repeat_ok)) {
-            MpInputEvent ev;
-            memset(&ev, 0, sizeof(ev));
-            ev.kind = MP_IN_KEY;
-            ev.keycode = ie.code;
-            ev.repeat = (ie.value == 2);
-            ev.timestamp_us = ev_time_us(&ie);
-            mp__iq_push(&g_queue, &ev);
-        }
+        MpInputEvent ev;
+        if (ie.type != EV_KEY ||
+            !mp__key_event(ie.code, ie.value, MUSICOS_FEATURE_TRIAL, &ev))
+            continue;
+        ev.timestamp_us = ev_time_us(&ie);
+        mp__iq_push(&g_queue, &ev);
     }
 }
 

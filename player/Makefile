@@ -542,7 +542,7 @@ LIBPLATFORM_DEV      := $(BUILD)/libmusicos_platform.a
 PLATFORM_DEV_CFLAGS  := -O3 -g0 -std=c99 -Wall -Wextra -Werror \
                         -march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard \
                         -ffunction-sections -fdata-sections \
-                        -D_GNU_SOURCE -DMUSICOS_DEVICE -Iplatform/include
+                        -D_GNU_SOURCE -DMUSICOS_DEVICE $(PROFILE_FLAGS) -Iplatform/include
 ifeq ($(DEBUG),1)
 PLATFORM_DEV_CFLAGS += -DMUSICOS_DEBUG
 endif
@@ -714,7 +714,7 @@ $(WASM_DIST)/index.html: $(WASM_APP_OBJS) $(WASM_LIBPLATFORM) $(WASM_BUILD)/libl
 	  -sEXIT_RUNTIME=0 -sASSERTIONS=1 \
 	  -sEXPORTED_RUNTIME_METHODS=FS,callMain,ENV,HEAPU8,ccall \
 	  -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -lGL \
-	  -sEXPORTED_FUNCTIONS=_main,_sim_set_battery,_sim_set_charger,_sim_poweroff,_sim_usb_host,_sim_usb_play,_sim_sink_push,_web_key_push,_web_sd_rescan,_web_font_attach_fallback,_web_media_on_ready \
+	  -sEXPORTED_FUNCTIONS=_main,_sim_set_battery,_sim_set_charger,_sim_poweroff,_sim_usb_host,_sim_usb_play,_sim_sink_push,_web_key_push,_web_key_release,_web_sd_rescan,_web_font_attach_fallback,_web_media_on_ready \
 	  --shell-file platform/wasm/shell.html --pre-js platform/wasm/audio.js --pre-js platform/wasm/sdcard.js --pre-js platform/wasm/remote_media.js \
 	  --preload-file platform/wasm/assets/font.otf@/data/font.otf \
 	  --preload-file platform/wasm/demo-media/Music@/contents/Music

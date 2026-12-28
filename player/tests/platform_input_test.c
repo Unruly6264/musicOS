@@ -83,6 +83,36 @@ static void test_move_coalesce_preserves_release_and_key(void) {
     assert(last_move_x == 209);
 }
 
+/* Linux key codes; 0 = released, 1 = pressed, 2 = held (auto-repeat). */
+static void test_key_events(void) {
+    MpInputEvent ev;
+    /* ZX300A and WM1A: presses only, KEY_PLAY is not theirs. */
+    assert(mp__key_event(28, 1, false, &ev) && ev.kind == MP_IN_KEY &&
+           ev.keycode == 28 && !ev.repeat);
+    assert(!mp__key_event(28, 2, false, &ev));
+    assert(!mp__key_event(28, 0, false, &ev));
+    assert(!mp__key_event(164, 0, false, &ev));
+    assert(mp__key_event(207, 1, false, &ev) && ev.keycode == 207);
+    assert(mp__key_event(115, 2, false, &ev) && ev.repeat);
+    assert(mp__key_event(114, 2, false, &ev) && ev.repeat);
+    assert(!mp__key_event(115, 0, false, &ev));
+    assert(!mp__key_event(116, 1, false, &ev));
+    /* NW-A55: the release of Play too, whichever code it has. */
+    static const int play[] = { 28, 164, 207 };
+    for (int i = 0; i < 3; i++) {
+        int want = play[i] == 207 ? 164 : play[i];
+        assert(mp__key_event(play[i], 1, true, &ev) && ev.kind == MP_IN_KEY &&
+               ev.keycode == want && !ev.repeat);
+        assert(!mp__key_event(play[i], 2, true, &ev));
+        assert(mp__key_event(play[i], 0, true, &ev) && ev.kind == MP_IN_KEY_UP &&
+               ev.keycode == want);
+    }
+    assert(!mp__key_event(163, 0, true, &ev));
+    assert(!mp__key_event(115, 0, true, &ev));
+    assert(mp__key_event(115, 2, true, &ev) && ev.kind == MP_IN_KEY && ev.repeat);
+    assert(!mp__key_event(116, 1, true, &ev) && !mp__key_event(116, 0, true, &ev));
+}
+
 static void test_axis_mapping(void) {
     assert(mp__map_axis(0, 0, 959, 480) == 0);
     assert(mp__map_axis(959, 0, 959, 480) == 479);
@@ -123,6 +153,7 @@ static void test_touch_trace_ring(void) {
 int main(void) {
     test_fast_tap_and_move_order();
     test_move_coalesce_preserves_release_and_key();
+    test_key_events();
     test_axis_mapping();
     test_touch_trace_ring();
     printf("platform_input_test: OK\n");
