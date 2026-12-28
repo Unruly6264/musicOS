@@ -22,6 +22,9 @@
  *               lateN: fails until N seconds after the first such call, or
  *               slowN: works, but takes N seconds
  *   p29mode     rw, ro, noentry, lossy or full
+ *   usb/        what the kernel shares over USB: enable, lun, lun2
+ *   usb-fault   refuse: it cannot be switched off, hang: looking at it hangs,
+ *               late: the host keeps the medium for a moment after that
  */
 #define _GNU_SOURCE
 #include <ctype.h>
@@ -128,7 +131,46 @@ static void event(const char *fmt, ...) {
     put(wpath("events"), "a", "%s %s\n", getenv("FAKE_BOOT") ? getenv("FAKE_BOOT") : "?", line);
 }
 
+/* Does a computer still have a partition of ours, or could it get one? */
+static int usb_on(void) {
+    static const char *lun[] = {"usb/lun", "usb/lun2"};
+    char b[300];
+    struct stat sb;
+    if (stat(wpath("usb/enable"), &sb) != 0 || !S_ISREG(sb.st_mode)) return 1;
+    if (get(wpath("usb/enable"), b, sizeof b) != 0 || strcmp(b, "0") != 0) return 1;
+    for (int i = 0; i < 2; i++)
+        if (get(wpath(lun[i]), b, sizeof b) == 0 && b[0]) return 1;
+    return 0;
+}
+
+static void usb_share(void) {
+    char f[16];
+    get(wpath("usb-fault"), f, sizeof f);
+    put(wpath("usb/lun"), "w", "/dev/block/mmcblk0p29\n");
+    put(wpath("usb/lun2"), "w", "/dev/block/mmcblk1\n");
+    put(wpath("usb/enable"), "w", "1\n");
+    if (!strcmp(f, "refuse")) chmod(wpath("usb/enable"), 0444);
+    if (!strcmp(f, "refuse") || !strcmp(f, "late")) {
+        chmod(wpath("usb/lun"), 0444);
+        chmod(wpath("usb/lun2"), 0444);
+    }
+    if (!strcmp(f, "hang")) {
+        unlink(wpath("usb/enable"));
+        mkfifo(wpath("usb/enable"), 0644);
+    }
+}
+
+/* The host lets go of the medium some time after it was disconnected. */
+static void usb_let_go(void) {
+    char b[16];
+    if (get(wpath("usb-fault"), b, sizeof b) != 0 || strcmp(b, "late") != 0) return;
+    if (get(wpath("usb/enable"), b, sizeof b) != 0 || strcmp(b, "0") != 0) return;
+    chmod(wpath("usb/lun"), 0644);
+    chmod(wpath("usb/lun2"), 0644);
+}
+
 static void outcome(const char *what) {
+    if (usb_on()) event("usb on at %s", what);
     event("outcome %s", what);
     put(wpath("outcome.tmp"), "w", "%s\n", what);
     rename(wpath("outcome.tmp"), wpath("outcome"));
@@ -344,9 +386,12 @@ static int do_mount(int argc, char **argv) {
     } else if (!strcmp(type, "sysfs")) {
         sh("cd '%s' && mkdir -p power class/BOOT/BOOT/boot module/icx_pm_helper/parameters && "
            ": > power/wake_lock && : > power/wake_unlock && "
+           "( u=class/android_usb/android0 && mkdir -p $u/f_mass_storage/lun $u/f_mass_storage/lun2 && "
+           "ln -sf '%s/usb/enable' $u/enable && ln -sf '%s/usb/lun' $u/f_mass_storage/lun/file && "
+           "ln -sf '%s/usb/lun2' $u/f_mass_storage/lun2/file ) && "
            "{ [ ! -e '%s/boot_mode' ] || ln -sf '%s/boot_mode' class/BOOT/BOOT/boot/boot_mode; } && "
            "{ [ ! -e '%s/boot_option' ] || ln -sf '%s/boot_option' "
-           "module/icx_pm_helper/parameters/icx_boot_option; }", dst, W, W, W, W);
+           "module/icx_pm_helper/parameters/icx_boot_option; }", dst, W, W, W, W, W, W, W);
     } else if (part) {
         char disk[700], mode[32];
         snprintf(disk, sizeof disk, "%s/disk/p%d", W, atoi(part + 8));
@@ -529,6 +574,7 @@ static int play_bootui(void) {
             unlink(wpath("r/tmp/marker.ok"));
             put(wpath("r/tmp/bootui.ums"), "w", "on\n");
             umount_one(contents);
+            usb_share();
             event("ums on");
         } else if (!strcmp(w, "ums-stopping")) {
             put(wpath("r/tmp/bootui.ums"), "w", "stopping\n");
@@ -536,9 +582,15 @@ static int play_bootui(void) {
             fsleep(atoi(ARG()));
         } else if (!strcmp(w, "ums-off")) {
             event("ums off");
+            put(wpath("usb/enable"), "w", "0\n");
+            put(wpath("usb/lun"), "w", "\n");
+            put(wpath("usb/lun2"), "w", "\n");
             sh("cp -R '%s/disk/p29/.' '%s/'", W, contents);
             add_mount("/dev/block/mmcblk0p29", contents, "vfat");
             unlink(wpath("r/tmp/bootui.ums"));
+        } else if (!strcmp(w, "usb-left-on")) { /* bootui took it for switched off */
+            usb_share();
+            event("usb left on");
         } else if (!strcmp(w, "host-deletes-marker")) {
             unlink(wpath("disk/p29/musicOS/boot.menu"));
         } else if (!strcmp(w, "stop-init")) {
@@ -594,7 +646,11 @@ static int launch(int argc, char **argv) {
         int st;
         if (get(wpath("outcome"), res, sizeof res) == 0 && res[0]) break;
         if (get(wpath("sysrq"), b, sizeof b) == 0 && strchr(b, 'b') &&
-            access(wpath("sysrq-broken"), F_OK) != 0) { strcpy(res, "sysrq"); break; }
+            access(wpath("sysrq-broken"), F_OK) != 0) {
+            if (usb_on()) event("usb on at sysrq");
+            strcpy(res, "sysrq");
+            break;
+        }
         if (waitpid(c, &st, WNOHANG) == c) {
             /* PID 1 ended: a kernel panic, which reboots only if asked to. */
             c = 0;
@@ -687,6 +743,7 @@ static int applet(int argc, char **argv) {
         if (*a == 'u') s /= 1e6;
         put(wpath("run/sleeps"), "a", "%d %.3f\n", (int)getppid(), s);
         fsleep(s);
+        usb_let_go();
         refresh_proc();
         return 0;
     }
@@ -804,6 +861,7 @@ int main(int argc, char **argv) {
         return 126;
     }
     snprintf(R, sizeof R, "%s/r", W);
+    if (!strcmp(me, "fake") && argc > 1 && !strcmp(argv[1], "usb-share")) { usb_share(); return 0; }
     if (!strcmp(me, "fake")) return argc > 1 && !strcmp(argv[1], "launch") ? launch(argc - 1, argv + 1) : 2;
     if (!strcmp(me, "busybox")) return argc > 1 ? applet(argc - 1, argv + 1) : 1;
     if (!strcmp(me, "init.real")) {

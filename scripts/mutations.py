@@ -287,7 +287,16 @@ in_file("initramfs/root-a55/init", "sh", mistakes=[
     # Cleaning up before Sony or musicOS start
     mistake("mounts left for Sony", "    drop_mounts || dirty=1\n", "", cases="c_(mode|restart_dead)"),
     mistake("processes left for Sony", everywhere("    stop_processes || dirty=1\n", ""), cases="c_(mode|restart_dead)"),
-    mistake("USB left on for Sony", "    [ ! -e $UMS ] || limit 30 stop_usb\n", "", cases="c_ums"),
+    mistake("USB left on for Sony", "    limit 30 stop_usb || {", "    true || {", cases="c_(ums|usb)"),
+    mistake("USB only looked at with the flag of bootui", "    limit 30 stop_usb || {", "    [ ! -e $UMS ] || limit 30 stop_usb || {", cases="c_(ums|usb)"),
+    mistake("USB left on for a restart", "    limit $IO stop_usb || kmsg \"USB is still on\"\n", "", cases="c_usb_left"),
+    mistake("USB left on when the watchdog restarts", "        stop_usb < / & # may hang\n", "", cases="c_usb_left"),
+    mistake("watchdog waits for USB for ever", "        stop_usb < / & # may hang\n", "        stop_usb < /\n", cases="c_usb_dog"),
+    mistake("USB off, but the medium left in", "|| echo 2>/dev/null > \"$f\"; done", "|| true; done", cases="c_(ums|usb)"),
+    mistake("USB switched off only once", "[ $n -lt 5 ] || return 1", "[ $n -lt 1 ] || return 1", cases="c_usb_late"),
+    mistake("Sony started although USB is on", "    [ -z \"$shared\" ] || wait_for_user\n", "", cases="c_usb_stays_on"),
+    mistake("USB that cannot be asked keeps Sony away", "[ ! -e $UMS ] || shared=1", "shared=1", cases="c_usb_unreadable"),
+    mistake("looking at USB without a limit", "    limit 30 stop_usb || {", "    stop_usb || {", cases="c_usb_(stays_on|unreadable)"),
     mistake("dirty state does not stop Sony", "    [ -z \"$dirty\" ] || [ -z \"$confirmed\" ] || wait_for_user\n", "", cases="c_restart_dead"),
     mistake("processes left for musicOS", everywhere("stop_processes || return 1", ":"), cases="c_(watchdog_immortal|choose_music)"),
 ])

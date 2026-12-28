@@ -97,7 +97,7 @@ bootui() { echo "$*" >"$W/bootui"; }
 fault() { echo "$*" >>"$W/faults"; }
 no_faults() {
 	: >"$W/faults"; echo rw >"$W/p29mode"
-	rm -f "${W:?}/immortal-watchdog" "${W:?}/sysrq-broken"
+	rm -f "${W:?}/immortal-watchdog" "${W:?}/sysrq-broken" "${W:?}/usb-fault" "${W:?}/usb-at-start"
 }
 marker() { [ -e "$W/disk/p29/musicOS/boot.menu" ]; }
 
@@ -112,6 +112,8 @@ boot() { # one power-up, sets RES
 	for f in run outcome sysrq stuck loop state state.stuck; do rm -rf "${W:?}/$f"; done
 	mkdir "$W/run"
 	: >"$W/mounts"; : >"$W/sysrq"; echo "$PANIC" >"$W/panic"
+	rm -rf "${W:?}/usb"; mkdir "$W/usb"; echo 0 >"$W/usb/enable"; echo >"$W/usb/lun"; echo >"$W/usb/lun2"
+	[ ! -e "$W/usb-at-start" ] || FAKE_W=$W "$W/fake" usb-share
 	[ "$(id -u)" != 0 ] || chown -R 65534:65534 "$W"
 	# shellcheck disable=SC2086 # the shell may be "busybox ash"
 	RES=$(FAKE_W=$W FAKE_BOOT=$BOOTS FAKE_SECOND=$SECOND FAKE_SH=$BOOT_TEST_SH \
@@ -667,11 +669,14 @@ c_ums_stop_hangs() {
 	check "UMS cannot be stopped: Sony, no restart" went init.real || return
 	check "UMS cannot be stopped: menu had been shown" menu
 	check "UMS cannot be stopped: waited 120 s" waited 115 220
+	usb_off "UMS cannot be stopped"
 }
 c_ums_crash() {
 	world a55; bootui frames 2 ums-on frames 5 crash; power_on
 	check "menu crashes during UMS: Sony, no restart" went init.real || return
 	check "menu crashes during UMS: menu had been shown" menu
+	usb_off "menu crashes during UMS"
+	check "menu crashes during UMS: Sony finds the usual state" clean
 }
 c_ums_marker_lost() { # the marker cannot be confirmed again
 	world a55; CAP=600; bootui frames 2 ums-on host-deletes-marker frames 5 ums-off frames 999
@@ -683,6 +688,59 @@ c_ums_init_hangs() {
 	world a55; bootui frames 2 ums-on stop-init frames 999; power_on
 	check "PID 1 hangs during UMS: watchdog does not restart" went hang
 	check "PID 1 hangs during UMS: there was a watchdog" had_watchdog
+}
+# A computer that can still write to /contents destroys it once Sony mounts it.
+# So nothing may be shared any more at any /init.real and any restart.
+usb_off() { check "$1: USB off by then" not grep -q ' usb on at ' "$W/events"; }
+c_usb_left() { # c_usb_left <result> <label> <words...>: bootui failed to switch it off and did not notice
+	want=$1 l="USB left on, $2"; shift 2
+	world a55; CAP=600; bootui frames 2 usb-left-on "$@"; power_on
+	check "$l: $want" went "$want" || return
+	usb_off "$l"
+}
+c_usb_left_no_restart() { # c_usb_left_no_restart sony|shutdown: ends in Sony without one
+	world a55; CAP=600; bootui frames 2 usb-left-on frames 1 choose "$1"
+	fault "* reboot - * ignore"; fault "* poweroff - * ignore"; : >"$W/sysrq-broken"; power_on
+	check "USB left on, $1 without effect: Sony directly" went init.real || return
+	usb_off "USB left on, $1 without effect"
+}
+c_usb_left_sysrq() {
+	world a55; bootui frames 2 usb-left-on frames 1 choose sony; fault "* reboot - * ignore"; power_on
+	check "USB left on, restart by sysrq" went "sysrq init.real" || return
+	usb_off "USB left on, restart by sysrq"
+}
+c_usb_at_start() { # c_usb_at_start mode|once|broken|noentry: the ways to Sony without a menu
+	world a55; : >"$W/usb-at-start"
+	case $1 in
+	mode) echo 8 >"$W/boot_mode" ;;
+	once) echo sony >"$W/disk/p29/musicOS/boot.once" ;;
+	broken) fault "* mount /contents * fail" ;;
+	noentry) echo noentry >"$W/p29mode" ;;
+	esac
+	power_on
+	no_menu_sony "USB on from the start, $1" || return
+	usb_off "USB on from the start, $1"
+}
+c_usb_late() { # the kernel refuses to take the medium away at first
+	world a55; echo late >"$W/usb-fault"; bootui frames 2 ums-on frames 5 crash; power_on
+	check "host keeps the medium for a moment: Sony" went init.real || return
+	usb_off "host keeps the medium for a moment"
+}
+c_usb_stays_on() { # c_usb_stays_on refuse|hang: better no Sony than a destroyed /contents
+	l="USB cannot be switched off ($1)"
+	world a55; echo "$1" >"$W/usb-fault"; bootui frames 2 ums-on frames 5 crash; power_on
+	check "$l: waits for the user" went hang || return
+	check "$l: menu had been shown" menu
+	no_faults; bootui frames 1 choose sony
+	power_on; check "$l: Sony after switching off and on" went init.real
+}
+c_usb_dog() { # the watchdog must not wait for USB
+	world a55; echo hang >"$W/usb-fault"; bootui frames 2 usb-left-on stop-init frames 999; power_on
+	check "PID 1 hangs and so does USB: restart all the same" went "reboot init.real"
+}
+c_usb_unreadable() { # but if we never shared anything, nothing may keep Sony from starting
+	world a55; echo 8 >"$W/boot_mode"; echo hang >"$W/usb-fault"; : >"$W/usb-at-start"
+	five_times_sony "looking at USB hangs, boot_mode 8"
 }
 
 # --- A55: the files themselves ----------------------------------------------------------------------------
@@ -812,7 +870,13 @@ a55_cases() {
 		"image missing missing" "image damaged damaged" "image 'without init' noinit" \
 		"image_hang losetup -" "image_hang mount /newroot" switch_root \
 		restart_broken restart_dead init_hangs init_dies \
-		ums ums_fresh_limit ums_stop_hangs ums_crash ums_marker_lost ums_init_hangs
+		ums ums_fresh_limit ums_stop_hangs ums_crash ums_marker_lost ums_init_hangs \
+		"usb_left 'reboot init.real' 'Sony chosen' frames 1 choose sony" \
+		"usb_left 'reboot init.real' 'menu crashes' crash" \
+		"usb_left 'reboot init.real' 'PID 1 hangs' stop-init frames 999" \
+		"usb_left_no_restart sony" "usb_left_no_restart shutdown" usb_left_sysrq \
+		"usb_at_start mode" "usb_at_start once" "usb_at_start broken" "usb_at_start noentry" \
+		usb_late "usb_stays_on refuse" "usb_stays_on hang" usb_unreadable usb_dog
 }
 # The services of the finished image: post-build.sh on the overlay, with
 # made-up programs.  It stops at its block of the A55 image, after all that.
