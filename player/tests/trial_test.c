@@ -105,6 +105,10 @@ static void test_state(void) {
     CHECK(!snap().timer_ok && snap().active && !snap().ending);
     left(270); tick(100);
     CHECK(snap().timer_ok && snap().left == 270);
+    left(-5); tick(100);                            /* nonsense: the last value stays */
+    CHECK(snap().left == 270);
+    left(86401); tick(100);
+    CHECK(snap().left == 270);
     /* No counter at all. */
     fresh("ok"); unlink(path("trial-boot.left"));
     tick(100); tick(4500);
@@ -122,7 +126,7 @@ static void test_state(void) {
 static void test_end(void) {
     fresh("ok");
     run(3, 3);
-    CHECK(snap().left == 1);
+    CHECK(snap().left == 1 && !snap().ending);      /* the last second is still time */
     CHECK(symlink("restart", path("trial-boot.end")) == 0);
     trial_shown(1, now); tick(100);
     CHECK(snap().ending && snap().timer_ok);
@@ -173,7 +177,7 @@ static void test_confirm(void) {
     fresh("ok"); run(299, 1);
     CHECK(trial_active());
     CHECK(trial_confirm(now) == TRIAL_STARTED);
-    CHECK(snap().saving && snap().active);
+    CHECK(snap().saving && snap().active && trial_busy());
     CHECK(trial_confirm(now) == TRIAL_STARTED);     /* pressed twice: one script */
     settle();
     CHECK(calls() == 1);
@@ -263,6 +267,7 @@ static void test_play(void) {
     CHECK(snap().saving);
     settle();
     CHECK(!snap().active && calls() == 1);
+    CHECK(!trial_busy());                           /* held, but nothing to count */
     CHECK(trial_play_key(0, now) == 1);             /* the release is ours too */
     CHECK(trial_play_key(1, now) == 0);             /* normal from now on */
     CHECK(trial_play_key(0, now) == 0);
@@ -366,6 +371,22 @@ static void test_rpc(void) {
     ASK("trial.shown", "{\"on\":true}");
     CHECK(says("ROLE_TAKEN"));
     srv->clients[0].role = RPC_ROLE_PRIMARY;
+
+    ASK("trial.shown", "{}");
+    CHECK(says("BAD_PARAMS"));
+    ASK("trial.shown", "{\"on\":1}");
+    CHECK(says("BAD_PARAMS"));
+    /* Every refusal is an error, not a result. */
+    ASK("trial.shown", "{\"on\":true}");
+    CHECK(symlink("restart", path("trial-boot.end")) == 0);
+    ASK("trial.confirm", "{\"op_id\":\"e1\"}");
+    CHECK(says("\"BUSY\"") && says("too late") && calls() == 0);
+    unlink(path("trial-boot.end"));
+    trial_setup(dir, path("nothing"), NULL); trial_tick(now, 1);
+    ASK("trial.shown", "{\"on\":true}");
+    ASK("trial.confirm", "{\"op_id\":\"e2\"}");
+    CHECK(says("IO_ERROR") && calls() == 0);
+    trial_setup(dir, path("script"), NULL); trial_tick(now, 1);
 
     unsigned seen = srv->request_seq;               /* frames are not the user */
     ASK("trial.shown", "{\"on\":true}");

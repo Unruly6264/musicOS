@@ -96,6 +96,15 @@ int main(void) {
     pump(mf, 3);
     CHECK(t->left == 221 && ext_events >= 1);
 
+    /* Fields that are missing: not confirmed, no time, no working counter. */
+    rpc_server_emit(srv, "trial.changed", "{}");
+    musicos_inproc_bridge_pump(bridge);
+    mf_tick(mf);
+    CHECK(t->present && t->active && t->left == -1 && !t->timer_ok);
+    put("trial-boot.left", "220\n");
+    pump(mf, 3);
+    CHECK(t->left == 220 && t->timer_ok);
+
     /* Nothing shown: refused, and the caller hears about it. */
     MfOpId op = 0;
     op_results = 0;

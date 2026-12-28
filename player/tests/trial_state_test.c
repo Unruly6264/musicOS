@@ -64,6 +64,8 @@ static void modes(void) {
     CHECK(s.mode == TRIAL_FULL && !strcmp(clock_text(), "1:00"));
     trial_state_check_first(&s); v.left = 9; step(5);
     CHECK(s.mode == TRIAL_BAR && !strcmp(clock_text(), "0:09"));    /* only once */
+    fresh(1000); trial_state_check_first(&s); v.left = -1; step(5);
+    CHECK(s.mode == TRIAL_BAR);                     /* unknown is not the last minute */
 
     fresh(1000); v.present = v.active = false; memset(&s, 0, sizeof(s)); step(5);
     CHECK(s.mode == TRIAL_NONE);                    /* another model */
@@ -155,6 +157,21 @@ static void hold(void) {
             CHECK(confirms == 0);                   /* needs a new press */
         }
     }
+    /* The same press reported twice does not count again after a failure. */
+    fresh(1000); trial_state_touch(&s, 1, now); step(31);
+    v.saving = true; step(1); v.saving = false; v.failed = true; step(1);
+    trial_state_touch(&s, 1, now); step(40);
+    CHECK(confirms == 1);
+    /* Key and finger together ask once, also when the screen stalls for long. */
+    fresh(1000); trial_state_key(&s, PLAY, 1, now); trial_state_touch(&s, 1, now);
+    step(30);
+    CHECK(confirms == 1);
+    now += TRIAL_ANSWER_MS; step(1);
+    CHECK(confirms == 1);
+    /* Put away and back between two updates. */
+    fresh(1000); trial_state_touch(&s, 1, now); step(20);
+    trial_state_check_first(&s); trial_state_tap(&s); step(20);
+    CHECK(confirms == 0);
     fresh(1000); v.hold = 40; step(1);
     CHECK(trial_state_progress(&s, now) == 40);     /* the daemon has the keys */
     trial_state_touch(&s, 1, now); step(15);
@@ -209,6 +226,12 @@ static void no_answer(void) {                       /* the daemon refused */
     CHECK(confirms == 2 && trial_state_msg(&s) == TRIAL_MSG_SAVING);
     v.saving = true; step(60);
     CHECK(trial_state_msg(&s) == TRIAL_MSG_SAVING); /* the script may take long */
+
+    fresh(1000); trial_state_touch(&s, 1, now); step(30); trial_state_touch(&s, 0, now);
+    step(32);
+    CHECK(trial_state_msg(&s) == TRIAL_MSG_FAILED);
+    v.saving = true; step(1); v.saving = false; step(1);    /* Play held in the daemon */
+    CHECK(trial_state_msg(&s) == TRIAL_MSG_LEFT);   /* the old refusal is over */
 }
 
 static void proof(void) {

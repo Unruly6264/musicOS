@@ -80,6 +80,8 @@ static void flush_cb(lv_display_t *d, const lv_area_t *a, uint8_t *px) {
     lv_display_flush_ready(d);
 }
 static uint32_t tick(void) { return now; }
+static int invalidated;
+static void invalidate_cb(lv_event_t *e) { (void)e; invalidated++; }
 
 /* One turn of the shell's loop is 100 ms here; every one draws a frame. */
 static void run(int ms) {
@@ -120,6 +122,14 @@ static void send(const char *text, lv_event_code_t code) {
     lv_obj_send_event(button(text), code, NULL);
 }
 static void click(const char *text) { send(text, LV_EVENT_CLICKED); }
+
+/* The bar right above the button, in percent of its track. */
+static int bar_percent(void) {
+    lv_obj_t *b = button(TR(STR_TRIAL_HOLD));
+    lv_obj_t *track = lv_obj_get_child(lv_obj_get_parent(b), lv_obj_get_index(b) - 1);
+    lv_obj_update_layout(track);
+    return (int)(lv_obj_get_width(lv_obj_get_child(track, 0)) * 100 / lv_obj_get_width(track));
+}
 
 static int trial_full(void) { return seen(TR(STR_TRIAL_TITLE)) && seen(TR(STR_TRIAL_HOLD)); }
 
@@ -162,8 +172,9 @@ static void screen_and_bar(void) {
     fresh(277);
     CHECK(trial_full() && seen("4:37") && seen(TR(STR_TRIAL_CHECK)));
     CHECK(seen(TR(STR_TRIAL_INFO)) && !seen("Trial start 4:37"));
-    run(3000);
+    lv_obj_update_layout(g_ui.root); invalidated = 0; run(3000);
     CHECK(shown_on >= 5 && shown_off == 0);
+    CHECK(invalidated >= 5);        /* a still picture is no proof, so it asks for frames */
     click(TR(STR_TRIAL_CHECK)); run(100);
     CHECK(!trial_full() && seen("Trial start 4:37") && shown_off == 1);
     shown_on = 0; run(2000);
@@ -189,10 +200,13 @@ static void screen_and_bar(void) {
 
 static void hold(void) {
     fresh(277);
-    send(TR(STR_TRIAL_HOLD), LV_EVENT_PRESSED); run(2900);
+    CHECK(bar_percent() == 0);
+    send(TR(STR_TRIAL_HOLD), LV_EVENT_PRESSED); run(1500);
+    CHECK(bar_percent() >= 49 && bar_percent() <= 50);
+    run(1400);
     CHECK(confirms == 0);
     send(TR(STR_TRIAL_HOLD), LV_EVENT_RELEASED); run(1000);
-    CHECK(confirms == 0);
+    CHECK(confirms == 0 && bar_percent() == 0);
     send(TR(STR_TRIAL_HOLD), LV_EVENT_PRESSED); run(2000);
     send(TR(STR_TRIAL_HOLD), LV_EVENT_PRESS_LOST); run(2000);
     CHECK(confirms == 0);
@@ -316,6 +330,7 @@ int main(void) {
     lv_tick_set_cb(tick);
     lv_display_t *d = lv_display_create(UI_SCREEN_W, UI_SCREEN_H);
     lv_display_set_flush_cb(d, flush_cb);
+    lv_display_add_event_cb(d, invalidate_cb, LV_EVENT_INVALIDATE_AREA, NULL);
     lv_display_set_buffers(d, draw_buf, NULL, sizeof(draw_buf),
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
     unsetenv("MUSICOS_LANG");
