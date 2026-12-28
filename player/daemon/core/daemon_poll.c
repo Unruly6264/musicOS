@@ -33,6 +33,7 @@
 #include "daemon/core/queue.h"
 #include "daemon/core/route.h"
 #include "daemon/core/keys.h"
+#include "daemon/core/trial.h"
 #include "daemon/btsink/backend.h"
 #include "daemon/audio/jack.h"
 #include "daemon/core/eq_service.h"
@@ -80,6 +81,7 @@ void daemon_poll(MusicosDaemon *d, int timeout_ms) {
             (audio_external_output_active() && !audio_mix_active())) {
             if (wait > 20) wait = 20;
         }
+        if (wait > 100 && trial_active()) wait = 100;
         if (wait > 1000) wait = 1000;
         rpc_server_poll_ex(d->rpc, wait, keyfds, nkey, &ready);
     }
@@ -134,6 +136,8 @@ void daemon_poll(MusicosDaemon *d, int timeout_ms) {
     if (now - d->last_tick_ms >= 100) {
         d->last_tick_ms = now;
         core_tick_audio(&d->core);
+        if (trial_tick(now, !d->power || power_state(d->power) != POWER_SCREEN_OFF))
+            rpc_trial_emit_changed(d->rpc);
         /* Heartbeat makes a lost tail event visible: the next beat's seq is
          * not contiguous, so the shell re-pulls the snapshot (P0-05). */
         if (now - d->next_heartbeat_ms >= 5000) {

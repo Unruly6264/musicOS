@@ -10,6 +10,7 @@
 
 #include "daemon/core/playback.h"
 #include "daemon/core/route.h"
+#include "daemon/core/trial.h"
 #include "shared/log.h"
 
 #ifdef MUSICOS_HOST
@@ -49,7 +50,11 @@ static int open_one(const char *path) {
      * and a desktop-style keypad work. */
     static const int want[] = { KEY_ENTER, KEY_LEFT, KEY_RIGHT, KEY_VOLUMEUP,
                                 KEY_VOLUMEDOWN, KEY_PLAYPAUSE, KEY_NEXTSONG,
-                                KEY_PREVIOUSSONG, KEY_POWER };
+                                KEY_PREVIOUSSONG, KEY_POWER,
+#ifdef MUSICOS_DEVICE_A55
+                                KEY_PLAY, /* which one it reports is unknown */
+#endif
+                              };
     int any = 0;
     for (size_t k = 0; k < sizeof(want) / sizeof(want[0]); k++) {
         int code = want[k];
@@ -99,7 +104,11 @@ static void apply(PlayerCore *core, int code) {
     /* Walkman icx_key: the power key doubles as play/pause, the rocker as
      * prev/next (see app/app.c's key handler for the same mapping). */
     case KEY_ENTER:
-    case KEY_PLAYPAUSE: core_toggle_play(core); break;
+    case KEY_PLAYPAUSE:
+#ifdef MUSICOS_DEVICE_A55
+    case KEY_PLAY:
+#endif
+        core_toggle_play(core); break;
     case KEY_RIGHT:
     case KEY_NEXTSONG: core_next_delta(core, 1); break;
     case KEY_LEFT:
@@ -139,6 +148,12 @@ int keys_poll(PlayerCore *core, unsigned *events) {
                     if (events) *events |= KEYS_EV_POWER_UP;
                     actions++;
                 }
+                continue;
+            }
+            /* On the trial screen of NW-A55 Play confirms when it is held. */
+            if ((ev.code == KEY_ENTER || ev.code == KEY_PLAYPAUSE || ev.code == KEY_PLAY) &&
+                ev.value != 2 && trial_play_key(ev.value == 1, core_now_ms())) {
+                actions++;
                 continue;
             }
             if (ev.value != 1) continue;  /* press only for the rest */

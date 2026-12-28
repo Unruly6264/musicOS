@@ -121,6 +121,7 @@ int rpc_method_is_mutating(const char *method) {
            !strncmp(method, "wifi.", 5) ||
            !strncmp(method, "airplay.", 8) ||
            !strncmp(method, "web.", 4) ||
+           !strcmp(method, "trial.confirm") ||
            !strcmp(method, "frontend.settings_register") ||
            !strcmp(method, "frontend.prefs_set") ||
            !strcmp(method, "frontend.ack") ||

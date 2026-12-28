@@ -208,6 +208,8 @@ extern const RpcMethod rpc_wifi_methods[];
 extern const RpcMethod rpc_airplay_methods[];
 extern const RpcMethod rpc_web_methods[];
 void rpc_web_emit_changed(RpcServer *srv);
+extern const RpcMethod rpc_trial_methods[];
+void rpc_trial_emit_changed(RpcServer *srv);
 extern const RpcMethod rpc_usbdac_methods[];
 extern const RpcMethod rpc_eq_methods[];
 extern const RpcMethod rpc_btsink_methods[];

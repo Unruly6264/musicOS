@@ -120,7 +120,10 @@ Request parameters: `protocol_version: 2` (integer, must equal `2`), `client` (s
 | `storage.mount` | W | Mount SD or internal storage |
 | `storage.unmount` | W | Unmount storage |
 | `storage.set_auto_mount` | W | Toggle SD auto-mount |
-| `storage.ums` | W | Runtime UMS control (`start` / `stop` / `recover`) |
+| `storage.ums` | W | Runtime UMS control (`start` / `stop` / `recover`); `BUSY` while a trial start is unconfirmed |
+| `trial.get` | R | NW-A55 only: trial start (`active`, `left` seconds or `-1`, `timer_ok`, `ending`, `saving`, `failed`, `hold` 0-100). `METHOD_NOT_FOUND` on other models |
+| `trial.shown` | R* | NW-A55 only: frames of the full trial screen were drawn (`on: true`, at least once a second) or it was put away (`on: false`). Not user activity |
+| `trial.confirm` | W | NW-A55 only: keep musicOS. `BUSY` unless `trial.shown` arrived within 2 s, or when the restart has begun. The result follows in `trial.changed`: `active: false`, or `failed: true` |
 | `power.get` | R | Power configuration and current state |
 | `power.battery` | R | Battery percentage, voltage, and charging state |
 | `power.set` | W | Update single display/backlight power field |
@@ -214,6 +217,7 @@ Wire format (no `id` field):
 | `wifi.changed` | Wi-Fi state change | `state` / `powered` / `connected` / `ssid` / `ip` / `rssi` / `ssh_running` |
 | `airplay.changed` | AirPlay Sender state change | `state` / `enabled` / `connected` / `streaming` / `current_id` / `current_name` / `codec` / `sample_rate` |
 | `web.changed` | Web/MCP service state change | Same shape as `web.get` |
+| `trial.changed` | Trial start of NW-A55: countdown, confirmation, held Play key | Same shape as `trial.get` |
 | `web.confirm` | On-device confirmation requested | `confirm_id` / `kind` / `name` / `scopes` / `code` / `source` / `ttl_s` |
 | `web.confirm_result` | Confirmation decided or expired | `confirm_id`, `decision` (`approved` / `denied` / `expired`) |
 | `web.quiesce` | Storage quiesce requested before UMS/unmount | `quiesce_id`, `storage_busy` |

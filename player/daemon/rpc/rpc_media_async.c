@@ -9,6 +9,7 @@
 #include "daemon/rpc/rpc_internal.h"
 #include "daemon/audio/audio.h"
 #include "daemon/core/queue.h"
+#include "daemon/core/trial.h"
 #include "daemon/library/library.h"
 #include "shared/pathcfg.h"
 #include "daemon/storage/storage.h"
@@ -256,6 +257,13 @@ int rpc_media_dispatch(RpcServer *srv, RpcClient *c, const char *method,
         if (ums_on < 0) {
             rpc_client_send_error(srv, c, id, "BAD_PARAMS",
                                   "on must be a boolean");
+            return 1;
+        }
+        /* The restart at the end of the trial start would cut off a computer
+         * that is writing.  Before anything is stopped for the switch. */
+        if (ums_on && trial_blocks_ums()) {
+            rpc_op_finish_err(srv, op, "BUSY", "@i18n:TRIAL_CONFIRM_FIRST");
+            rpc_client_send_error(srv, c, id, "BUSY", "@i18n:TRIAL_CONFIRM_FIRST");
             return 1;
         }
     }

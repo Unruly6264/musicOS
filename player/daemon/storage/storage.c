@@ -1,5 +1,6 @@
 /* storage.c - see storage.h. */
 #define _GNU_SOURCE
+#include "daemon/core/trial.h"
 #include "storage.h"
 #include "shared/fsutil.h"
 #include "shared/log.h"
@@ -54,7 +55,7 @@ int storage_ums_active(void) {
     return v && v[0] && strcmp(v, "0") != 0;
 }
 int storage_ums_start(char *err, size_t errn) {
-    if (err && errn) snprintf(err, errn, "@i18n:STOR_HOST_NA");
+    if (err && errn) snprintf(err, errn, trial_blocks_ums() ? "@i18n:TRIAL_CONFIRM_FIRST" : "@i18n:STOR_HOST_NA");
     return -1;
 }
 int storage_ums_stop(char *err, size_t errn) {
@@ -434,6 +435,10 @@ static void ums_set_fault(void) {
 
 int storage_ums_start(char *err, size_t errn) {
     if (storage_ums_active()) return 0;
+    if (trial_blocks_ums()) {
+        ums_set_err(err, errn, "@i18n:TRIAL_CONFIRM_FIRST");
+        return -1;
+    }
     if (!storage_ums_supported()) {
         ums_log("start refused: f_mass_storage sysfs missing");
         ums_set_err(err, errn, "@i18n:STOR_NO_KERNEL_UMS");

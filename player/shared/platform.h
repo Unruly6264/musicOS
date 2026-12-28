@@ -36,6 +36,13 @@
 #define MUSICOS_FEATURE_EQ          1
 #endif
 
+/* Trial start: the image restarts into Sony's system after 5 minutes unless the
+ * user confirms on the screen that musicOS works (br2-external/board/musicos/
+ * a55/S00a55-trial, daemon/core/trial.h).  Only for DEVICE=a55. */
+#ifndef MUSICOS_FEATURE_TRIAL
+#define MUSICOS_FEATURE_TRIAL       0
+#endif
+
 #if defined(MUSICOS_SIM)
 /* Virtual device (ADR-0059): the capability exists, the backend is a state
  * machine in sim/ instead of a kernel interface.  Host and wasm both use this

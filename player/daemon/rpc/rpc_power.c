@@ -7,6 +7,7 @@
  * player used, so a client cannot put the device into an unsafe state.
  */
 #define _GNU_SOURCE
+#include "daemon/core/trial.h"
 #include "daemon/rpc/rpc_internal.h"
 
 #include <signal.h>
@@ -352,6 +353,10 @@ int rpc_m_switch_frontend(RpcServer *srv, RpcClient *c, const JsonVal *params,
                           JsonWriter *out, const char **code,
                           const char **msg) {
     (void)srv; (void)c;
+    if (trial_active()) {       /* only the shell can show and confirm it */
+        fail(code, msg, "BUSY", "@i18n:TRIAL_CONFIRM_FIRST");
+        return -1;
+    }
     char req[512] = "";
     if (!json_str_to(params ? json_get(params, "id") : NULL, req, sizeof(req)) ||
         !req[0]) {

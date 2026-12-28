@@ -82,6 +82,7 @@ I18N_TOKEN(STR_DM_STOR_UMS_CFG_ERR, "STOR_UMS_CFG_ERR", "无法安全配置 U �
 I18N_TOKEN(STR_DM_STOR_UMS_EN_ERR, "STOR_UMS_EN_ERR", "无法启用 U 盘模式", "Failed to enable USB storage")
 I18N_TOKEN(STR_DM_STOR_UMS_SWITCH_ERR, "STOR_UMS_SWITCH_ERR", "切换到 U 盘模式失败", "Failed to switch to USB storage")
 I18N_TOKEN(STR_DM_STOR_UMS_LOCKED, "STOR_UMS_LOCKED", "U 盘模式正被其他进程占用", "USB storage locked by another process")
+I18N_TOKEN(STR_DM_TRIAL_CONFIRM_FIRST, "TRIAL_CONFIRM_FIRST", "请先确认试启动", "Confirm the trial start first")
 I18N_TOKEN(STR_DM_STOR_ADB_RESTORE_ERR, "STOR_ADB_RESTORE_ERR", "恢复 USB 调试模式失败", "Failed to restore USB debug mode")
 
 /* Bluetooth & BT sink */

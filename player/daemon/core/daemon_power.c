@@ -8,6 +8,7 @@
  */
 #define _GNU_SOURCE
 #include "daemon/core/daemon_internal.h"
+#include "daemon/core/trial.h"
 #include "shared/wire/json.h"
 #include "daemon/rpc/rpc_internal.h"
 
@@ -172,9 +173,10 @@ static void ph_recover_usb(void *ctx) {
 #endif
 }
 static int ph_busy(void *ctx) { (void)ctx; return library_scanning(); }
+/* The countdown to the restart has to stay visible, also as the small bar. */
 static int ph_keep_screen_on(void *ctx) {
     (void)ctx;
-    return 0;
+    return trial_active();
 }
 static void ph_prepare_shutdown(void *ctx, int reboot) {
     (void)reboot;

@@ -27,7 +27,7 @@ run() {
 for t in airplay artwork audio-policy classic-wheel eq frontend-prefs \
          jack json loudness-calc loudness-target loudness mf mix \
          platform png queue-order rpc settings settings-features \
-         sfx-shm sink tap tone visualizer volume volume-cal \
+         sfx-shm sink tap tone trial visualizer volume volume-cal \
          volume-fader wifi; do
   run "$t" make -C player "$t-test" DEVICE="$device"
 done

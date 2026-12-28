@@ -11,6 +11,7 @@
 #include "daemon/audio/audio.h"
 #include "daemon/core/playback.h"
 #include "daemon/core/queue.h"
+#include "daemon/core/trial.h"
 #include "daemon/rpc/rpc_internal.h"
 #include "daemon/library/library.h"
 #include "shared/pathcfg.h"
@@ -156,12 +157,16 @@ int rpc_m_storage_ums(RpcServer *srv, RpcClient *c, const JsonVal *params,
         fail(code, msg, "BAD_PARAMS", "on must be a boolean");
         return -1;
     }
+    int want_on = onv->type == JSON_BOOL ? onv->bval : onv->num != 0;
+    if (want_on && trial_blocks_ums()) {
+        fail(code, msg, "BUSY", "@i18n:TRIAL_CONFIRM_FIRST");
+        return -1;
+    }
     if (!storage_ums_supported()) {
         fail(code, msg, "NOT_SUPPORTED", "no USB gadget stack");
         return -1;
     }
     char err[192] = "";
-    int want_on = onv->type == JSON_BOOL ? onv->bval : onv->num != 0;
     if (want_on) {
         /* The gadget needs the card unmounted first; drop the SD library root
          * only after UMS actually starts so a failed unmount/start leaves the

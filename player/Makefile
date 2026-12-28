@@ -24,7 +24,7 @@ PANEL_H    ?= 800
 endif
 # Hardware differences every target needs (device, desktop and wasm), so the
 # simulator shows the same UI as the player.  Defaults: shared/platform.h.
-PROFILE_FLAGS := $(if $(filter a55,$(DEVICE)),-DMUSICOS_FEATURE_BALANCED=0 -DMUSICOS_FEATURE_WIRELESS=0 -DMUSICOS_FEATURE_EQ=0)
+PROFILE_FLAGS := $(if $(filter a55,$(DEVICE)),-DMUSICOS_FEATURE_BALANCED=0 -DMUSICOS_FEATURE_WIRELESS=0 -DMUSICOS_FEATURE_EQ=0 -DMUSICOS_FEATURE_TRIAL=1)
 # Suffix of the per-device build directories; zx300a keeps the plain names.
 DEVICE_SUFFIX := $(if $(filter zx300a,$(DEVICE)),,-$(DEVICE))
 
@@ -157,13 +157,13 @@ CORESRCS := \
 	daemon/core/keys.c daemon/core/eq_service.c daemon/core/usbdac_handover.c \
 	daemon/core/btsink_handover.c daemon/core/handover.c daemon/core/queue_order.c \
 	daemon/core/daemon.c daemon/core/daemon_poll.c daemon/core/daemon_scope.c \
-	daemon/core/daemon_stop.c daemon/core/daemon_power.c \
+	daemon/core/daemon_stop.c daemon/core/daemon_power.c daemon/core/trial.c \
 	daemon/rpc/rpc.c daemon/rpc/rpc_unix.c daemon/rpc/rpc_inproc.c \
 	daemon/rpc/rpc_methods.c daemon/rpc/rpc_media.c daemon/rpc/rpc_power.c \
 	daemon/rpc/rpc_route.c daemon/rpc/rpc_bt.c daemon/rpc/rpc_wifi.c daemon/rpc/rpc_airplay.c daemon/rpc/rpc_web.c daemon/rpc/rpc_usbdac.c \
 	daemon/rpc/rpc_eq.c daemon/rpc/rpc_btsink.c daemon/rpc/rpc_storage.c \
 	daemon/rpc/rpc_dirs.c daemon/rpc/rpc_queue.c daemon/rpc/rpc_display.c daemon/rpc/rpc_region.c \
-	daemon/rpc/rpc_frontend_prefs.c \
+	daemon/rpc/rpc_frontend_prefs.c daemon/rpc/rpc_trial.c \
 	daemon/rpc/rpc_events.c daemon/rpc/rpc_ack.c daemon/rpc/rpc_op.c \
 	daemon/rpc/rpc_async.c daemon/rpc/rpc_media_async.c \
 	daemon/audio/audio.c daemon/audio/audio_policy.c daemon/audio/audio_settings.c \
@@ -1485,6 +1485,18 @@ rpc-inproc-test: tests/rpc_inproc_test.c $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE) \
 	  $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE) $(HOST_LDLIBS)
 	./$(RPC_INPROC_TEST_BIN)
 
+# Trial start of NW-A55; for the other models, that there is none.
+TRIAL_TEST_BIN := trial_test
+trial-test: tests/trial_test.c $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE) \
+            $(HOST_BUILD)/daemon/media/taglib_probe.o $(HOST_BUILD)/daemon/audio/out_sdl_daemon.o \
+            $(DAEMON_HOST_SIM)
+	$(HOST_CC) $(SAN_FLAGS) -O1 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST $(PROFILE_FLAGS) -I. \
+	  -c tests/trial_test.c -o $(HOST_BUILD)/trial_test.o
+	$(HOST_CXX) $(SAN_FLAGS) -o $(TRIAL_TEST_BIN) $(HOST_BUILD)/trial_test.o \
+	  $(HOST_BUILD)/daemon/audio/out_sdl_daemon.o $(DAEMON_HOST_SIM) \
+	  $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE) $(HOST_LDLIBS)
+	./$(TRIAL_TEST_BIN)
+
 rpc-test: rpc-inproc-test tests/rpc_test.c $(CLIENT_CORE_SRCS) tests/raw_client.h \
           $(DAEMON_BIN)
 	$(HOST_CC) -O1 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST -I. \
@@ -1726,7 +1738,7 @@ HOST_TEST_BINS := $(POWER_TEST_BIN) $(DISPLAY_CONFIG_TEST_BIN) $(JACK_TEST_BIN) 
                   $(QUEUE_ORDER_TEST_BIN) $(SETTINGS_TEST_BIN) $(SETTINGS_FEATURES_TEST_BIN) \
                   $(FRONTEND_PREFS_TEST_BIN) \
                   $(ARTWORK_TEST_BIN) $(PNG_TEST_BIN) $(JSON_TEST_BIN) \
-                  $(RPC_TEST_BIN) $(RPC_INPROC_TEST_BIN) $(MF_TEST_BIN) $(LAUNCHER_TEST_BIN) \
+                  $(RPC_TEST_BIN) $(RPC_INPROC_TEST_BIN) $(TRIAL_TEST_BIN) $(MF_TEST_BIN) $(LAUNCHER_TEST_BIN) \
                   $(TAP_TEST_BIN) $(SFX_TEST_BIN) $(PLATFORM_TEST_BIN) $(CLASSIC_WHEEL_TEST_BIN)
 
 SAN_TESTS := audio-policy-test power-test display-config-test jack-test \
@@ -1735,7 +1747,7 @@ SAN_TESTS := audio-policy-test power-test display-config-test jack-test \
              loudness-test mix-test volume-fader-test tone-test \
              visualizer-test eq-test queue-order-test settings-test settings-features-test \
              frontend-prefs-test \
-             artwork-test png-test json-test rpc-test mf-test launcher-test \
+             artwork-test png-test json-test rpc-test trial-test mf-test launcher-test \
              tap-test sfx-shm-test platform-test classic-wheel-test
 
 SAN_ENV := ASAN_OPTIONS=detect_leaks=0:abort_on_error=0 \
