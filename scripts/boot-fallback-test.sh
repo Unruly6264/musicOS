@@ -87,7 +87,7 @@ place() { # place <source> <name in the test root>
 	chmod 755 "$R/$2"
 }
 reason() { # reason <bootreason, or empty for none>
-	echo "console=ttyMT0 androidboot.serialno=TESTSERIAL123${1:+ androidboot.bootreason=$1} loglevel=4" >"$W/cmdline"
+	echo "console=ttyMT0 androidboot.serialno=TESTUNIT0123${1:+ androidboot.bootreason=$1} loglevel=4" >"$W/cmdline"
 }
 bootui() { echo "$*" >"$W/bootui"; }
 fault() { echo "$*" >>"$W/faults"; }
@@ -150,7 +150,7 @@ waited() {
 }
 clean() { cmp -s "$T/baseline" "$W/state"; } # same as the authors' handoff
 unclean() { went init.real && [ -s "$W/state" ] && ! clean; }
-no_serial() { ! grep -rq TESTSERIAL123 "$W/disk" "$W/kmsg"; }
+no_serial() { ! grep -rq TESTUNIT0123 "$W/disk" "$W/kmsg"; }
 to_sony() { # to_sony <label>: one restart at most, clean handoff, menu next time
 	check "$1: restart, then Sony" went "reboot init.real" || return
 	check "$1: Sony finds the usual state" clean
@@ -369,6 +369,50 @@ c_menu_endless() {
 	power_on; check "menu without an end: then Sony" went init.real
 }
 
+# Without these the menu would be black or could not be used, which only means
+# Sony for the user, so no other case would notice.
+before_menu() { sed -n "/^$FIRST bootui start/q;p" "$W/events" | grep -qxF "$FIRST $1"; }
+c_menu_prepared() {
+	world a55; power_on
+	check "before the menu: /system mounted read-only" before_menu "mount /system ro"
+	check "before the menu: display driver" before_menu "insmod lcd.ko"
+	check "before the menu: ueventd running" before_menu "ueventd start"
+	check "before the menu: p27 mounted read-only" before_menu "mount /opt3 ro"
+	check "before the menu: key driver" before_menu "insmod wm_key.ko eint_num_key_wake=6"
+}
+c_menu_without_p27() {
+	world a55; fault "1 mount /opt3 * fail"; power_on
+	check "p27 cannot be mounted: menu all the same" menu
+	to_sony "p27 cannot be mounted"
+}
+
+# --- A55: which image starts ------------------------------------------------------------------------
+images() { # images <place/file...>: only these exist, last used was Sony
+	rm -f "${W:?}"/disk/p27/musicOS/* "${W:?}"/disk/p29/musicOS/rootfs*
+	for i in "$@"; do echo rootfs >"$W/disk/${i%%/*}/musicOS/${i#*/}"; done
+	echo sony >"$W/disk/p29/musicOS/boot.default"
+}
+runs() { went switch_root && [ "$(cat "$W/loop")" = "$R/$1" ]; }
+remembered() { [ "$(cat "$W/r/contents/musicOS/boot.default" 2>/dev/null || cat "$W/disk/p29/musicOS/boot.default")" = "$1" ]; }
+c_slot() { # c_slot <choice> <image that has to start> <slot to remember> <images...>
+	l="slot $1 of $(echo "$*" | cut -d' ' -f4-)"; pick=$1 start=$2 slot=$3; shift 3
+	world a55; images "$@"; bootui frames 2 choose "$pick"; power_on
+	check "$l: starts $start" runs "$start" || return
+	check "$l: remembers $slot" remembered "$slot"
+}
+c_slot_bad() { # c_slot_bad junk|rootfs-noinit: the other one starts, nothing of this one is left
+	world a55; images p27/rootfs-a.ext4 p27/rootfs-b.ext4; echo "$1" >"$W/disk/p27/musicOS/rootfs-a.ext4"
+	bootui frames 2 choose a; power_on
+	check "slot a holds $1: slot b starts" runs opt3/musicOS/rootfs-b.ext4 || return
+	grep '^mount=/newroot' "$W/state" | sort >"$W/m1"
+	check "slot a holds $1: mounts as usual" cmp -s "$T/baseline-music" "$W/m1"
+}
+c_image_access() {
+	world a55; bootui frames 2 choose a; power_on
+	check "image attached read-only" grep -qxF "$FIRST losetup - -r" "$W/events"
+	check "p27 made writable for musicOS" grep -qxF "$FIRST mount /opt3 remount,rw" "$W/events"
+}
+
 # --- A55: musicOS does not start ------------------------------------------------------------------
 c_image() { # c_image <label> missing|damaged|noinit
 	world a55; bootui frames 2 choose a; f=$W/disk/p27/musicOS/rootfs-a.ext4
@@ -497,6 +541,7 @@ c_files() {
 		check "A55 has its own $f" test -f "$A55/$f" || continue
 		check "$f: valid syntax" sh -n "$A55/$f"
 		check "$f: no bootshow, no fsck" no_code "$A55/$f" 'bootshow|fsck'
+		[ $f = init ] || check "$f: leaves restarts to init" no_code "$A55/$f" 'reboot|poweroff|switch_root|sysrq'
 	done
 	# In dash a failed `: >file`, `. file` or `exec` ends the shell, here PID 1.
 	check "init: no redirection on ':'" no_code "$A55/init" '(^|[;&|{(]|then|do|else)[[:space:]]*:[[:space:]]*[0-9]*>'
@@ -571,6 +616,12 @@ a55_cases() {
 	for i in umount watchdog; do echo "c_restart_dead_dirty $i"; done
 	for i in 0 8; do echo "c_log_hang $i"; done
 	for i in lcd.ko wm_key.ko; do echo "c_module_hang $i"; done
+	for i in junk rootfs-noinit; do echo "c_slot_bad $i"; done
+	echo "c_slot a opt3/musicOS/rootfs-a.ext4 a p27/rootfs-a.ext4 p27/rootfs-b.ext4"
+	echo "c_slot b opt3/musicOS/rootfs-b.ext4 b p27/rootfs-a.ext4 p27/rootfs-b.ext4"
+	echo "c_slot a opt3/musicOS/rootfs-b.ext4 b p27/rootfs-b.ext4"
+	echo "c_slot a contents/musicOS/rootfs-a.ext4 a p29/rootfs-a.ext4"
+	echo "c_slot a opt3/musicOS/rootfs-a.ext4 a p27/rootfs-a.ext4 p29/rootfs-a.ext4"
 	for i in confirmed unconfirmed; do echo "waits 5 c_trial $i"; done
 	printf 'c_%s\n' mode_unreadable mode_empty option option_unreadable \
 		choose_sony choose_music shutdown once \
@@ -578,7 +629,7 @@ a55_cases() {
 		"contents_gone sony fail" "contents_gone sony hang" "contents_gone sony lossy" "contents_gone sony ro" \
 		"contents_gone a fail" "contents_gone a lossy" contents_second_mount contents_flaky \
 		full marker_stays marker_damaged contents_broken no_folder power_cut \
-		p27_hang system_hang first_frame first_frame_late bootui_missing \
+		menu_prepared menu_without_p27 image_access p27_hang system_hang first_frame first_frame_late bootui_missing \
 		"bootui_ends 'menu crashes' frames 2 crash" \
 		"bootui_ends 'menu ends without a choice' frames 2" \
 		"bootui_ends 'menu ends with an error' frames 2 choose a exit 3" \

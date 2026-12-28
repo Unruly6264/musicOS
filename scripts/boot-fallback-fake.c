@@ -633,7 +633,16 @@ static int applet(int argc, char **argv) {
         strcpy(tgt, "-");
     int busy = !strcmp(a, "echo") || !strcmp(a, "cat") || !strcmp(a, "grep") || !strcmp(a, "tr") ||
                !strcmp(a, "date") || !strcmp(a, "mknod") || !strcmp(a, "chmod");
-    if (!busy) event("%s %s", a, tgt);
+    /* How it was mounted or loaded: -o OPTIONS, -r, module parameters. */
+    char how[200] = "";
+    for (int i = 1; i < argc; i++) {
+        const char *h = NULL;
+        if (!strcmp(a, "mount") && !strcmp(argv[i], "-o") && i + 1 < argc) h = argv[i + 1];
+        else if (!strcmp(a, "losetup") && argv[i][0] == '-') h = argv[i];
+        else if (!strcmp(a, "insmod") && strchr(argv[i], '=')) h = argv[i];
+        if (h) snprintf(how + strlen(how), sizeof how - strlen(how), " %s", h);
+    }
+    if (!busy) event("%s %s%s", a, tgt, how);
 
     int n_umount = !strcmp(a, "umount");
     if (!n_umount && !busy) {
@@ -697,9 +706,10 @@ static int applet(int argc, char **argv) {
     }
     if (!strcmp(a, "dmesg")) {
         /* The authors' key log greps for "key" and so catches this line. */
-        puts("<5>[    0.000000] Kernel command line: androidboot.serialno=TESTSERIAL123 "
+        puts("<5>[    0.000000] Kernel command line: androidboot.serialno=TESTUNIT0123 "
              "androidboot.bootreason=power_key");
         puts("<6>[    1.000000] wm_key: probe");
+        puts("<6>[    2.000000] key store: unit TESTUNIT0123"); /* not called a serial number */
         return 0;
     }
     if (!strcmp(a, "lsmod")) return 0;
