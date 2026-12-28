@@ -40,14 +40,17 @@ struct report {
     long alive_gap_ms; /* longest time without a new sign of life */
     int ums_starts, ums_stops;
     int marker_during_start; /* /tmp/marker.ok still there when UMS started */
-    int flag_during_start, flag_during_stop, flag_at_end; /* /tmp/bootui.ums */
+    char flag_during_start[16], flag_during_stop[16], flag_at_end[16]; /* /tmp/bootui.ums, "-": none */
+    int marker_at_end;
+    int busy_during_start;   /* init was still using /contents */
+    long ums_start_at;
 };
 static struct report *rep;
 
 static char root[128];
 static long clock_ms, cap_ms, noise_ms, noise_from_ms, alive_at;
-static int no_devices, ums_on, ums_start_fails;
-static long ums_stop_ms;
+static int no_devices, ums_on, ums_start_fails, ums_stop_fails, noise_type;
+static long ums_stop_ms, busy_until; /* init removes /tmp/init.contents then */
 static char alive[64];
 
 static struct { long at; int type, code, value; } ev_list[128];
@@ -67,15 +70,31 @@ static int exists(const char *p) {
     return access(map(p, b, sizeof b), F_OK) == 0;
 }
 
+static void flag(char *out) { /* what /init reads: the first line of /tmp/bootui.ums */
+    char b[400];
+    FILE *f = fopen(map("/tmp/bootui.ums", b, sizeof b), "r");
+    strcpy(out, "-");
+    if (!f) return;
+    if (!fgets(out, 16, f)) out[0] = 0;
+    fclose(f);
+    out[strcspn(out, "\n")] = 0;
+}
+
 static void finish(int code) {
     rep->code = code;
     rep->end_ms = clock_ms;
-    rep->flag_at_end = exists("/tmp/bootui.ums");
+    flag(rep->flag_at_end);
+    rep->marker_at_end = exists("/tmp/marker.ok");
     if (clock_ms - alive_at > rep->alive_gap_ms) rep->alive_gap_ms = clock_ms - alive_at;
     _exit(0);
 }
 static void advance(long ms) {
+    char b[400];
     clock_ms += ms;
+    if (busy_until && clock_ms >= busy_until) {
+        unlink(map("/tmp/init.contents", b, sizeof b));
+        busy_until = 0;
+    }
     if (clock_ms > cap_ms) finish(STILL_RUNNING);
 }
 
@@ -139,10 +158,13 @@ static ssize_t t_read(int fd, void *buf, size_t len) {
         e[n].code = (uint16_t)ev_list[ev_next].code;
         e[n].value = ev_list[ev_next].value;
     }
-    /* Noise: a finger that keeps tapping where there is no entry. */
+    /* Noise: a finger that keeps tapping where there is no entry, or with
+     * EV_ABS only a sensor that reports positions but never a touch. */
     if (n + 2 < max && noise_ms && noise_next <= clock_ms) {
         e[n].type = EV_ABS; e[n].code = ABS_MT_POSITION_X; e[n++].value = 2;
-        e[n].type = EV_KEY; e[n].code = BTN_TOUCH; e[n++].value = noise_down = !noise_down;
+        if (noise_type == EV_KEY) {
+            e[n].type = EV_KEY; e[n].code = BTN_TOUCH; e[n++].value = noise_down = !noise_down;
+        }
         noise_next = clock_ms + noise_ms;
     }
     if (n) return (ssize_t)(n * sizeof *e);
@@ -174,17 +196,19 @@ int ums_start(int i, int e, int s, char *err, size_t n) {
     (void)i; (void)e; (void)s;
     rep->ums_starts++;
     rep->marker_during_start = exists("/tmp/marker.ok");
-    rep->flag_during_start = exists("/tmp/bootui.ums");
+    rep->busy_during_start = exists("/tmp/init.contents");
+    rep->ums_start_at = clock_ms;
+    flag(rep->flag_during_start);
     if (ums_start_fails) { snprintf(err, n, "test"); return -1; }
     ums_on = 1;
     return 0;
 }
 int ums_stop(char *err, size_t n) {
-    (void)err; (void)n;
     rep->ums_stops++;
-    rep->flag_during_stop = exists("/tmp/bootui.ums");
+    flag(rep->flag_during_stop);
     advance(ums_stop_ms);
-    ums_on = 0;
+    ums_on = 0; /* as in ums.c: off, even if /contents does not come back */
+    if (ums_stop_fails) { ums_stop_fails--; snprintf(err, n, "test"); return -1; }
     return 0;
 }
 int ums_active(void) { return ums_on; }
@@ -217,24 +241,13 @@ const char *ums_warning(void) { return NULL; }
 #undef main
 
 /* --- test cases ------------------------------------------------------------- */
-static int failures, passes, waiting;
+static int failures, passes;
 static void check(int cond, const char *what) {
     if (cond) passes++;
     else failures++;
     printf("%s %s", cond ? "PASS" : "FAIL", what);
     if (!cond) printf("  (code %d after %.1f s)", rep->code, rep->end_ms / 1000.0);
     putchar('\n');
-}
-/* Needs a later step of PLAN-MENU.md.  Runs like any other check; passing
- * before the mark is taken off is an error. */
-__attribute__((unused)) static void waits(int step, int cond, const char *what) {
-    if (cond) {
-        failures++;
-        printf("FAIL %s: passes, but is marked as waiting for step %d\n", what, step);
-    } else {
-        waiting++;
-        printf("WAIT%d %s  (code %d after %.1f s)\n", step, what, rep->code, rep->end_ms / 1000.0);
-    }
 }
 static void put(const char *p, const char *text) {
     char b[400];
@@ -275,7 +288,9 @@ static void start(void) { /* a fresh player with slot A, last used: a */
     put("/tmp/marker.ok", "");
     ev_n = ev_next = 0;
     noise_ms = noise_from_ms = 0;
-    no_devices = ums_start_fails = 0;
+    no_devices = ums_start_fails = ums_stop_fails = 0;
+    noise_type = EV_KEY;
+    busy_until = 0;
     ums_stop_ms = 700;
     cap_ms = 500000;
 }
@@ -302,65 +317,97 @@ static void to_active_ums(void) {
     tap(4000, row(UMS_ROW_ACTION));
 }
 static void cases(void) {
-    waits(3, strstr(PANEL_MODEL, "NW-A55") != NULL, "model name is NW-A55");
+    check(strstr(PANEL_MODEL, "NW-A55") != NULL, "model name is NW-A55");
 
     start(); run();
-    waits(3, ended("sony", 10, 12), "silence: Sony after 10 s");
+    check(ended("sony", 10, 12), "silence: Sony after 10 s");
     check(is("/contents/musicOS/boot.default", "a"), "silence: boot.default unchanged");
+    check(rep->marker_at_end && !strcmp(rep->flag_at_end, "-"), "silence: marker and UMS flag left alone");
     check(!rep->early_alive, "no sign of life before the first frame");
-    waits(3, rep->frames > 0 && rep->alive_gap_ms > 0 && rep->alive_gap_ms <= 1000, "sign of life with every frame");
+    check(rep->frames > 0 && rep->alive_gap_ms > 0 && rep->alive_gap_ms <= 1000, "sign of life with every frame");
 
     start(); key(1000, KEY_PLAY); run();
-    waits(3, ended("sony", 1, 3), "Sony is selected at first");
+    check(ended("sony", 1, 3), "Sony is selected at first");
+
+    start(); put("/contents/musicOS/boot.once", "a\n"); put("/contents/musicOS/boot.slot", "a\n"); run();
+    check(ended("sony", 10, 12), "silence: Sony, whatever boot.once and boot.slot say");
 
     start(); key(8000, KEY_VOLUMEUP); run();
-    waits(3, ended("sony", 18, 20), "a key at 8 s: Sony after 18 s, whatever is selected");
+    check(ended("sony", 18, 20), "a key at 8 s: Sony after 18 s, whatever is selected");
     check(is("/contents/musicOS/boot.default", "a"), "a key at 8 s: boot.default unchanged");
 
     start(); tap(8000, 5); run();
-    waits(3, ended("sony", 18, 20), "a touch at 8 s: Sony after 18 s");
+    check(ended("sony", 18, 20), "a touch at 8 s: Sony after 18 s");
 
     start(); noise_ms = 200; run();
-    waits(3, ended("sony", 58, 62), "touches without end: Sony after 60 s");
+    check(ended("sony", 58, 62), "touches without end: Sony after 60 s");
+    check(is("/contents/musicOS/boot.default", "a"), "touches without end: boot.default unchanged");
+
+    start(); noise_ms = 200; noise_type = EV_ABS; run();
+    check(ended("sony", 10, 12), "positions without a touch are silence");
 
     start(); for (int i = 1; i < 50; i++) key(i * 2000, KEY_VOLUMEDOWN);
     run();
-    waits(3, ended("sony", 58, 62), "keys without end: Sony after 60 s");
+    check(ended("sony", 58, 62), "keys without end: Sony after 60 s");
 
     start(); no_devices = 1; run();
-    waits(3, ended("sony", 10, 12), "no touch screen, no keys: Sony after 10 s");
+    check(ended("sony", 10, 12), "no touch screen, no keys: Sony after 10 s");
 
     start(); tap(2000, item(LOG)); run();
-    waits(3, ended("sony", 12, 14), "boot log: Sony after 10 s of silence");
+    check(ended("sony", 12, 14), "boot log: Sony after 10 s of silence");
 
     start(); tap(2000, item(SLOT_B)); run();
-    waits(3, ended("sony", 12, 14), "missing image chosen: Sony after 10 s of silence");
+    check(ended("sony", 12, 14), "missing image chosen: Sony after 10 s of silence");
 
     start(); tap(5000, item(SLOT_A)); run();
     check(ended("a", 5, 7), "musicOS can be chosen");
+
+    start(); tap(5000, item(SONY)); run();
+    check(ended("sony", 5, 7), "Sony can be chosen");
 
     start(); tap(5000, item(OFF)); run();
     check(ended("shutdown", 5, 7), "Shutdown can be chosen");
 
     start(); tap(2000, item(UMS)); run();
-    waits(3, ended("sony", 12, 14), "UMS page, not started: Sony after 10 s of silence");
+    check(ended("sony", 12, 14), "UMS page, not started: Sony after 10 s of silence");
 
     start(); ums_start_fails = 1; to_active_ums(); run();
-    waits(3, rep->ums_starts == 1 && ended("sony", 14, 16), "UMS fails to start: Sony after 10 s of silence");
-    check(rep->ums_starts == 1 && !rep->flag_at_end, "UMS fails to start: no longer reported as on");
+    check(rep->ums_starts == 1 && ended("sony", 14, 16), "UMS fails to start: Sony after 10 s of silence");
+    check(rep->ums_starts == 1 && !strcmp(rep->flag_at_end, "-"), "UMS fails to start: no longer reported as on");
 
     start(); to_active_ums(); cap_ms = 400000; run();
     check(rep->ums_starts == 1 && rep->code == STILL_RUNNING, "UMS on: no limit");
-    waits(3, rep->ums_starts == 1 && !rep->marker_during_start, "UMS: marker no longer confirmed before it starts");
-    waits(3, rep->flag_during_start && rep->flag_at_end, "UMS: reported from before the start");
+    check(rep->ums_starts == 1 && !rep->marker_during_start, "UMS: marker no longer confirmed before it starts");
+    check(!strcmp(rep->flag_during_start, "on") && !strcmp(rep->flag_at_end, "on"),
+          "UMS: reported as on from before the start");
 
     start(); to_active_ums(); tap(200000, row(UMS_ROW_ACTION)); run();
-    waits(3, rep->ums_stops == 1 && ended("sony", 210, 213), "UMS stopped: Sony after 10 s of silence");
-    waits(3, rep->flag_during_stop && !rep->flag_at_end, "UMS: reported until it has stopped");
+    check(rep->ums_stops == 1 && ended("sony", 210, 213), "UMS stopped: Sony after 10 s of silence");
+    check(!strcmp(rep->flag_during_stop, "stopping") && !strcmp(rep->flag_at_end, "-"),
+          "UMS: reported as stopping until it has stopped");
 
     start(); to_active_ums(); tap(200000, row(UMS_ROW_ACTION));
     noise_from_ms = 201000; noise_ms = 200; run();
-    waits(3, rep->ums_stops == 1 && ended("sony", 258, 264), "UMS stopped: the 60 s start again");
+    check(rep->ums_stops == 1 && ended("sony", 258, 264), "UMS stopped: the 60 s start again");
+
+    /* /init confirms the marker on /contents at this moment. */
+    start(); put("/tmp/init.contents", "busy\n"); busy_until = 9000; to_active_ums(); cap_ms = 30000; run();
+    check(rep->ums_starts == 1 && !rep->busy_during_start && rep->ums_start_at >= 9000 && rep->ums_start_at < 10000,
+          "UMS: waits until init has let go of /contents");
+
+    start(); put("/tmp/init.contents", "busy\n"); to_active_ums(); run();
+    check(rep->ums_starts == 0 && rep->marker_at_end && !strcmp(rep->flag_at_end, "-"),
+          "UMS: refused if init does not let go, marker stays confirmed");
+    check(ended("sony", 25, 28), "UMS refused: after 12 s, then Sony after 10 s of silence");
+
+    /* /contents does not come back: /init ends this after 120 s of "stopping". */
+    start(); ums_stop_fails = 9; to_active_ums(); tap(20000, row(UMS_ROW_ACTION)); cap_ms = 200000; run();
+    check(rep->ums_stops == 1 && rep->code == STILL_RUNNING && !strcmp(rep->flag_at_end, "stopping"),
+          "UMS cannot be stopped: still reported as stopping");
+
+    start(); ums_stop_fails = 1; to_active_ums(); tap(20000, row(UMS_ROW_ACTION)); tap(40000, row(UMS_ROW_ACTION)); run();
+    check(rep->ums_stops == 2 && ended("sony", 50, 53) && !strcmp(rep->flag_at_end, "-"),
+          "UMS stopped at the second attempt: Sony after 10 s of silence");
 }
 #else
 static void cases(void) {
@@ -400,7 +447,8 @@ static void cases(void) {
 
     start(); tap(2000, item(UMS)); tap(3000, row(UMS_ROW_INTERNAL)); tap(4000, row(UMS_ROW_ACTION)); run();
     check(rep->ums_starts == 1 && rep->code == STILL_RUNNING, "UMS on: no limit");
-    check(rep->marker_during_start && !rep->flag_during_start && !rep->flag_at_end, "UMS: no new files");
+    check(rep->marker_during_start && !strcmp(rep->flag_during_start, "-") && !strcmp(rep->flag_at_end, "-"),
+          "UMS: no new files");
 }
 #endif
 
@@ -414,7 +462,6 @@ int main(void) {
     snprintf(cmd, sizeof cmd, "rm -rf '%s'", root);
     if (system(cmd) != 0) perror("cleanup");
     printf("timeout_test %s: %d passed, %d failed", PANEL_MODEL, passes, failures);
-    if (waiting) printf(", %d waiting for step 3", waiting);
     putchar('\n');
     return failures != 0;
 }

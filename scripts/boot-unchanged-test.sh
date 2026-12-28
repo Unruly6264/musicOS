@@ -210,7 +210,7 @@ if [ "$want" != authors ]; then
 		for f in boot.sh bootshow; do waits 4 check "from $b files: no $f" not has $f; done
 		for f in lcd.ko wm_key.ko; do check "from $b files: no $f" not has $f; done
 		check "from $b files: Sony's init kept" grep -q "^init.real 100700 .* $(sha "$T/stock/init")\$" "$T/list"
-		waits 4 check "from $b files: menu built for A55" grep -q '^flags.* -DMUSICOS_DEVICE_A55' "$T/bootui.digest"
+		check "from $b files: menu built for A55" grep -q '^flags.* -DMUSICOS_DEVICE_A55' "$T/bootui.digest"
 	done
 	waits 4 check "refuses an unknown DEVICE" refused "$T/stock" DEVICE=a-55
 	waits 4 check "refuses the WM1A panel height" refused "$T/stock" DEVICE=a55 PANEL_H=854

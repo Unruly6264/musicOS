@@ -1,4 +1,12 @@
-/* bootui.c - minimal GRUB-like boot menu + log console for musicOS initramfs */
+/* bootui.c - minimal GRUB-like boot menu + log console for musicOS initramfs
+ *
+ * On NW-A55 (MUSICOS_DEVICE_A55) nothing but a choice made by the user starts
+ * musicOS: 10 s without a key or touch, or 60 s without a choice, end in Sony's
+ * system.  /init watches this program; the files they share are described at
+ * the top of initramfs/root-a55/init.  The other players run the code outside
+ * the #ifdef parts, whose object code must not change
+ * (scripts/boot-unchanged-test.sh).
+ */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,7 +28,12 @@
 #define W PANEL_W
 #define H PANEL_H
 
-#if MUSICOS_PANEL_H == 854
+#if defined(MUSICOS_DEVICE_A55)
+#if MUSICOS_PANEL_H != 800
+#error "NW-A55 has an 800 px panel"
+#endif
+#define PANEL_MODEL "NW-A55 / MT8590"
+#elif MUSICOS_PANEL_H == 854
 #define PANEL_MODEL "NW-WM1A / MT8590"
 #else
 #define PANEL_MODEL "NW-ZX300A / MT8590"
@@ -61,7 +74,9 @@ static int mode = MODE_MENU;
 static int sel = 0;
 static int def = 0;
 static int avail[NITEMS];
+#ifndef MUSICOS_DEVICE_A55
 static int deadline_ms = 0;
+#endif
 static uint64_t deadline = 0;
 static int fds[16], nfds = 0;
 static int tx = -1, ty = -1;
@@ -139,6 +154,7 @@ static void draw_text_right(int right, int y, const char *s, uint32_t c, int sca
     draw_text(right - w, y, s, c, scale);
 }
 
+#ifndef MUSICOS_DEVICE_A55
 static int read_file(const char *path, char *buf, int cap) {
     int fd = open(path, O_RDONLY);
     if (fd < 0) return -1;
@@ -151,6 +167,7 @@ static int read_file(const char *path, char *buf, int cap) {
     }
     return 0;
 }
+#endif
 
 static int file_ok(const char *path) {
     return access(path, R_OK) == 0;
@@ -169,6 +186,7 @@ static void update_avail(void) {
     avail[5] = 1;
 }
 
+#ifndef MUSICOS_DEVICE_A55
 static int slot_index(const char *s) {
     if (!s) return -1;
     if (strstr(s, "sony")) return 2;
@@ -201,6 +219,7 @@ static int read_default(void) {
     if (idx < 0) idx = avail[0] ? 0 : (avail[1] ? 1 : 2);
     return idx;
 }
+#endif
 
 static void write_default(int idx) {
     const char *v = idx == 0 ? "a" : idx == 1 ? "b" : "sony";
@@ -327,6 +346,64 @@ static void choose(int idx) {
     finish_choice();
 }
 
+#ifdef MUSICOS_DEVICE_A55
+/* --- NW-A55: every silence ends in Sony --------------------------------------
+ *
+ * `deadline` is set anew before every frame, so the places that clear it for
+ * the other players have no effect here.  Only UMS that is switched on suspends
+ * the limits; /init does the same as long as /tmp/bootui.ums exists.
+ */
+enum { ITEM_SONY = 2, QUIET_MS = 10000, TOTAL_MS = 60000, INIT_BUSY_MS = 12000 };
+#define UMS_FLAG "/tmp/bootui.ums"
+
+static uint64_t quiet_until, total_until;
+static int reacted; /* a key or touch since the last look at the limits */
+
+static void restart_limits(void) {
+    quiet_until = now_ms() + QUIET_MS;
+    total_until = now_ms() + TOTAL_MS;
+}
+
+static void set_deadline(int suspended) {
+    if (reacted) quiet_until = now_ms() + QUIET_MS;
+    reacted = 0;
+    deadline = suspended ? 0 : quiet_until < total_until ? quiet_until : total_until;
+}
+
+/* Unlike choose() this leaves boot.default alone: nobody chose anything. */
+static void end_in_sony(void) {
+    blog("no choice within the %s limit: sony", deadline == total_until ? "60 s" : "10 s");
+    chosen = 1;
+    write_choice("sony");
+    snprintf(bootmsg, sizeof bootmsg, "Booting %s...", items[ITEM_SONY]);
+    finish_choice();
+}
+
+static int write_tmp(const char *path, const char *text) {
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return -1;
+    int ok = write(fd, text, strlen(text)) == (ssize_t)strlen(text);
+    close(fd);
+    return ok ? 0 : -1;
+}
+
+/* Only after a frame was shown: /init takes a new content for a living menu. */
+static void sign_of_life(int frame) {
+    char text[16];
+    snprintf(text, sizeof text, "%d\n", frame);
+    write_tmp("/tmp/bootui.alive", text);
+}
+
+static void draw_limit(int y) {
+    if (!deadline) return;
+    char text[32];
+    uint64_t n = now_ms();
+    snprintf(text, sizeof text, "auto Sony in %ds",
+             n >= deadline ? 0 : (int)((deadline - n + 999) / 1000));
+    draw_text_right(W - 24, y, text, C_WARN, 1);
+}
+#endif
+
 static void draw_menu(void) {
     fill(C_BG);
     rect(0, 0, W, 4, C_ACC);
@@ -373,6 +450,9 @@ static void draw_log(void) {
     fill(C_BG);
     rect(0, 0, W, 4, C_ACC);
     draw_text(24, 24, "boot log", C_FG, 2);
+#ifdef MUSICOS_DEVICE_A55
+    draw_limit(32);
+#endif
     rect(24, 64, 432, 1, RGBA(50, 60, 80));
     int lines = (H - 112) / 16;
     int first = log_count > lines ? log_count - lines : 0;
@@ -458,10 +538,51 @@ static void ums_toggle(int row) {
     blog("ums toggle row=%d => %d%d%d", row, ums_ui.internal, ums_ui.emmc, ums_ui.sd);
 }
 
+#ifdef MUSICOS_DEVICE_A55
+static void draw_ums(void);
+
+/* /contents belongs to /init until it says otherwise, and the marker on it is no
+ * longer confirmed once a host can write there.  The order matters: the flag
+ * keeps /init away, then what it had already begun has to end. */
+static int ums_claim(void) {
+    if (write_tmp(UMS_FLAG, "on\n") != 0) {
+        unlink(UMS_FLAG);
+        ums_status("cannot write to /tmp");
+        return 0;
+    }
+    uint64_t until = now_ms() + INIT_BUSY_MS;
+    if (access("/tmp/init.contents", F_OK) == 0) {
+        ums_status("waiting for internal storage");
+        draw_ums();
+        for (int i = 0; i < 3; i++) present_frame(fb);
+        ums_ui.status[0] = 0;
+    }
+    while (access("/tmp/init.contents", F_OK) == 0) {
+        if (now_ms() >= until) {
+            unlink(UMS_FLAG);
+            ums_status("internal storage is busy");
+            blog("ums refused: init uses /contents");
+            return 0;
+        }
+        usleep(100000);
+    }
+    if (unlink("/tmp/marker.ok") != 0 && errno != ENOENT) {
+        unlink(UMS_FLAG);
+        ums_status("cannot write to /tmp");
+        return 0;
+    }
+    return 1;
+}
+#endif
+
 static void ums_action(void) {
     char err[96];
     if (ums_ui.active) {
         err[0] = 0;
+#ifdef MUSICOS_DEVICE_A55
+        /* Stays if stopping fails: /init gives up after 120 s of it. */
+        write_tmp(UMS_FLAG, "stopping\n");
+#endif
         if (ums_stop(err, sizeof err) != 0) {
             ums_status("%s", err[0] ? err : "UMS stop failed");
             blog("ums stop failed: %s", err);
@@ -471,6 +592,10 @@ static void ums_action(void) {
         ums_ui.status[0] = 0;
         update_avail();
         blog("ums stopped");
+#ifdef MUSICOS_DEVICE_A55
+        unlink(UMS_FLAG); /* last: /contents is /init's again */
+        restart_limits();
+#endif
         return;
     }
     if (!ums_ui.internal && !ums_ui.emmc && !ums_ui.sd) {
@@ -478,9 +603,15 @@ static void ums_action(void) {
         return;
     }
     err[0] = 0;
+#ifdef MUSICOS_DEVICE_A55
+    if (!ums_claim()) return;
+#endif
     if (ums_start(ums_ui.internal, ums_ui.emmc, ums_ui.sd, err, sizeof err) != 0) {
         ums_status("%s", err[0] ? err : "UMS start failed");
         blog("ums start failed: %s", err);
+#ifdef MUSICOS_DEVICE_A55
+        unlink(UMS_FLAG);
+#endif
         return;
     }
     ums_ui.active = 1;
@@ -565,6 +696,9 @@ static void draw_ums(void) {
     fill(C_BG);
     rect(0, 0, W, 4, C_ACC);
     draw_text(24, 24, "UMS mode", C_FG, 2);
+#ifdef MUSICOS_DEVICE_A55
+    draw_limit(32);
+#endif
     draw_text(24, 64, PANEL_MODEL, C_DIM, 1);
     draw_text_right(W - 24, 64, "USB mass storage", C_DIM, 1);
     rect(24, 92, 432, 1, RGBA(50, 60, 80));
@@ -678,6 +812,9 @@ static void on_touch(int down) {
 
 static void handle_ev(int fd, const struct input_event *ev) {
     (void)fd;
+#ifdef MUSICOS_DEVICE_A55
+    if (ev->type == EV_KEY) reacted = 1;
+#endif
     if (ev->type == EV_ABS) {
         if (ev->code == ABS_MT_POSITION_X || ev->code == ABS_X)
             tx = ev->value * (W - 1) / abs_x_max;
@@ -741,7 +878,14 @@ static void dump_and_exit(void) {
     } else {
         mode = MODE_MENU;
         sel = 0;
+#ifdef MUSICOS_DEVICE_A55
+        sel = def;
+#endif
     }
+#ifdef MUSICOS_DEVICE_A55
+    restart_limits();
+    set_deadline(ums_ui.active);
+#endif
     if (mode == MODE_MENU) draw_menu();
     else if (mode == MODE_LOG) draw_log();
     else draw_ums();
@@ -768,13 +912,20 @@ int main(void) {
         if (f >= 0) close(f);
     }
 
+#ifdef MUSICOS_DEVICE_A55
+    update_avail();
+    def = ITEM_SONY;
+#else
     def = read_default();
+#endif
     sel = def;
     blog("default=%d", def);
+#ifndef MUSICOS_DEVICE_A55
     const char *to = getenv("BOOTUI_TIMEOUT");
     deadline_ms = to ? atoi(to) * 1000 : 10000;
     if (deadline_ms < 1000) deadline_ms = 10000;
     deadline = now_ms() + deadline_ms;
+#endif
     load_log();
 #ifdef BOOTUI_DUMP
     dump_and_exit();
@@ -803,8 +954,14 @@ int main(void) {
         }
     }
 
+#ifdef MUSICOS_DEVICE_A55
+    restart_limits();
+#endif
     for (;;) {
         static int frames = 0;
+#ifdef MUSICOS_DEVICE_A55
+        set_deadline(ums_ui.active);
+#endif
         if (mode == MODE_MENU) draw_menu();
         else if (mode == MODE_LOG) draw_log();
         else draw_ums();
@@ -815,6 +972,9 @@ int main(void) {
         present_frame(fb);
         present_frame(fb);
         frames++;
+#ifdef MUSICOS_DEVICE_A55
+        sign_of_life(frames);
+#endif
 
         struct pollfd pf[16];
         int nf = nfds;
@@ -830,9 +990,14 @@ int main(void) {
             }
         }
 
+#ifdef MUSICOS_DEVICE_A55
+        set_deadline(ums_ui.active);
+        if (deadline && now_ms() >= deadline) end_in_sony();
+#else
         if (mode == MODE_MENU && deadline && now_ms() >= deadline) {
             choose(def);
         }
+#endif
         if (mode == MODE_LOG && log_count == 0) load_log();
     }
     return 0;
