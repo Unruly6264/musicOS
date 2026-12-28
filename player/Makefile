@@ -1415,7 +1415,7 @@ LAUNCHER_BIN := musicos-launcher
 # proc_spawn() lives in the core archive (shared/fsutil.c); linking the archive only
 # pulls that member, so the launcher still has no LVGL/audio dependency.
 $(LAUNCHER_BIN): tools/launcher/musicos_launcher.c $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE)
-	$(HOST_CC) -O2 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST -I. \
+	$(HOST_CC) -O2 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST $(PROFILE_FLAGS) -I. \
 	  -o $@ tools/launcher/musicos_launcher.c $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE) -lpthread
 	@echo "launcher DT_NEEDED:"; readelf -d $@ | grep NEEDED | sed 's/.*\[//;s/\]//' | tr '\n' ' '; echo
 
@@ -1443,7 +1443,7 @@ endif
 
 launcher-test: tests/launcher_test.c $(LAUNCHER_BIN) $(DAEMON_BIN) $(MUSICOSD_CTL) \
                $(LAUNCHER_TEST_GUI_DEPS)
-	$(HOST_CC) -O1 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST -I. \
+	$(HOST_CC) -O1 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST $(PROFILE_FLAGS) -I. \
 	  -o $(LAUNCHER_TEST_BIN) tests/launcher_test.c
 	./$(LAUNCHER_TEST_BIN)
 	@if [ -z "$(SANITIZE)" ]; then \

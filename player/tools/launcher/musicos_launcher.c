@@ -26,6 +26,7 @@
 #include <signal.h>
 #include <stdint.h>
 
+#include "shared/platform.h"
 #include "shared/wire/json.h"
 #include "shared/fsutil.h"
 #include <stdio.h>
@@ -314,6 +315,34 @@ static void load_manifest_frontends(LauncherOptions *o) {
             path, o->frontends[0]);
 }
 
+/* Trial start of NW-A55: until the user confirms it (daemon/core/trial.h) only
+ * musicos-shell may run, no other frontend can show or confirm it.  Returns its
+ * index, or -1 when there is no trial start (any more) or no such frontend. */
+static int trial_shell(const LauncherOptions *o) {
+#if MUSICOS_FEATURE_TRIAL
+    const char *ok = getenv("MUSICOS_TRIAL_OK");
+#ifndef MUSICOS_HOST
+    if (!ok || !*ok) ok = "/run/trial-boot.ok";
+#endif
+    if (!ok || !*ok || access(ok, F_OK) == 0) return -1;
+    for (int i = 0; i < o->count; i++) {
+        const char *base = strrchr(o->frontends[i], '/');
+        if (!strcmp(base ? base + 1 : o->frontends[i], "musicos-shell")) return i;
+    }
+#else
+    (void)o;
+#endif
+    return -1;
+}
+
+/* After repeated crashes: the first (built-in) one, or the next candidate if
+ * that is the one crashing. */
+static int fallback_index(const LauncherOptions *o, int index) {
+    int shell = trial_shell(o);
+    if (shell >= 0) return shell;
+    return index == 0 ? (o->count > 1 ? 1 : 0) : 0;
+}
+
 static void usage(FILE *out) {
     fprintf(out,
             "usage: musicos-launcher [--socket PATH] [--frontend PATH]...\n"
@@ -372,8 +401,9 @@ int main(int argc, char **argv) {
 
     uint32_t marks[MAX_CRASH_MARKS];
     int mark_count = 0;
-    int index = 0;
-    const char *cur_path = o.frontends[0];
+    int index = trial_shell(&o);
+    if (index < 0) index = 0;
+    const char *cur_path = o.frontends[index];
     char target_read[TARGET_PATH_MAX + 2];
     char target_apply[TARGET_PATH_MAX + 2];
     int child_alive = 0;
@@ -389,6 +419,13 @@ int main(int argc, char **argv) {
             take_frontend_target(&o, target_read, sizeof(target_read),
                                  &target_idx);
         if (have_target) g_switch_requested = 0;
+        /* The daemon refuses to switch then; this is for a request left over
+         * from before, or a signal from a script. */
+        if ((have_target || g_switch_requested) && trial_shell(&o) >= 0) {
+            fprintf(stderr, "launcher: trial start, staying with %s\n", cur_path);
+            have_target = 0;
+            g_switch_requested = 0;
+        }
 
         if (have_target && strcmp(target_read, cur_path) != 0) {
             fprintf(stderr, "launcher: switching from %s to %s\n", cur_path,
@@ -420,7 +457,7 @@ int main(int argc, char **argv) {
                 fprintf(stderr, "launcher: crash %d/%d within %d ms\n",
                         mark_count, o.max_crashes, o.window_ms);
                 if (mark_count >= o.max_crashes) {
-                    int next = index == 0 ? (o.count > 1 ? 1 : 0) : 0;
+                    int next = fallback_index(&o, index);
                     if (next != index)
                         fprintf(stderr, "launcher: falling back to %s\n",
                                 o.frontends[next]);
@@ -475,7 +512,7 @@ int main(int argc, char **argv) {
              * first (built-in) one; if that is the one crashing, try the next
              * candidate once, so a broken third-party frontend cannot wedge
              * the session. */
-            int next = index == 0 ? (o.count > 1 ? 1 : 0) : 0;
+            int next = fallback_index(&o, index);
             if (next != index)
                 fprintf(stderr, "launcher: falling back to %s\n",
                         o.frontends[next]);

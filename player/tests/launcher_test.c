@@ -8,6 +8,8 @@
  *   make launcher-test
  */
 #define _GNU_SOURCE
+#include "shared/platform.h"
+
 #include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
@@ -70,6 +72,61 @@ static int wait_log(const char *needle, int timeout_ms) {
         sleep_ms(50);
     }
     return 0;
+}
+
+static void put(const char *path, const char *text) {
+    FILE *f = fopen(path, "w");
+    CHECK(f != NULL);
+    if (f) { fputs(text, f); fclose(f); }
+}
+
+/* Trial start of NW-A55: only musicos-shell can confirm it, so nothing else
+ * may run before that.  The other models never look at the file. */
+static void trial_start(const char *manifest, const char *target) {
+    char shell[300], other[300], crash[300], ok[300], json[1200], body[400];
+    snprintf(shell, sizeof(shell), "%s/musicos-shell", g_dir);
+    snprintf(other, sizeof(other), "%s/other.sh", g_dir);
+    snprintf(crash, sizeof(crash), "%s/crash", g_dir);
+    snprintf(ok, sizeof(ok), "%s/trial-boot.ok", g_dir);
+    snprintf(body, sizeof(body), "while [ ! -e '%s' ]; do sleep 0.05; done; exit 3\n", crash);
+    write_script(shell, body);
+    write_script(other, "exec sleep 30\n");
+    snprintf(json, sizeof(json), "{\"frontends\":[{\"id\":\"other\",\"path\":\"%s\"},"
+             "{\"id\":\"shell\",\"path\":\"%s\"}],\"default\":\"other\"}\n", other, shell);
+    put(manifest, json);
+    unlink(g_log);
+    unlink(target);
+    setenv("MUSICOS_TRIAL_OK", ok, 1);
+    g_launcher = fork();
+    if (g_launcher == 0) {
+        int fd = open(g_log, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+        if (fd >= 0) { dup2(fd, 2); close(fd); }
+        execl("./musicos-launcher", "musicos-launcher",
+              "--max-crashes", "2", "--window", "10000", "--backoff", "20",
+              (char *)NULL);
+        _exit(127);
+    }
+#if MUSICOS_FEATURE_TRIAL
+    CHECK(wait_log("musicos-shell pid=", 5000));
+    put(target, "other\n");                 /* left over from before */
+    CHECK(wait_log("trial start, staying", 5000));
+    kill(g_launcher, SIGUSR1);
+    sleep_ms(300);
+    put(crash, "");
+    CHECK(wait_log("crash 2/2", 5000));
+    sleep_ms(300);
+    CHECK(!log_contains("other.sh pid="));
+    unlink(crash);
+    sleep_ms(300);
+    put(ok, "ok\n");                        /* confirmed: as always */
+    put(target, "other\n");
+    CHECK(wait_log("other.sh pid=", 5000));
+#else
+    CHECK(wait_log("other.sh pid=", 5000));
+    CHECK(!log_contains("trial"));
+#endif
+    kill_wait(g_launcher);
+    g_launcher = -1;
 }
 
 int main(void) {
@@ -204,6 +261,7 @@ int main(void) {
 
     kill_wait(g_launcher);
     g_launcher = -1;
+    trial_start(manifest, target);
     kill_wait(g_daemon);
     g_daemon = -1;
 
