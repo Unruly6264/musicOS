@@ -766,6 +766,10 @@
       try {
         Module.ENV.MUSICOS_SCALE = '1';
         Module.ENV.MUSICOS_LANG = musicosLocale;
+        // Trial start of the NW-A55, see platform/sim/trial_sim.h.
+        var q = new URLSearchParams(location.search);
+        if (q.get('trial')) Module.ENV.SIM_TRIAL = q.get('trial');
+        if (q.get('left')) Module.ENV.SIM_TRIAL_LEFT = q.get('left');
         Module.FS.mkdirTree('/opt3/musicOS/data');
         Module.FS.mkdirTree('/run/musicos');
         Module.FS.mkdirTree('/contents_ext/MUSIC');

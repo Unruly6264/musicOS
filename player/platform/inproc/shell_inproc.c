@@ -1,5 +1,8 @@
 /* shell_inproc.c - see shell_inproc.h. */
 #define _GNU_SOURCE
+#ifdef MUSICOS_WASM
+#include "platform/sim/trial_sim.h"
+#endif
 #include "platform/inproc/shell_inproc.h"
 
 #include <errno.h>
@@ -46,6 +49,9 @@ ShellInproc *shell_inproc_start(MfTransport *out_tp) {
     DaemonOptions opt;
     memset(&opt, 0, sizeof(opt));
     opt.inproc = 1;
+#ifdef MUSICOS_WASM
+    trial_sim_start();
+#endif
     rt->daemon = daemon_start(&opt);
     if (!rt->daemon) {
         free(rt);
@@ -69,6 +75,9 @@ ShellInproc *shell_inproc_start(MfTransport *out_tp) {
 
 void shell_inproc_poll(ShellInproc *rt) {
     if (!rt || !rt->daemon) return;
+#ifdef MUSICOS_WASM
+    trial_sim_poll();
+#endif
     daemon_poll(rt->daemon, 0);
 }
 

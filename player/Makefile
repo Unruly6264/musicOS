@@ -646,7 +646,7 @@ WASM_2X_FONT_SRCS := frontends/lvgl/ui/fonts/symbols_56.c \
 WASM_SHELL_UI_SRCS := $(filter-out $(HOST_GPU_SRCS) $(WIRESRCS) $(HOST_CORE_SRCS) $(WASM_2X_FONT_SRCS),$(SHELL_UI_SRCS))
 WASM_APP_SRCS  := $(WASM_SHELL_UI_SRCS) platform/inproc/shell_inproc.c \
                   platform/sim/bt_sim.c platform/sim/wifi_sim.c platform/sim/airplay_sim.c platform/sim/btsink_sim.c platform/sim/usbdac_sim.c \
-                  platform/sim/power_sim.c platform/sim/sim.c \
+                  platform/sim/power_sim.c platform/sim/sim.c platform/sim/trial_sim.c \
                   $(WASM_CORE_SRCS) $(WIRESRCS) $(FRONTEND_SRCS) $(WASM_GPU_SRCS) \
                   platform/wasm/out_web.c platform/wasm/sd_web.c platform/wasm/web_media.c \
                   platform/wasm/unistring_shim.c
