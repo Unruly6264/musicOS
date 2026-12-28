@@ -123,6 +123,15 @@ jobs:
         if: ${{ !cancelled() }}
         run: ./scripts/ci-host-tests.sh "$DEVICE"
 
+      # For ZX300A and WM1A: that they have no trial start.
+      - name: Trial start in the daemon, SDK and screen logic
+        if: ${{ !cancelled() }}
+        run: make -C player trial-test DEVICE="$DEVICE"
+
+      - name: Trial start screen among the real pages
+        if: ${{ !cancelled() && matrix.device == 'a55' }}
+        run: make -C player -j"$(nproc)" trial-ui-test DEVICE="$DEVICE"
+
       - name: Time limits of the boot menu
         if: ${{ !cancelled() }}
         run: make -C bootui timeout-test DEVICE="$DEVICE"
@@ -169,6 +178,42 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           $BOOT_TEST_SH ./scripts/boot-unchanged-test.sh
+
+  # Breaks the start code on purpose: do the tests notice?  Only a selection; all
+  # of it takes over an hour, on a computer: boot-fallback-test.sh --mutate.
+  mutate:
+    name: Deliberate mistakes (short)
+    needs: guard
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    timeout-minutes: 10
+    env:
+      BOOT_TEST_SECOND: "0.15"
+    steps:
+      - name: Install tools
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q
+          apt-get install -yq --no-install-recommends \
+            gcc g++ make git python3 pkg-config ca-certificates curl cpio file \
+            libsdl3-dev libfreetype-dev libgles-dev libegl-dev libssl-dev \
+            libavformat-dev libavcodec-dev libswresample-dev libavutil-dev \
+            libsqlite3-dev libjpeg-dev libtag-dev libunistring-dev zlib1g-dev
+
+      # With history: a copy is cloned from it.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Fetch pinned LVGL
+        run: ./player/scripts/fetch-lvgl.sh
+
+      - name: The tests notice every mistake
+        run: |
+          git config --global --add safe.directory '*'
+          ./scripts/boot-fallback-test.sh --mutate --short --jobs 4
 
   arm:
     name: ARM compile (${{ matrix.device }})

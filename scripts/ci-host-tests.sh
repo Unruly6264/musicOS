@@ -7,8 +7,9 @@
 # same tests.  Every test runs even if an earlier one fails; the list of
 # failures is printed at the end.
 #
-# Not here: launcher, ref and shell-render tests need a display, session and
-# tap-live tests need a sound device.
+# Not here: the trial start of NW-A55, which has its own steps in the workflow;
+# launcher, ref and shell-render tests need a display, session and tap-live
+# tests need a sound device.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 device=${1:?usage: ci-host-tests.sh <device> [repository root]}
@@ -27,7 +28,7 @@ run() {
 for t in airplay artwork audio-policy classic-wheel eq frontend-prefs \
          jack json loudness-calc loudness-target loudness mf mix \
          platform png queue-order rpc settings settings-features \
-         sfx-shm sink tap tone trial visualizer volume volume-cal \
+         sfx-shm sink tap tone visualizer volume volume-cal \
          volume-fader wifi; do
   run "$t" make -C player "$t-test" DEVICE="$device"
 done
