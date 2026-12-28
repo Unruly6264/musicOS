@@ -117,7 +117,7 @@ check "a55: no leftover EQ tool"       not test -e "$T/target/usr/bin/musicos-eq
 # Nothing on the player may override the default UI language, which is English
 # (make default-lang-test checks the default itself).
 check "no language set in the rootfs"  not grep -rqE 'MUSICOS_LANG|locale=|--lang' \
-	"$ROOT/br2-external/board/musicos/rootfs-overlay" "$ROOT/initramfs/root"
+	"$ROOT/br2-external/board/musicos/rootfs-overlay" "$ROOT/initramfs/root" "$ROOT/initramfs/root-a55"
 
 # --- model name read from /etc/musicos-release ----------------------------
 cat >"$T/id.c" <<'C'

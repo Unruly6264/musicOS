@@ -10,6 +10,8 @@ initramfs/
   mkboot.py       # Reuses stock p8 header/kernel and swaps the ramdisk
   Makefile
   root/           # PID 1 /init selector and /boot.sh
+  root-a55/       # The same for NW-A55: init, menu.sh, start-musicos.sh
+  busybox-needs.py # Busybox commands used in root-a55/, and whether a busybox has them
   src/bootshow.c  # Minimal color fallback if bootui fails
   assets/         # Local stock ramdisk staging (.gitignore)
   build/          # Intermediate build artifacts (.gitignore)
@@ -54,6 +56,24 @@ STOCK_BOOT=/path/to/wm1a-p8-stock.img BASE_ROOT=/path/to/wm1a-rd-stock \
 Outputs:
 - `initramfs/out/wm1a/boot-initramfs-wm1a.img`
 - `initramfs/out/wm1a/boot-initramfs-wm1a-16m.img`
+
+### NW-A55 (480×800), not tested on a player
+
+```sh
+DEVICE=a55 STOCK_BOOT=/path/to/a55-p8.img BASE_ROOT=/path/to/a55-ramdisk ./initramfs/build.sh
+```
+
+Output goes to `initramfs/out/a55/`, apart from the images for other players. The ramdisk gets the files from `root-a55/`, no `boot.sh` and no `bootshow`. The build stops with a reason, and leaves no image behind, if:
+
+- `DEVICE` is unknown or empty, or `PANEL_H` is not 800;
+- a start file is missing, has a syntax error or a wrong first line;
+- the base ramdisk has no Sony `/init` (or only one of ours), or no `/sbin/busybox`;
+- that busybox lacks a command the start files use (`usleep` is optional), or they use one without `$BB`;
+- the packed ramdisk is incomplete.
+
+Busybox is read, not run, so options and shell built-ins are not checked. `python3 initramfs/busybox-needs.py list initramfs/root-a55/*` prints every command as it is used.
+
+`scripts/boot-unchanged-test.sh` checks all this on made-up files, and that the ramdisks for ZX300A and WM1A stay the same.
 
 ## Key Design Details
 
