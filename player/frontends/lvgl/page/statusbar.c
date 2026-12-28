@@ -66,6 +66,7 @@ struct StatusBar {
 
     char aux_text[64];
     int aux_active;
+    char trial_text[64];    /* "" unless the trial start owns the line */
 
     const UiFonts *fonts;
     StatusBarHooks hooks;
@@ -74,6 +75,35 @@ struct StatusBar {
 /* ------------------------------------------------------------------ */
 /* left cluster                                                        */
 /* ------------------------------------------------------------------ */
+
+static void draw_left(StatusBar *b, const char *icon, const char *text, lv_color_t color) {
+    /* The transport cache is stale from now on: releasing the line must put
+     * 播放中/已暂停 back even if that string was rendered before. */
+    b->state_icon_text[0] = 0;
+    b->state_label_text[0] = 0;
+    lv_label_set_text(b->state_icon, icon);
+    lv_obj_set_style_text_color(b->state_icon, color, 0);
+    lv_label_set_text(b->state_label, text);
+    lv_obj_set_style_text_color(b->state_label, C_TEXT_STRONG, 0);
+}
+
+void statusbar_set_trial(StatusBar *b, const char *text) {
+    if (!b) return;
+    if (!text) text = "";
+    if (strcmp(b->trial_text, text) == 0) return;
+    int was = b->trial_text[0] != 0;
+    snprintf(b->trial_text, sizeof(b->trial_text), "%s", text);
+    if (text[0]) draw_left(b, LV_SYMBOL_WARNING, text, C_WARN);
+    else if (b->aux_active) draw_left(b, LV_SYMBOL_USB, b->aux_text, C_ACCENT);
+    if (was == (text[0] != 0)) return;
+    lv_obj_set_clickable(b->state_icon, text[0] != 0);
+    lv_obj_set_clickable(b->state_label, text[0] != 0);
+}
+
+static void trial_cb(lv_event_t *e) {
+    StatusBar *b = (StatusBar *)lv_event_get_user_data(e);
+    if (b->hooks.on_trial) b->hooks.on_trial(b->hooks.ctx);
+}
 
 void statusbar_set_aux(StatusBar *b, const char *text) {
     if (!b) return;
@@ -86,23 +116,17 @@ void statusbar_set_aux(StatusBar *b, const char *text) {
     b->aux_active = 1;
     if (strcmp(b->aux_text, text) == 0) return;
     snprintf(b->aux_text, sizeof(b->aux_text), "%s", text);
-    /* The transport cache is stale from now on: releasing the line must put
-     * 播放中/已暂停 back even if that string was rendered before. */
-    b->state_icon_text[0] = 0;
-    b->state_label_text[0] = 0;
+    if (b->trial_text[0]) return;   /* drawn when the trial start lets go */
     /* An empty line is a real state: the mode page opened but has not reported
      * yet, so the bar shows the USB icon and no text. */
-    lv_label_set_text(b->state_icon, LV_SYMBOL_USB);
-    lv_obj_set_style_text_color(b->state_icon, C_ACCENT, 0);
-    lv_label_set_text(b->state_label, b->aux_text);
-    lv_obj_set_style_text_color(b->state_label, C_TEXT_STRONG, 0);
+    draw_left(b, LV_SYMBOL_USB, b->aux_text, C_ACCENT);
 }
 
 int statusbar_set_transport(StatusBar *b, int playing, int secondary,
                             const char *title) {
     if (!b) return 0;
     /* A mode page owns the left cluster; statusbar_set_aux() renders it. */
-    if (b->aux_active) return 0;
+    if (b->aux_active || b->trial_text[0]) return 0;
 
     int changed = 0;
     const char *icon = playing ? LV_SYMBOL_PLAY : LV_SYMBOL_PAUSE;
@@ -354,6 +378,9 @@ StatusBar *statusbar_create(lv_obj_t *root, const UiFonts *fonts,
     lv_obj_set_style_text_align(b->state_label, LV_TEXT_ALIGN_LEFT, 0);
     lv_obj_clear_flag(b->state_label, LV_OBJ_FLAG_OVERFLOW_VISIBLE);
     lv_obj_set_style_translate_y(b->state_label, 3, 0);
+    /* Clickable only while the trial start owns the line. */
+    lv_obj_add_event_cb(b->state_icon, trial_cb, LV_EVENT_CLICKED, b);
+    lv_obj_add_event_cb(b->state_label, trial_cb, LV_EVENT_CLICKED, b);
 
     lv_obj_t *right = ui_obj_new(bar, 0, 0, LV_SIZE_CONTENT, UI_STATUS_H);
     lv_obj_set_flex_flow(right, LV_FLEX_FLOW_ROW);

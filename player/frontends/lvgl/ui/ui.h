@@ -132,6 +132,8 @@ typedef struct {
     struct PowerUI *power_dialog;
     /* Global Web/MCP device confirmation modal (web_confirm_ui.c, ADR-0103). */
     struct WebConfirmUI *web_confirm;
+    /* Trial start of NW-A55 (page/trial.c), made when the daemon reports one. */
+    struct TrialUI *trial;
     /* Battery gauge for the status bar (split: power.battery RPC). */
     int (*battery_read)(void *ctx, int *pct, int *charging, int *mv);
     void *battery_ctx;

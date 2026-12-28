@@ -36,6 +36,7 @@
 #include "frontends/lvgl/ui/gpu_scene.h"
 #include "frontends/lvgl/settings/settings.h"
 #include "frontends/lvgl/page/trackinfo.h"
+#include "frontends/lvgl/page/trial.h"
 #include "power_ui.h"
 #include "frontends/lvgl/ui/web_confirm_ui.h"
 #include "frontends/lvgl/ui/cover_thumbs.h"
@@ -666,6 +667,10 @@ static int ui_battery_cb(void *ctx, int *pct, int *charging, int *mv) {
     return ui->battery_read(ui->battery_ctx, pct, charging, mv);
 }
 
+static void statusbar_trial_cb(void *ctx) {
+    trial_ui_bar_tapped(((PlayerUI *)ctx)->trial);
+}
+
 int player_ui_init(PlayerUI *ui, const char *font_path) {
     memset(ui, 0, sizeof(*ui));
     ui->seek_preview_s = -1;
@@ -697,6 +702,7 @@ int player_ui_init(PlayerUI *ui, const char *font_path) {
 
     StatusBarHooks sbhooks = {
         .on_volume = statusbar_volume_cb,
+        .on_trial = statusbar_trial_cb,
         .battery = ui_battery_cb,
         .battery_ctx = ui,
         .ctx = ui,
@@ -864,6 +870,7 @@ int player_ui_target_refresh_ms(const PlayerUI *ui) {
     if (visualizer_ui_wants_max_fps(ui->visualizer)) return 1;
     if (ui->page_depth > 0) return 16;
     if (track_info_wants_fast_refresh(ui->trackinfo)) return 16;
+    if (trial_ui_is_open(ui->trial)) return 33;
     if (track_info_is_open(ui->trackinfo)) return 1000;
     if (volume_pop_is_open(ui->volume_pop)) return 16;
     if (web_confirm_ui_is_open(ui->web_confirm)) return 16;
@@ -1070,6 +1077,10 @@ void player_ui_destroy(PlayerUI *ui) {
     if (ui->web_confirm) {
         web_confirm_ui_destroy(ui->web_confirm);
         ui->web_confirm = NULL;
+    }
+    if (ui->trial) {
+        trial_ui_destroy(ui->trial);
+        ui->trial = NULL;
     }
     if (ui->mini) {
         mini_player_destroy(ui->mini);

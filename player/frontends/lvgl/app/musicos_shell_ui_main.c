@@ -24,6 +24,7 @@
 #include "frontends/lvgl/app/app_runtime.h"
 #include "frontends/lvgl/eq/eq_frontend.h"
 #include "frontends/lvgl/app/shell_restore.h"
+#include "frontends/lvgl/app/shell_trial.h"
 #include "shared/wire/json.h"
 #include "frontends/lvgl/ui/ui_audio.h"
 #include "frontends/lvgl/ui/ui_art.h"
@@ -95,6 +96,7 @@ static void shell_iteration(void) {
     /* Non-blocking transport tick: blocking here delays the touch read timer
      * that lv_timer_handler() runs right after.  Sleep is paced by the loop. */
     (void)mf_tick(g_mf);
+    shell_trial_tick();
     ui_art_pump();
     if (shell_restore_take_resync() || shell_media_resyncing()) {
         shell_media_resync(g_mf, &g_ui, &g_screen_off);
@@ -339,6 +341,7 @@ int main(int argc, char **argv) {
     if (indev_lvgl_init(display_lv()) == 0) {
         indev_lvgl_set_key_cb(on_key, &g_ui);
         indev_lvgl_set_activity_cb(on_activity, &g_ui);
+        shell_trial_init();
     }
 #else
     (void)on_key;
@@ -346,6 +349,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "musicos-shell: no touch device\n");
     } else {
         indev_lvgl_set_activity_cb(on_activity, &g_ui);
+        shell_trial_init();
     }
 #endif
 

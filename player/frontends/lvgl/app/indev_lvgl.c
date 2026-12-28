@@ -20,6 +20,8 @@ static int g_tap_swallow;
 
 static IndevKeyCb        g_key_cb;
 static void             *g_key_ctx;
+static IndevKeyUpCb      g_key_up_cb;
+static void             *g_key_up_ctx;
 static IndevActivityCb   g_activity_cb;
 static void             *g_activity_ctx;
 static IndevTouchStateCb g_touch_cb;
@@ -64,6 +66,9 @@ static void drain_platform(void) {
         }
         case MP_IN_KEY:
             if (g_key_cb) g_key_cb(ev.keycode, g_key_ctx);
+            break;
+        case MP_IN_KEY_UP:
+            if (g_key_up_cb) g_key_up_cb(ev.keycode, g_key_up_ctx);
             break;
         case MP_IN_QUIT:
             g_quit = 1;
@@ -129,6 +134,8 @@ void indev_lvgl_close(void) {
     }
     g_key_cb = NULL;
     g_key_ctx = NULL;
+    g_key_up_cb = NULL;
+    g_key_up_ctx = NULL;
     mp_input_close();
 }
 
@@ -137,6 +144,11 @@ void indev_lvgl_set_key_cb(IndevKeyCb cb, void *ctx) {
     g_key_cb = cb;
     g_key_ctx = ctx;
     mp_input_set_key_grab(cb != NULL);
+}
+
+void indev_lvgl_set_key_up_cb(IndevKeyUpCb cb, void *ctx) {
+    g_key_up_cb = cb;
+    g_key_up_ctx = ctx;
 }
 
 void indev_lvgl_poll_keys(void) { drain_platform(); }

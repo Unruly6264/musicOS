@@ -366,6 +366,8 @@ SHELL_UI_SRCS := frontends/lvgl/app/musicos_shell_ui_main.c frontends/lvgl/app/s
                  frontends/lvgl/page/quick.c frontends/lvgl/page/mini.c \
                  frontends/lvgl/page/toast.c frontends/lvgl/page/pull.c \
                  frontends/lvgl/app/indev_lvgl.c \
+                 $(if $(filter a55,$(DEVICE)),frontends/lvgl/page/trial.c \
+                 frontends/lvgl/page/trial_state.c frontends/lvgl/app/shell_trial.c) \
                  frontends/lvgl/browser/browser.c frontends/lvgl/browser/browser_sheets.c \
                  frontends/lvgl/browser/m3u.c frontends/lvgl/browser/library.c \
                  frontends/lvgl/browser/queue.c frontends/lvgl/browser/files.c \
@@ -1488,7 +1490,9 @@ rpc-inproc-test: tests/rpc_inproc_test.c $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE) \
 # Trial start of NW-A55; for the other models, that there is none.
 TRIAL_TEST_BIN := trial_test
 MF_TRIAL_TEST_BIN := mf_trial_test
-trial-test: tests/trial_test.c tests/mf_trial_test.c platform/inproc/inproc_bridge.c \
+TRIAL_STATE_TEST_BIN := trial_state_test
+trial-test: tests/trial_test.c tests/mf_trial_test.c tests/trial_state_test.c \
+            frontends/lvgl/page/trial_state.c frontends/lvgl/page/trial_state.h platform/inproc/inproc_bridge.c \
             $(HOST_LIBFRONTEND) $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE) \
             $(HOST_BUILD)/daemon/media/taglib_probe.o $(HOST_BUILD)/daemon/audio/out_sdl_daemon.o \
             $(DAEMON_HOST_SIM)
@@ -1507,6 +1511,9 @@ trial-test: tests/trial_test.c tests/mf_trial_test.c platform/inproc/inproc_brid
 	  $(HOST_BUILD)/daemon/audio/out_sdl_daemon.o $(DAEMON_HOST_SIM) \
 	  $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE) $(HOST_LDLIBS)
 	./$(MF_TRIAL_TEST_BIN)
+	$(HOST_CC) $(SAN_FLAGS) -O1 -g -Wall -Wextra -I. -Isdk/include -Ishared/wire/include \
+	  -o $(TRIAL_STATE_TEST_BIN) tests/trial_state_test.c frontends/lvgl/page/trial_state.c
+	./$(TRIAL_STATE_TEST_BIN)
 
 rpc-test: rpc-inproc-test tests/rpc_test.c $(CLIENT_CORE_SRCS) tests/raw_client.h \
           $(DAEMON_BIN)
@@ -1749,7 +1756,7 @@ HOST_TEST_BINS := $(POWER_TEST_BIN) $(DISPLAY_CONFIG_TEST_BIN) $(JACK_TEST_BIN) 
                   $(QUEUE_ORDER_TEST_BIN) $(SETTINGS_TEST_BIN) $(SETTINGS_FEATURES_TEST_BIN) \
                   $(FRONTEND_PREFS_TEST_BIN) \
                   $(ARTWORK_TEST_BIN) $(PNG_TEST_BIN) $(JSON_TEST_BIN) \
-                  $(RPC_TEST_BIN) $(RPC_INPROC_TEST_BIN) $(TRIAL_TEST_BIN) $(MF_TRIAL_TEST_BIN) $(MF_TEST_BIN) $(LAUNCHER_TEST_BIN) \
+                  $(RPC_TEST_BIN) $(RPC_INPROC_TEST_BIN) $(TRIAL_TEST_BIN) $(MF_TRIAL_TEST_BIN) $(TRIAL_STATE_TEST_BIN) $(MF_TEST_BIN) $(LAUNCHER_TEST_BIN) \
                   $(TAP_TEST_BIN) $(SFX_TEST_BIN) $(PLATFORM_TEST_BIN) $(CLASSIC_WHEEL_TEST_BIN)
 
 SAN_TESTS := audio-policy-test power-test display-config-test jack-test \

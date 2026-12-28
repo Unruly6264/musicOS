@@ -11,6 +11,7 @@
 #include "frontends/lvgl/app/app_runtime.h"
 #include "frontends/lvgl/app/display_lvgl.h"
 #include "frontends/lvgl/app/shell_restore.h"
+#include "frontends/lvgl/app/shell_trial.h"
 #include "frontends/lvgl/eq/eq.h"
 #include "frontends/lvgl/ui/ui_art.h"
 #include "frontends/lvgl/ui/ui_internal.h"
@@ -347,6 +348,7 @@ int on_activity(void *ctx) {
  * while preserving focus-aware volume routing (ADR-0091 D7). */
 void on_key(int keycode, void *ctx) {
     (void)on_activity(ctx);
+    if (shell_trial_key(keycode, 1)) return;
     if (ctx) player_ui_key((PlayerUI *)ctx, keycode);
 }
 
@@ -354,6 +356,7 @@ void sync_key_capture(void) {
 #ifndef MUSICOS_HOST
     /* Panel off gives the keys back to the daemon (ADR-0030 silent blind
      * operation); waking grabs them again. */
+    if (g_screen_off) shell_trial_keys_lost();
     indev_lvgl_set_key_cb(g_screen_off ? NULL : on_key, &g_ui);
 #endif
 }

@@ -8,6 +8,8 @@
 #include "lvgl/lvgl.h"
 
 typedef void (*IndevKeyCb)(int keycode, void *ctx);
+/* Release of Play, only where the platform reports it (MP_IN_KEY_UP). */
+typedef void (*IndevKeyUpCb)(int keycode, void *ctx);
 typedef int  (*IndevActivityCb)(void *ctx);
 typedef void (*IndevTouchStateCb)(void *ctx, int down);
 
@@ -15,6 +17,7 @@ int  indev_lvgl_init(lv_display_t *disp);
 void indev_lvgl_close(void);
 
 void indev_lvgl_set_key_cb(IndevKeyCb cb, void *ctx);
+void indev_lvgl_set_key_up_cb(IndevKeyUpCb cb, void *ctx);
 void indev_lvgl_poll_keys(void);
 
 /* Called on pointer press; returning non-zero swallows the gesture until

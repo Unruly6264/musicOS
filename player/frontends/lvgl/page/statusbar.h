@@ -21,6 +21,8 @@ typedef struct StatusBar StatusBar;
 typedef struct {
     /* Volume cluster tapped; ui.c opens the popover (page_volume.c). */
     void (*on_volume)(void *ctx);
+    /* The line of statusbar_set_trial() tapped. */
+    void (*on_trial)(void *ctx);
     /* Battery snapshot (capacity, charging, voltage mV); NULL falls back to the
      * platform sysfs reader.  The split frontend gets it from power.battery. */
     int (*battery)(void *ctx, int *pct, int *charging, int *mv);
@@ -36,6 +38,10 @@ StatusBar *statusbar_create(lv_obj_t *root, const UiFonts *fonts,
  * empty line; NULL releases it back to the transport line.  Re-renders only
  * when the text actually changed. */
 void statusbar_set_aux(StatusBar *bar, const char *text);
+
+/* Trial start of NW-A55: comes before a mode page and the transport line.  NULL
+ * releases the line; the caller then renders the transport state again. */
+void statusbar_set_trial(StatusBar *bar, const char *text);
 
 /* Transport / current-track line.  `secondary` means a non-player page (or the
  * mini state) is showing, so the bar shows the track title instead of
