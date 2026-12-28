@@ -43,6 +43,7 @@ SD card
 
 - **Fixed LUN mapping**: LUN0=`/dev/block/mmcblk0p29`, LUN1=`/dev/block/mmcblk0`, LUN2=`/dev/block/mmcblk1`. `Internal storage` and `Whole eMMC` are mutually exclusive; all options default to unchecked.
 - **Access**: `Internal storage` and `SD card` export writable (`ro=0`). `Whole eMMC` exports writable with a persistent red warning (host writes take effect immediately without protection).
+- **NW-A55** has no `Whole eMMC` entry: it is not drawn, cannot be selected, and `ums_start()` refuses it whoever calls. A computer could overwrite Sony's system and `p8`, the way back. LUN1 stays empty.
 - **Mount safety**:
   - Unmounts `/contents` before exporting `p29`; aborts and rolls back on failure.
   - Unmounts `/opt3` (`p27`) before exporting `Whole eMMC`; aborts on failure. Because `bootui` maps Mali EGL from `/system/lib`, `/system` stays mounted read-only with a red banner (`p19 /system stays mounted (ro): do not write it`).
@@ -75,11 +76,12 @@ Link stubs are never packaged; at runtime `libEGL.so` / `libGLESv2.so` resolve f
 
 ```sh
 make -C musicOS/bootui test               # ums.c gadget & mount tests against fake sysfs
+make -C musicOS/bootui test DEVICE=a55    # the same, whole eMMC refused
 make -C musicOS/bootui dump PANEL_H=800   # builds bootui-dump (links present_stub.c)
 BOOTUI_DUMP_VIEW=ums BOOTUI_DUMP_PPM=/tmp/ums.ppm ./musicOS/bootui/bootui-dump
 ```
 
-Supported `BOOTUI_DUMP_VIEW` values: `menu`, `ums`, `ums-emmc`, `ums-active`, `ums-error`, `log`.
+Supported `BOOTUI_DUMP_VIEW` values: `menu`, `ums`, `ums-emmc`, `ums-active`, `ums-error`, `log`. `ums-emmc` does not exist for NW-A55.
 
 ## Initramfs Integration
 

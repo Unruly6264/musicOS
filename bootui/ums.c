@@ -219,7 +219,11 @@ int ums_probe(int *has_internal, int *has_emmc, int *has_sd) {
     char buf[256];
     ensure_block_nodes();
     if (has_internal) *has_internal = device_present(dev_path(UMS_DEV_INTERNAL, buf, sizeof buf));
+#ifdef MUSICOS_DEVICE_A55
+    if (has_emmc) *has_emmc = 0;
+#else
     if (has_emmc) *has_emmc = device_present(dev_path(UMS_DEV_EMMC, buf, sizeof buf));
+#endif
     if (has_sd) *has_sd = device_present(dev_path(UMS_DEV_SD, buf, sizeof buf));
     return 0;
 }
@@ -390,6 +394,11 @@ static int restore_mounts(char *err, size_t errlen) {
 }
 
 int ums_start(int internal, int emmc, int sd, char *err, size_t errlen) {
+#ifdef MUSICOS_DEVICE_A55
+    /* It holds Sony's system and p8, the way back.  First of all, before the
+     * gadget or a mount is touched. */
+    if (emmc) { set_err(err, errlen, "whole eMMC not allowed on NW-A55"); return -1; }
+#endif
     if (g_active) { set_err(err, errlen, "UMS already active"); return -1; }
     if (!internal && !emmc && !sd) { set_err(err, errlen, "select at least one LUN"); return -1; }
 

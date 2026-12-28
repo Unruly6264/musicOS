@@ -44,6 +44,8 @@ struct report {
     int marker_at_end;
     int busy_during_start;   /* init was still using /contents */
     long ums_start_at;
+    int lun[3];              /* how often UMS was started with internal, eMMC, SD */
+    int emmc_shown, sd_shown; /* frames that had this text on the screen */
 };
 static struct report *rep;
 
@@ -56,6 +58,9 @@ static char alive[64];
 static struct { long at; int type, code, value; } ev_list[128];
 static int ev_n, ev_next, noise_down;
 static long noise_next;
+
+static int look; /* read the screen: slow, only where it matters */
+static int shown(const uint32_t *px, const char *text, int scale);
 
 static const char *map(const char *p, char *buf, size_t n) {
     if (strncmp(p, "/tmp/", 5) && strncmp(p, "/contents/", 10) && strncmp(p, "/opt3/", 6)) {
@@ -177,7 +182,10 @@ int present_init(int w, int h) { (void)w; (void)h; return 0; }
 void present_set_rotate(int r) { (void)r; }
 void present_frame(const void *pixels) {
     char b[400], now[64] = "";
-    (void)pixels;
+    if (look) {
+        rep->emmc_shown += shown(pixels, "eMMC", 2) || shown(pixels, "eMMC", 1) || shown(pixels, "mmcblk0", 1);
+        rep->sd_shown += shown(pixels, "SD card", 2) && shown(pixels, "SD card", 1);
+    }
     if (!rep->frames++ && exists("/tmp/bootui.alive")) rep->early_alive = 1;
     FILE *f = fopen(map("/tmp/bootui.alive", b, sizeof b), "r");
     if (f) {
@@ -193,7 +201,7 @@ void present_frame(const void *pixels) {
 }
 int ums_probe(int *i, int *e, int *s) { *i = *e = *s = 1; return 0; }
 int ums_start(int i, int e, int s, char *err, size_t n) {
-    (void)i; (void)e; (void)s;
+    rep->lun[0] += i; rep->lun[1] += e; rep->lun[2] += s;
     rep->ums_starts++;
     rep->marker_during_start = exists("/tmp/marker.ok");
     rep->busy_during_start = exists("/tmp/init.contents");
@@ -241,6 +249,24 @@ const char *ums_warning(void) { return NULL; }
 #undef main
 
 /* --- test cases ------------------------------------------------------------- */
+/* Is this text on the screen, in any one colour? */
+static int shown(const uint32_t *px, const char *text, int scale) {
+    int w = (int)strlen(text) * 8 * scale, h = 16 * scale;
+    int fx = -1, fy = 0; /* first dot of the text */
+#define DOT(x, y) (font8x16[text[(x) / scale / 8] - 32][(y) / scale] >> (7 - (x) / scale % 8) & 1)
+    for (int y = 0; y < h && fx < 0; y++)
+        for (int x = 0; x < w && fx < 0; x++) if (DOT(x, y)) fx = x, fy = y;
+    for (int y0 = 0; y0 + h <= H; y0++)
+        for (int x0 = 0; x0 + w <= W; x0++) {
+            uint32_t c = px[(y0 + fy) * W + x0 + fx];
+            int ok = c != C_BG;
+            for (int y = 0; y < h && ok; y++)
+                for (int x = 0; x < w && ok; x++) ok = (px[(y0 + y) * W + x0 + x] == c) == DOT(x, y);
+            if (ok) return 1;
+        }
+#undef DOT
+    return 0;
+}
 static int failures, passes;
 static void check(int cond, const char *what) {
     if (cond) passes++;
@@ -290,6 +316,7 @@ static void start(void) { /* a fresh player with slot A, last used: a */
     noise_ms = noise_from_ms = 0;
     no_devices = ums_start_fails = ums_stop_fails = 0;
     noise_type = EV_KEY;
+    look = 0;
     busy_until = 0;
     ums_stop_ms = 700;
     cap_ms = 500000;
@@ -315,6 +342,34 @@ static void to_active_ums(void) {
     tap(2000, item(UMS));
     tap(3000, row(UMS_ROW_INTERNAL));
     tap(4000, row(UMS_ROW_ACTION));
+}
+/* The whole eMMC holds Sony's system and p8: no way may lead a computer to it. */
+static void no_whole_emmc(void) {
+    int emmc = 0, internal = 0, sd = 0;
+    start(); look = 1; to_active_ums(); tap(6000, row(UMS_ROW_ACTION)); run();
+    check(rep->ums_stops == 1 && rep->sd_shown > 0, "UMS page: text on the screen can be read");
+    check(rep->ums_stops == 1 && rep->emmc_shown == 0, "UMS page: whole eMMC is not on the screen");
+
+    /* One tap at every height, alone and after another choice, then start. */
+    for (int first = 0; first < 2; first++)
+        for (int y = 0; y < H; y += 8) {
+            start(); cap_ms = 8000; tap(2000, item(UMS));
+            if (first) tap(3000, row(UMS_ROW_SD));
+            tap(4000, y); tap(5000, row(UMS_ROW_ACTION)); run();
+            internal += rep->lun[0]; emmc += rep->lun[1]; sd += rep->lun[2];
+        }
+    check(internal > 0 && sd > 0 && emmc == 0, "UMS page: no touch selects the whole eMMC");
+
+    /* Every entry the keys reach, going down and going up. */
+    emmc = internal = sd = 0;
+    for (int up = 0; up < 2; up++)
+        for (int n = 0; n < 12; n++) {
+            start(); cap_ms = 20000; tap(1000, item(UMS));
+            for (int i = 0; i < n; i++) key(2000 + i * 200, up ? KEY_VOLUMEUP : KEY_VOLUMEDOWN);
+            key(6000, KEY_PLAY); tap(7000, row(UMS_ROW_ACTION)); run();
+            internal += rep->lun[0]; emmc += rep->lun[1]; sd += rep->lun[2];
+        }
+    check(internal > 0 && sd > 0 && emmc == 0, "UMS page: no key selects the whole eMMC");
 }
 static void cases(void) {
     check(strstr(PANEL_MODEL, "NW-A55") != NULL, "model name is NW-A55");
@@ -408,6 +463,8 @@ static void cases(void) {
     start(); ums_stop_fails = 1; to_active_ums(); tap(20000, row(UMS_ROW_ACTION)); tap(40000, row(UMS_ROW_ACTION)); run();
     check(rep->ums_stops == 2 && ended("sony", 50, 53) && !strcmp(rep->flag_at_end, "-"),
           "UMS stopped at the second attempt: Sony after 10 s of silence");
+
+    no_whole_emmc();
 }
 #else
 static void cases(void) {
@@ -449,6 +506,11 @@ static void cases(void) {
     check(rep->ums_starts == 1 && rep->code == STILL_RUNNING, "UMS on: no limit");
     check(rep->marker_during_start && !strcmp(rep->flag_during_start, "-") && !strcmp(rep->flag_at_end, "-"),
           "UMS: no new files");
+
+    start(); look = 1; tap(2000, item(UMS)); tap(3000, row(UMS_ROW_EMMC)); tap(4000, row(UMS_ROW_ACTION));
+    cap_ms = 6000; run();
+    check(rep->emmc_shown > 0 && rep->sd_shown > 0, "UMS page: whole eMMC is on the screen");
+    check(rep->ums_starts == 1 && !rep->lun[0] && rep->lun[1] == 1 && !rep->lun[2], "UMS page: whole eMMC can be chosen");
 }
 #endif
 

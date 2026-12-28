@@ -468,15 +468,25 @@ static void draw_log(void) {
  * read the screen, but every toggle is refused and only "Stop UMS mode" acts;
  * Back stays disabled because leaving with a LUN attached would hand a live
  * block device to boot.sh / switch_root.
+ *
+ * NW-A55 has no entry for the whole eMMC: a computer could write to Sony's
+ * system and to p8, which holds the way back.  ums_start() refuses it as well.
  */
 enum {
     UMS_ROW_INTERNAL,
+#ifndef MUSICOS_DEVICE_A55
     UMS_ROW_EMMC,
+#endif
     UMS_ROW_SD,
     UMS_ROW_ACTION,
     UMS_ROW_BACK,
     UMS_NROWS
 };
+#ifdef MUSICOS_DEVICE_A55
+enum { UMS_SD_TOP = 210 };
+#else
+enum { UMS_SD_TOP = 266 };
+#endif
 
 static struct {
     int focus;
@@ -487,7 +497,11 @@ static struct {
 } ums_ui;
 
 static int ums_row_y(int row) {
-    static const int tops[UMS_NROWS] = {124, 180, 266, -176, -112};
+#ifdef MUSICOS_DEVICE_A55
+    static const int tops[UMS_NROWS] = {124, UMS_SD_TOP, -176, -112};
+#else
+    static const int tops[UMS_NROWS] = {124, 180, UMS_SD_TOP, -176, -112};
+#endif
     int y = tops[row];
     return y < 0 ? H + y : y;
 }
@@ -526,10 +540,12 @@ static void ums_toggle(int row) {
         if (!ums_ui.has_internal) { ums_status("internal storage not found"); return; }
         ums_ui.internal = !ums_ui.internal;
         if (ums_ui.internal) ums_ui.emmc = 0;
+#ifndef MUSICOS_DEVICE_A55
     } else if (row == UMS_ROW_EMMC) {
         if (!ums_ui.has_emmc) { ums_status("eMMC block device not found"); return; }
         ums_ui.emmc = !ums_ui.emmc;
         if (ums_ui.emmc) ums_ui.internal = 0;
+#endif
     } else if (row == UMS_ROW_SD) {
         if (!ums_ui.has_sd) { ums_status("no SD card detected"); return; }
         ums_ui.sd = !ums_ui.sd;
@@ -704,16 +720,18 @@ static void draw_ums(void) {
     rect(24, 92, 432, 1, RGBA(50, 60, 80));
 
     draw_text(24, 104, "Internal storage", C_DIM, 1);
-    draw_text(24, 246, "SD card", C_DIM, 1);
+    draw_text(24, UMS_SD_TOP - 20, "SD card", C_DIM, 1);
 
     ums_draw_check_row(UMS_ROW_INTERNAL, "Internal storage", "(p29)",
                        ums_ui.internal, ums_ui.has_internal);
+#ifndef MUSICOS_DEVICE_A55
     ums_draw_check_row(UMS_ROW_EMMC, "Whole eMMC", "(raw mmcblk0)",
                        ums_ui.emmc, ums_ui.has_emmc);
+#endif
     ums_draw_check_row(UMS_ROW_SD, "SD card", "(mmcblk1)",
                        ums_ui.sd, ums_ui.has_sd);
 
-    int ly = 330;
+    int ly = UMS_SD_TOP + 64;
     const char *state;
     uint32_t sc;
     if (ums_ui.active) {
@@ -858,10 +876,12 @@ static void dump_and_exit(void) {
         mode = MODE_UMS;
         ums_ui.internal = 1;
         ums_ui.focus = UMS_ROW_INTERNAL;
+#ifndef MUSICOS_DEVICE_A55
     } else if (!strcmp(view, "ums-emmc")) {
         mode = MODE_UMS;
         ums_ui.emmc = 1;
         ums_ui.focus = UMS_ROW_EMMC;
+#endif
     } else if (!strcmp(view, "ums-active")) {
         mode = MODE_UMS;
         ums_ui.active = 1;

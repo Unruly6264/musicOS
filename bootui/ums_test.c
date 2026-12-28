@@ -4,6 +4,9 @@
  * gadget sequence and the mount bookkeeping without a Walkman.  Mounts are
  * skipped (UMS_SKIP_MOUNT) because the test does not run as root and must not
  * touch the build host's /contents or /system.
+ *
+ *   make test                 ZX300A and WM1A
+ *   make test DEVICE=a55      the whole eMMC has to be refused
  */
 #define _GNU_SOURCE
 #include "ums.h"
@@ -44,6 +47,15 @@ static void touch(const char *path) {
     FILE *f = fopen(path, "w");
     if (f) fclose(f);
 }
+
+#ifdef MUSICOS_DEVICE_A55
+static void put(const char *attr, const char *text) {
+    char path[1024];
+    snprintf(path, sizeof path, "%s/%s", fsg, attr);
+    FILE *f = fopen(path, "w");
+    if (f) { fputs(text, f); fclose(f); }
+}
+#endif
 
 static void read_str(const char *path, char *buf, size_t n) {
     buf[0] = 0;
@@ -97,7 +109,11 @@ int main(void) {
 
     int in = 0, em = 0, sd = 0;
     ums_probe(&in, &em, &sd);
+#ifdef MUSICOS_DEVICE_A55
+    check(in && !em && sd, "probe offers internal storage and SD, not the whole eMMC");
+#else
     check(in && em && sd, "probe sees all three devices");
+#endif
 
     check(ums_start(1, 0, 1, err, sizeof err) == 0, "start internal+sd");
     check(ums_active() == 1, "active after start");
@@ -136,6 +152,31 @@ int main(void) {
         check(file[0] == 0, "LUN file cleared on stop");
     }
 
+#ifdef MUSICOS_DEVICE_A55
+    /* Whoever asks, alone or together with the others: refused before the
+     * gadget or a mount is touched. */
+    static const char *kept[] = { "enable", "functions", "f_mass_storage/nluns", "f_mass_storage/lun/file",
+                                  "f_mass_storage/lun1/file", "f_mass_storage/lun2/file" };
+    for (int sel = 0; sel < 4; sel++) {
+        int untouched = 1;
+        for (size_t i = 0; i < sizeof(kept) / sizeof(kept[0]); i++) put(kept[i], "before");
+        err[0] = 0;
+        check(ums_start(sel & 1, 1, sel >> 1, err, sizeof err) != 0, "whole eMMC refused");
+        check(strstr(err, "eMMC") != NULL, "whole eMMC refused: the message says so");
+        for (size_t i = 0; i < sizeof(kept) / sizeof(kept[0]); i++) {
+            snprintf(path, sizeof path, "%s/%s", fsg, kept[i]);
+            read_str(path, file, sizeof file);
+            if (strcmp(file, "before") != 0) untouched = 0;
+        }
+        check(untouched, "whole eMMC refused: gadget untouched");
+        check(ums_active() == 0, "whole eMMC refused: inactive");
+        err[0] = 0;
+        ums_stop(err, sizeof err);
+        check(strstr(err, "not active") != NULL, "whole eMMC refused: no mount dropped");
+    }
+    check(ums_start(1, 0, 1, err, sizeof err) == 0, "internal+sd still start after that");
+    ums_stop(err, sizeof err);
+#else
     check(ums_start(0, 1, 0, err, sizeof err) == 0, "start raw eMMC");
     snprintf(path, sizeof path, "%s/f_mass_storage/nluns", fsg);
     read_str(path, nl, sizeof nl);
@@ -145,6 +186,7 @@ int main(void) {
     snprintf(want, sizeof want, "%s/dev/block/mmcblk0", devroot);
     check(strcmp(file, want) == 0, "LUN1 backed by the raw eMMC");
     ums_stop(err, sizeof err);
+#endif
 
     err[0] = 0;
     check(ums_start(0, 0, 0, err, sizeof err) != 0, "empty selection rejected");

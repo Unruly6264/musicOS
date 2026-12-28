@@ -35,10 +35,9 @@ test: ums_test
 	./ums_test
 
 ums_test: ums_test.c ums.c ums.h
-	$(HOST_CC) $(HOST_CFLAGS) -o $@ ums_test.c ums.c
+	$(HOST_CC) $(HOST_CFLAGS) $(DEVICE_CFLAGS) -o $@ ums_test.c ums.c
 
-# Time limits and choices of the menu itself, with a simulated clock.  Kept out
-# of `test`, which has no DEVICE.
+# Time limits and choices of the menu itself, with a simulated clock.
 timeout-test: timeout_test.c bootui.c ums.h font8x16.h ../panel_geometry.h
 	$(HOST_CC) $(HOST_CFLAGS) $(DEVICE_CFLAGS) \
 		-DMUSICOS_PANEL_H=$(if $(filter wm1a,$(DEVICE)),854,800) \
@@ -53,4 +52,5 @@ bootui-dump: bootui.c ums.c present_stub.c $(HEADERS) Makefile
 clean:
 	rm -f bootui bootui-dump ums_test timeout_test
 
-.PHONY: clean test timeout-test dump
+# ums_test: built again every time, it may be left from another DEVICE.
+.PHONY: clean test ums_test timeout-test dump

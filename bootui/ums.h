@@ -35,7 +35,10 @@ int ums_probe(int *has_internal, int *has_emmc, int *has_sd);
  * /system (p19) and /opt3 (p27), so every mount over the exported device is
  * dropped before the LUN is attached and restored by ums_stop().  /system is
  * best-effort (bootui keeps the Mali/EGL libraries mapped there) and reported
- * through ums_warning(); /contents and /opt3 must go or the start fails. */
+ * through ums_warning(); /contents and /opt3 must go or the start fails.
+ *
+ * NW-A55 (MUSICOS_DEVICE_A55): emmc is refused before anything is touched, and
+ * ums_probe() never reports it. */
 int ums_start(int internal, int emmc, int sd, char *err, size_t errlen);
 
 /* Detach all LUNs, flush and restore the mounts dropped by ums_start().  Safe

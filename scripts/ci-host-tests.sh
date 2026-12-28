@@ -36,7 +36,7 @@ for t in audio display-config mix-engine power; do
   run "$t (build)" make -C player "$t-test" DEVICE="$device"
   run "$t" env -C player "./${t//-/_}_test"
 done
-run bootui-ums make -C bootui test
+run bootui-ums make -C bootui test DEVICE="$device"
 if [ -n "$failed" ]; then
   echo "::error::failed ($device):$failed"
   exit 1
