@@ -18,6 +18,8 @@ of a file name such as init or trial_state.
   --minutes M    start no new ones after M minutes; what is left counts as not done
   --equivalent   also the mistakes known to change nothing, see mutations.py
   --logs DIR     output of the tests, default .tmp/mutate-logs
+  --resume       after an interrupted run with the same --logs: only what it did not
+                 see noticed; after any change to the code everything again
   --list         show the selection, run nothing
 
 Needs what the tests need, on Linux as in .github/workflows/nw-a55.yml.  On a
@@ -28,6 +30,7 @@ Do not run other start tests meanwhile: they measure time.
 Exit code 0: tests pass without a mistake and every mistake was noticed.
 """
 import argparse
+import hashlib
 import os
 import queue
 import re
@@ -247,6 +250,19 @@ def remove_leftovers():
             remove_tree(path)
 
 
+def fingerprint():
+    """Of the working tree, except for notes: a result only counts for the code it came from."""
+    files = subprocess.run(["git", "ls-files", "-z", "-co", "--exclude-standard"], cwd=ROOT, stdout=subprocess.PIPE, check=True).stdout
+    total = hashlib.sha256()
+    for name in sorted(filter(None, files.decode().split("\0"))):
+        path = os.path.join(ROOT, name)
+        if name.endswith(".md") or name.startswith(".github/") or not os.path.isfile(path):
+            continue
+        with open(path, "rb") as f:
+            total.update(b"%s\0%s\0" % (name.encode(), hashlib.sha256(f.read()).digest()))
+    return total.hexdigest()
+
+
 # --- one mistake --------------------------------------------------------------------
 def broken_text(m, good):
     """The file with the mistake, or None if it does not fit the file any more."""
@@ -297,6 +313,7 @@ def main():
     parser.add_argument("--minutes", type=float)
     parser.add_argument("--equivalent", action="store_true")
     parser.add_argument("--logs", default=os.path.join(ROOT, ".tmp", "mutate-logs"))
+    parser.add_argument("--resume", action="store_true")
     parser.add_argument("--list", action="store_true")
     args = parser.parse_args()
     todo = select(args)
@@ -323,6 +340,23 @@ def main():
     for sig in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, lambda *_: sys.exit(1))
     remove_leftovers()
+    # The first line is the code, then one line for every mistake that was noticed.
+    done_file, code, before = os.path.join(logs, "noticed.txt"), fingerprint(), len(todo)
+    done = []
+    if args.resume and os.path.exists(done_file):
+        with open(done_file) as f:
+            done = f.read().splitlines()
+        if done[:1] != [code]:
+            say("the code has changed since the last run: everything again")
+            done = []
+    if not done:
+        with open(done_file, "w") as f:
+            f.write(code + "\n")
+    todo = [m for m in todo if str(m) not in done[1:]]
+    if before != len(todo):
+        say("%d of %d already noticed, not repeated" % (before - len(todo), before))
+    if not todo:
+        return 0
     work = tempfile.mkdtemp(prefix="mutate.", dir=os.path.join(ROOT, ".tmp"))
     with open(os.path.join(work, "pid"), "w") as f:
         f.write(str(os.getpid()))
@@ -361,7 +395,11 @@ def main():
             if args.minutes and time.time() - begin > args.minutes * 60:
                 say("%-11s %s" % (SKIPPED, m))
                 return SKIPPED
-            return with_tree(lambda tree: one(tree, "%d/%d" % (i, len(todo)), m, logs))
+            result = with_tree(lambda tree: one(tree, "%d/%d" % (i, len(todo)), m, logs))
+            if result == NOTICED:
+                with print_lock, open(done_file, "a") as f:
+                    f.write("%s\n" % m)
+            return result
 
         with ThreadPoolExecutor(args.jobs) as pool:
             try:
