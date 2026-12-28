@@ -80,8 +80,10 @@ place() { # place <source> <name in the test root>
 		: >"$T/abort"; exit 2
 	fi
 	mkdir -p "$(dirname "$R/$2")"
-	sed -E -e 's@(^|[^0-9&>])>[[:space:]]*"?/dev/kmsg"?@\1>>/dev/kmsg@g' \
-		-e 's@(^|[^]A-Za-z0-9_.}/*?)])/([a-z])@\1'"$R"'/\2@g' "$1" >"$R/$2"
+	# S00a55-trial and S00musicos name their commands without $BB, see own_commands().
+	case $2 in */S00*) sed "1r $T/functions" "$1" ;; *) cat "$1" ;; esac |
+		sed -E -e 's@(^|[^0-9&>])>[[:space:]]*"?/dev/kmsg"?@\1>>/dev/kmsg@g' \
+		-e 's@(^|[^]A-Za-z0-9_.}/*?)])/([a-z])@\1'"$R"'/\2@g' >"$R/$2"
 	chmod 755 "$R/$2"
 }
 reason() { # reason <bootreason, or empty for none>
@@ -443,14 +445,15 @@ c_switch_root() {
 # --- A55: musicOS runs, trial start -----------------------------------------------------------------------
 # The services are those of the finished image, see image().  S00a55-trial and
 # S00musicos are the real ones, the others only report that they were started.
+COMMANDS="awk chmod chown cp date hostname ip ln losetup ls mkdir mkfs.ext4 mknod mount mountpoint mv
+	reboot rm sleep sync tr truncate umount"
 run_musicos() { # run_musicos [LINE...]: the menu chooses musicOS, then LINEs run after its services
 	world a55; bootui frames 2 choose a; power_on
 	went switch_root && marker || { check "trial start: musicOS chosen" false; return 1; }
 	CAP=1200
 	mv "$R/init" "$W/init.a55"
 	mkdir -p "$R/run" "$R/var" "$R/data" "$R/mnt" "$R/etc/init.d"; chmod 555 "$R/run" # / is read-only
-	for a in awk chmod chown cp date hostname ip ln losetup ls mkdir mkfs.ext4 mknod mount mountpoint mv \
-		reboot rm sleep sync tr truncate umount; do ln "$W/fake" "$R/sbin/$a"; done
+	for a in $COMMANDS; do ln "$W/fake" "$R/sbin/$a"; done
 	for f in "$T"/image/etc/init.d/S??*; do
 		s=${f##*/}
 		case $s in
@@ -772,6 +775,29 @@ image() {
 	rm "$T/image/etc/init.d/rcS"
 	grep -q BLOCKED "$T/image.log" && [ -f "$T/image/etc/init.d/S17dac" ]
 }
+# A shell may have a command built in and not look for the stand-in at all, as
+# the ash of busybox 1.36.1 in Ubuntu does with sleep: 5 minutes would then be
+# real ones.  A function comes before a built-in command, so it calls the
+# stand-in; the services get these functions as their second line.  If that does
+# not help either, stop: the results would mean nothing.
+own_commands() {
+	mkdir "$T/path"; : >"$T/functions"
+	for a in $COMMANDS; do
+		printf '#!/bin/sh\n' >"$T/path/$a"; chmod +x "$T/path/$a"
+		# Only asked for, never run: one of them is reboot.
+		# shellcheck disable=SC2086 # the shell may be "busybox ash"
+		is=$($BOOT_TEST_SH -c "PATH=$T/path; type $a" 2>&1)
+		case $is in *"$T/path/$a"*) continue ;; esac
+		line="$a() { /sbin/$a \"\$@\"; }"
+		# shellcheck disable=SC2086
+		now=$($BOOT_TEST_SH -c "PATH=$T/path; $line
+			type $a" 2>&1)
+		case $now in
+		*function*) echo "$line" >>"$T/functions"; echo "note  $BOOT_TEST_SH: $is; stand-in called by a function" ;;
+		*) echo "$BOOT_TEST_SH uses its own $a and cannot be made to call the stand-in: $is" >&2; return 1 ;;
+		esac
+	done
+}
 baselines() {
 	GROUP=setup
 	ID=baseline; world authors; echo sony >"$W/disk/p29/musicOS/boot.once"; power_on
@@ -799,6 +825,7 @@ else trap 'chmod -R u+w "$T"; rm -rf "${T:?}"' EXIT; fi
 trap 'exit 1' INT TERM
 mkdir "$T/w" "$T/out"
 ${CC:-cc} -O1 -Wall -o "$T/fake" "$ROOT/scripts/boot-fallback-fake.c" || exit 2
+own_commands || { echo "no test with this shell, choose another one in BOOT_TEST_SH" >&2; exit 2; }
 image || { tail -n 5 "$T/image.log"; echo "post-build.sh fails: test setup broken"; exit 2; }
 baselines || { echo "the authors' files do not reach Sony or musicOS here: test setup broken"; exit 2; }
 
