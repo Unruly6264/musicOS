@@ -32,7 +32,7 @@ ums_test: ums_test.c ums.c ums.h
 	$(HOST_CC) $(HOST_CFLAGS) -o $@ ums_test.c ums.c
 
 # Time limits and choices of the menu itself, with a simulated clock.  Kept out
-# of `test` until the A55 limits exist: DEVICE=a55 fails without them.
+# of `test`, which has no DEVICE.  WAIT3: needs step 3 of the A55 boot menu.
 timeout-test: timeout_test.c bootui.c ums.h font8x16.h ../panel_geometry.h
 	$(HOST_CC) $(HOST_CFLAGS) \
 		$(if $(filter a55,$(DEVICE)),-DMUSICOS_DEVICE_A55) \

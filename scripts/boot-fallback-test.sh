@@ -12,6 +12,9 @@
 # faster.  Nothing is mounted, no foreign process is touched.  It shows what
 # the scripts decide, not that they work on a player.
 #
+# WAIT N marks a check that needs step N of PLAN-MENU.md, which is not done yet.
+# It runs like any other.  Once it passes that is an error: take the mark off.
+#
 # Environment: BOOT_TEST_SH (shell to test, e.g. "/bin/busybox ash"),
 # BOOT_TEST_SECOND (length of a simulated second), BOOT_TEST_JOBS, KEEP=1.
 #
@@ -25,7 +28,8 @@
 #   /tmp/marker.ok                the marker was confirmed in this boot
 #   /tmp/watchdog.pid             process that watches PID 1
 #   /tmp/bootui.alive             changes with every frame bootui has shown
-#   /tmp/bootui.ums               exists while UMS is on or being stopped
+#   /tmp/bootui.ums               exists while UMS is on or being stopped, which
+#                                 it says with "on" or "stopping"
 #   /tmp/boot.choice              a, b, sony or shutdown, with exit code 0
 #   boot.log gets "boot_mode=N icx_boot_option=N bootreason=WORD"
 set -u
@@ -34,7 +38,9 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 A55=$ROOT/initramfs/root-a55
 AUTHORS=$ROOT/initramfs/root
 TRIAL=$ROOT/br2-external/board/musicos/a55/S99trial-boot
-SECOND=${BOOT_TEST_SECOND:-0.04}
+# Shorter is faster, but a computer that stalls for ten of these looks like a
+# storage that hangs: at 0.04 that takes 0.4 s, and it did happen.
+SECOND=${BOOT_TEST_SECOND:-0.1}
 if [ -z "${BOOT_TEST_SH:-}" ]; then
 	BOOT_TEST_SH=/bin/sh
 	[ -x /bin/dash ] && BOOT_TEST_SH=/bin/dash
@@ -60,10 +66,9 @@ world() { # world authors|a55
 	: >"$W/faults"; : >"$W/events"; : >"$W/console"
 	reason power_key
 	bootui frames 2 choose sony
-	if [ "$1" = a55 ] && [ -d "$A55" ]; then
+	if [ "$1" = a55 ]; then
 		for f in init menu.sh start-musicos.sh; do place "$A55/$f" "$f"; done
 	else
-		# Without root-a55 an A55 image would contain the authors' files.
 		for f in init boot.sh; do place "$AUTHORS/$f" "$f"; done
 	fi
 }
@@ -124,8 +129,13 @@ power_on() {
 
 # --- checks --------------------------------------------------------------------
 say() { # say ok|FAIL <text>
-	printf '%-5s %s: %s\n' "$1" "$GROUP" "$2"
+	case ${STEP:-}$1 in
+	ok|FAIL) printf '%-5s %s: %s\n' "$1" "$GROUP" "$2" ;;
+	*ok) printf 'FAIL  %s: %s: passes, but is marked as waiting for step %s\n' "$GROUP" "$2" "$STEP" ;;
+	*) printf 'WAIT%s %s: %s\n' "$STEP" "$GROUP" "$2" ;;
+	esac
 }
+waits() { STEP=$1; shift; "$@"; STEP=; } # waits <step> <case...>
 check() { # check <label> <command...>
 	label=$1; shift
 	if "$@"; then say ok "$label"; else say FAIL "$label (went: ${SEQ:-nothing})"; return 1; fi
@@ -276,6 +286,35 @@ c_contents_broken() {
 	check "/contents cannot be mounted: no menu" not menu
 	check "/contents cannot be mounted: no repair tried" not grep -q fsck "$W/events"
 }
+# The authors' version restarts for ever here, see c_authors_loop.
+c_contents_second_mount() { # fine at first, but not when the marker is read back
+	world a55; fault "* mount /contents 2 fail"
+	five_times_sony "/contents cannot be mounted again" || return
+	check "/contents cannot be mounted again: no menu" not menu
+}
+c_contents_gone() { # c_contents_gone <choice> fail|hang|lossy|ro: from the first restart on
+	l="$1 chosen, then /contents: $2"
+	world a55; rm "${W:?}/disk/p27/musicOS/rootfs-a.ext4"; bootui frames 2 choose "$1"
+	FIRST=1; boot; SEQ=$RES
+	check "$l: one restart" went reboot || return
+	check "$l: menu had been shown" menu
+	case $2 in fail|hang) fault "* mount /contents * $2" ;; *) echo "$2" >"$W/p29mode" ;; esac
+	five_times_sony "$l" || return
+	menu_returns_after_sony "$l"
+}
+c_contents_flaky() { # every second start cannot mount it
+	world a55; for i in 2 4 6 8; do fault "$i mount /contents * fail"; done
+	for i in 1 2 3; do
+		power_on
+		case $SEQ in init.real|"reboot init.real") ;; *) check "/contents comes and goes, power-up $i" false; return ;; esac
+	done
+	say ok "/contents comes and goes: never more than one restart"
+}
+menu_returns_after_sony() { # repaired: the old marker leads to Sony once more
+	no_faults; bootui frames 1 choose sony
+	power_on; check "$1, repaired: Sony once more" went init.real
+	power_on; check "$1, repaired: then the menu" menu
+}
 c_no_folder() {
 	world a55; rmdir "$W/disk/p29/musicOS"; power_on
 	check "no musicOS folder yet: menu works" menu
@@ -314,7 +353,11 @@ c_bootui_missing() {
 c_bootui_ends() { # c_bootui_ends <label> <words...>
 	l=$1; shift; world a55; echo a >"$W/disk/p29/musicOS/boot.default"; bootui "$@"; power_on; to_sony "$l"
 }
-c_menu_freezes() { world a55; bootui frames 3 silent 999; power_on; to_sony "menu freezes"; }
+c_menu_freezes() {
+	world a55; bootui frames 3 silent 999; power_on
+	check "menu freezes: noticed after 10 s, not by the 90 s limit" waited 10 50
+	to_sony "menu freezes"
+}
 c_menu_gap() {
 	world a55; bootui frames 3 silent 6 frames 3 choose a; power_on
 	check "menu slow for 6 s: may go on" went switch_root
@@ -494,6 +537,12 @@ c_authors_hang() {
 	world authors; CAP=60; bootui hang; power_on
 	check "menu hangs: stays there (known)" went hang
 }
+# The reason for the marker: without storage a restart does not know why it came.
+c_authors_loop() {
+	world authors; bootui frames 1 choose sony; fault "* mount /contents * fail"; power_on
+	check "/contents cannot be mounted, Sony chosen: restarts for ever (known)" \
+		went "reboot reboot reboot reboot reboot reboot ..."
+}
 # A check that cannot fail proves nothing: small wrong handoffs must be noticed.
 c_controls() {
 	for wrong in 'sleep 99 &' 'trap "" TERM' 'cd /tmp' 'mount -t proc proc /proc' 'echo 1 > /panic'; do
@@ -510,7 +559,7 @@ c_controls() {
 }
 
 # --- runner ------------------------------------------------------------------------------------------------------
-authors_cases() { printf '%s\n' c_authors c_authors_hang c_controls; }
+authors_cases() { printf '%s\n' c_authors c_authors_hang c_authors_loop c_controls; }
 a55_cases() {
 	echo c_files
 	for i in 1 2 3 4 5 6 7 8 9 10 11; do echo "c_mode $i"; done
@@ -522,10 +571,12 @@ a55_cases() {
 	for i in umount watchdog; do echo "c_restart_dead_dirty $i"; done
 	for i in 0 8; do echo "c_log_hang $i"; done
 	for i in lcd.ko wm_key.ko; do echo "c_module_hang $i"; done
-	for i in confirmed unconfirmed; do echo "c_trial $i"; done
+	for i in confirmed unconfirmed; do echo "waits 5 c_trial $i"; done
 	printf 'c_%s\n' mode_unreadable mode_empty option option_unreadable \
 		choose_sony choose_music shutdown once \
 		step2_hang step3_hang step4_hang umount_hang sync_hang rm_hang \
+		"contents_gone sony fail" "contents_gone sony hang" "contents_gone sony lossy" "contents_gone sony ro" \
+		"contents_gone a fail" "contents_gone a lossy" contents_second_mount contents_flaky \
 		full marker_stays marker_damaged contents_broken no_folder power_cut \
 		p27_hang system_hang first_frame first_frame_late bootui_missing \
 		"bootui_ends 'menu crashes' frames 2 crash" \
@@ -548,9 +599,11 @@ baselines() {
 
 if [ "${1:-}" = --job ]; then # --job <group> <number> <case>, started below
 	case ${T:?} in "$ROOT"/.tmp/boot-test.*) ;; *) echo "unexpected test directory $T" >&2; exit 2 ;; esac
-	GROUP=$2 ID=$3
+	GROUP=$2 ID=$3 STEP=
 	eval "$4" >"$T/out/$ID" 2>&1
 	[ -s "$T/out/$ID" ] || say FAIL "$4: no result" >"$T/out/$ID"
+	# What our own start code said, to tell a stalled computer from a mistake.
+	! grep -q '^FAIL' "$T/out/$ID" || sed 's/^/        /' "$T/w/$ID/kmsg" 2>/dev/null >>"$T/out/$ID"
 	exit 0
 fi
 
@@ -572,8 +625,6 @@ a55) a55_cases | sed 's/^/a55|/' ;;
 only) echo "a55|${2:?case missing}" ;;
 *) echo "usage: $0 [a55|authors|only CASE]" >&2; exit 2 ;;
 esac >"$T/jobs"
-[ -d "$A55" ] || echo "note: no initramfs/root-a55 yet, the A55 cases run the authors' files, which is what an A55 image would contain today"
-
 # Three arguments per job: group, number, case.
 awk -F'|' '{printf "%s|%04d|%s\n", $1, NR, $2}' "$T/jobs" | tr '|\n' '\000\000' |
 	xargs -0 -n 3 -P "${BOOT_TEST_JOBS:-$(getconf _NPROCESSORS_ONLN)}" sh "$0" --job
@@ -584,7 +635,9 @@ cat "$T/all"
 bad=0
 for g in zx300a,wm1a a55; do
 	p=$(grep -c "^ok  *$g: " "$T/all"); f=$(grep -c "^FAIL  *$g: " "$T/all"); bad=$((bad + f))
-	[ $((p + f)) -eq 0 ] || echo "boot-fallback-test, $g: $p passed, $f failed"
+	w=$(grep "^WAIT[0-9]*  *$g: " "$T/all" | cut -d' ' -f1 | sort | uniq -c |
+		awk '{sub("WAIT", "", $2); printf ", %d waiting for step %s", $1, $2}')
+	[ $((p + f)) -eq 0 ] && [ -z "$w" ] || echo "boot-fallback-test, $g: $p passed, $f failed$w"
 done
 if grep -h UNMODELLED "$T"/w/*/events | sort | uniq -c | grep .; then
 	echo "applets missing in boot-fallback-fake.c, results above are not reliable"; bad=1

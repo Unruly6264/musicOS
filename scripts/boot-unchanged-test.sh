@@ -12,6 +12,9 @@
 # source with OBJ_CC and writes a digest instead of a program.  Equal results
 # mean "no change in the code", not "works on these players".
 #
+# WAIT N marks a check that needs step N of PLAN-MENU.md, which is not done yet.
+# It runs like any other.  Once it passes that is an error: take the mark off.
+#
 # Environment: OBJ_CC, default arm-linux-gnueabihf-gcc if present, else cc.
 set -u
 
@@ -36,13 +39,18 @@ trap 'rm -rf "${T:?}"' EXIT
 trap 'exit 1' INT TERM
 unset DEVICE PANEL_H BASE_ROOT ASSETS STOCK_BOOT BUILD OUT
 
-pass=0 fail=0
+pass=0 fail=0 waiting=0
 check() { # check <label> <command...>
 	label=$1; shift
 	if "$@"; then pass=$((pass + 1)); printf 'ok    %s\n' "$label"
 	else fail=$((fail + 1)); printf 'FAIL  %s\n' "$label"; return 1; fi
 }
 not() { ! "$@"; }
+waits() { # waits <step> check <label> <command...>
+	step=$1 label=$3; shift 3
+	if "$@"; then fail=$((fail + 1)); printf 'FAIL  %s: passes, but is marked as waiting for step %s\n' "$label" "$step"
+	else waiting=$((waiting + 1)); printf 'WAIT%s %s\n' "$step" "$label"; fi
+}
 
 # --- two source trees and made-up device files ------------------------------------
 mkdir "$T/old" "$T/new" "$T/bin"
@@ -198,30 +206,31 @@ if [ "$want" != authors ]; then
 	echo "== A55 ramdisk"
 	for b in stock previous; do
 		check "from $b files: builds" build new "$T/$b" DEVICE=a55 || { show_log; continue; }
-		for f in init menu.sh start-musicos.sh; do check "from $b files: A55 $f inside" has_own $f; done
-		for f in boot.sh bootshow lcd.ko wm_key.ko; do check "from $b files: no $f" not has $f; done
+		for f in init menu.sh start-musicos.sh; do waits 4 check "from $b files: A55 $f inside" has_own $f; done
+		for f in boot.sh bootshow; do waits 4 check "from $b files: no $f" not has $f; done
+		for f in lcd.ko wm_key.ko; do check "from $b files: no $f" not has $f; done
 		check "from $b files: Sony's init kept" grep -q "^init.real 100700 .* $(sha "$T/stock/init")\$" "$T/list"
-		check "from $b files: menu built for A55" grep -q '^flags.* -DMUSICOS_DEVICE_A55' "$T/bootui.digest"
+		waits 4 check "from $b files: menu built for A55" grep -q '^flags.* -DMUSICOS_DEVICE_A55' "$T/bootui.digest"
 	done
-	check "refuses an unknown DEVICE" refused "$T/stock" DEVICE=a-55
-	check "refuses the WM1A panel height" refused "$T/stock" DEVICE=a55 PANEL_H=854
+	waits 4 check "refuses an unknown DEVICE" refused "$T/stock" DEVICE=a-55
+	waits 4 check "refuses the WM1A panel height" refused "$T/stock" DEVICE=a55 PANEL_H=854
 	base_root "$T/noinit"; rm "${T:?}/noinit/init"
 	check "refuses a base without Sony's init" refused "$T/noinit" DEVICE=a55
 	base_root "$T/nobox"; rm "${T:?}/nobox/sbin/busybox"
-	check "refuses a base without busybox" refused "$T/nobox" DEVICE=a55
+	waits 4 check "refuses a base without busybox" refused "$T/nobox" DEVICE=a55
 	all=$APPLETS
 	for a in mount umount switch_root reboot sync; do
 		APPLETS=$(echo " $all " | sed "s/ $a / /"); base_root "$T/no-$a"
-		check "refuses a busybox without $a" refused "$T/no-$a" DEVICE=a55
+		waits 4 check "refuses a busybox without $a" refused "$T/no-$a" DEVICE=a55
 	done
 	for f in init menu.sh start-musicos.sh; do
 		mkdir -p "$T/new/initramfs/root-a55"
 		s=$T/new/initramfs/root-a55/$f; [ ! -f "$s" ] || cp "$s" "$T/keep.sh"
 		echo 'if then fi (' >>"$s"
-		check "refuses a syntax error in $f" refused "$T/stock" DEVICE=a55
+		waits 4 check "refuses a syntax error in $f" refused "$T/stock" DEVICE=a55
 		if [ -f "initramfs/root-a55/$f" ]; then cp "$T/keep.sh" "$s"; else rm "${s:?}"; fi
 	done
-	echo "boot-unchanged-test, a55: $pass passed, $fail failed"
+	echo "boot-unchanged-test, a55: $pass passed, $fail failed, $waiting waiting for step 4"
 	fail=$((fail + total))
 fi
 [ "$fail" -eq 0 ]

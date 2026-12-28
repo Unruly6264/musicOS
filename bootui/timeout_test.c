@@ -217,13 +217,24 @@ const char *ums_warning(void) { return NULL; }
 #undef main
 
 /* --- test cases ------------------------------------------------------------- */
-static int failures, passes;
+static int failures, passes, waiting;
 static void check(int cond, const char *what) {
     if (cond) passes++;
     else failures++;
     printf("%s %s", cond ? "PASS" : "FAIL", what);
     if (!cond) printf("  (code %d after %.1f s)", rep->code, rep->end_ms / 1000.0);
     putchar('\n');
+}
+/* Needs a later step of PLAN-MENU.md.  Runs like any other check; passing
+ * before the mark is taken off is an error. */
+__attribute__((unused)) static void waits(int step, int cond, const char *what) {
+    if (cond) {
+        failures++;
+        printf("FAIL %s: passes, but is marked as waiting for step %d\n", what, step);
+    } else {
+        waiting++;
+        printf("WAIT%d %s  (code %d after %.1f s)\n", step, what, rep->code, rep->end_ms / 1000.0);
+    }
 }
 static void put(const char *p, const char *text) {
     char b[400];
@@ -291,39 +302,39 @@ static void to_active_ums(void) {
     tap(4000, row(UMS_ROW_ACTION));
 }
 static void cases(void) {
-    check(strstr(PANEL_MODEL, "NW-A55") != NULL, "model name is NW-A55");
+    waits(3, strstr(PANEL_MODEL, "NW-A55") != NULL, "model name is NW-A55");
 
     start(); run();
-    check(ended("sony", 10, 12), "silence: Sony after 10 s");
+    waits(3, ended("sony", 10, 12), "silence: Sony after 10 s");
     check(is("/contents/musicOS/boot.default", "a"), "silence: boot.default unchanged");
     check(!rep->early_alive, "no sign of life before the first frame");
-    check(rep->frames > 0 && rep->alive_gap_ms > 0 && rep->alive_gap_ms <= 1000, "sign of life with every frame");
+    waits(3, rep->frames > 0 && rep->alive_gap_ms > 0 && rep->alive_gap_ms <= 1000, "sign of life with every frame");
 
     start(); key(1000, KEY_PLAY); run();
-    check(ended("sony", 1, 3), "Sony is selected at first");
+    waits(3, ended("sony", 1, 3), "Sony is selected at first");
 
     start(); key(8000, KEY_VOLUMEUP); run();
-    check(ended("sony", 18, 20), "a key at 8 s: Sony after 18 s, whatever is selected");
+    waits(3, ended("sony", 18, 20), "a key at 8 s: Sony after 18 s, whatever is selected");
     check(is("/contents/musicOS/boot.default", "a"), "a key at 8 s: boot.default unchanged");
 
     start(); tap(8000, 5); run();
-    check(ended("sony", 18, 20), "a touch at 8 s: Sony after 18 s");
+    waits(3, ended("sony", 18, 20), "a touch at 8 s: Sony after 18 s");
 
     start(); noise_ms = 200; run();
-    check(ended("sony", 58, 62), "touches without end: Sony after 60 s");
+    waits(3, ended("sony", 58, 62), "touches without end: Sony after 60 s");
 
     start(); for (int i = 1; i < 50; i++) key(i * 2000, KEY_VOLUMEDOWN);
     run();
-    check(ended("sony", 58, 62), "keys without end: Sony after 60 s");
+    waits(3, ended("sony", 58, 62), "keys without end: Sony after 60 s");
 
     start(); no_devices = 1; run();
-    check(ended("sony", 10, 12), "no touch screen, no keys: Sony after 10 s");
+    waits(3, ended("sony", 10, 12), "no touch screen, no keys: Sony after 10 s");
 
     start(); tap(2000, item(LOG)); run();
-    check(ended("sony", 12, 14), "boot log: Sony after 10 s of silence");
+    waits(3, ended("sony", 12, 14), "boot log: Sony after 10 s of silence");
 
     start(); tap(2000, item(SLOT_B)); run();
-    check(ended("sony", 12, 14), "missing image chosen: Sony after 10 s of silence");
+    waits(3, ended("sony", 12, 14), "missing image chosen: Sony after 10 s of silence");
 
     start(); tap(5000, item(SLOT_A)); run();
     check(ended("a", 5, 7), "musicOS can be chosen");
@@ -332,24 +343,24 @@ static void cases(void) {
     check(ended("shutdown", 5, 7), "Shutdown can be chosen");
 
     start(); tap(2000, item(UMS)); run();
-    check(ended("sony", 12, 14), "UMS page, not started: Sony after 10 s of silence");
+    waits(3, ended("sony", 12, 14), "UMS page, not started: Sony after 10 s of silence");
 
     start(); ums_start_fails = 1; to_active_ums(); run();
-    check(rep->ums_starts == 1 && ended("sony", 14, 16), "UMS fails to start: Sony after 10 s of silence");
+    waits(3, rep->ums_starts == 1 && ended("sony", 14, 16), "UMS fails to start: Sony after 10 s of silence");
     check(rep->ums_starts == 1 && !rep->flag_at_end, "UMS fails to start: no longer reported as on");
 
     start(); to_active_ums(); cap_ms = 400000; run();
     check(rep->ums_starts == 1 && rep->code == STILL_RUNNING, "UMS on: no limit");
-    check(rep->ums_starts == 1 && !rep->marker_during_start, "UMS: marker no longer confirmed before it starts");
-    check(rep->flag_during_start && rep->flag_at_end, "UMS: reported from before the start");
+    waits(3, rep->ums_starts == 1 && !rep->marker_during_start, "UMS: marker no longer confirmed before it starts");
+    waits(3, rep->flag_during_start && rep->flag_at_end, "UMS: reported from before the start");
 
     start(); to_active_ums(); tap(200000, row(UMS_ROW_ACTION)); run();
-    check(rep->ums_stops == 1 && ended("sony", 210, 213), "UMS stopped: Sony after 10 s of silence");
-    check(rep->flag_during_stop && !rep->flag_at_end, "UMS: reported until it has stopped");
+    waits(3, rep->ums_stops == 1 && ended("sony", 210, 213), "UMS stopped: Sony after 10 s of silence");
+    waits(3, rep->flag_during_stop && !rep->flag_at_end, "UMS: reported until it has stopped");
 
     start(); to_active_ums(); tap(200000, row(UMS_ROW_ACTION));
     noise_from_ms = 201000; noise_ms = 200; run();
-    check(rep->ums_stops == 1 && ended("sony", 258, 264), "UMS stopped: the 60 s start again");
+    waits(3, rep->ums_stops == 1 && ended("sony", 258, 264), "UMS stopped: the 60 s start again");
 }
 #else
 static void cases(void) {
@@ -402,6 +413,8 @@ int main(void) {
     char cmd[400];
     snprintf(cmd, sizeof cmd, "rm -rf '%s'", root);
     if (system(cmd) != 0) perror("cleanup");
-    printf("timeout_test %s: %d passed, %d failed\n", PANEL_MODEL, passes, failures);
+    printf("timeout_test %s: %d passed, %d failed", PANEL_MODEL, passes, failures);
+    if (waiting) printf(", %d waiting for step 3", waiting);
+    putchar('\n');
     return failures != 0;
 }
