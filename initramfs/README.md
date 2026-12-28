@@ -11,6 +11,7 @@ initramfs/
   Makefile
   root/           # PID 1 /init selector and /boot.sh
   root-a55/       # The same for NW-A55: init, menu.sh, start-musicos.sh
+  ramdisk-a55.py  # Compares the finished A55 ramdisk with the original one in p8
   busybox-needs.py # Busybox commands used in root-a55/, and whether a busybox has them
   src/bootshow.c  # Minimal color fallback if bootui fails
   assets/         # Local stock ramdisk staging (.gitignore)
@@ -69,7 +70,11 @@ Output goes to `initramfs/out/a55/`, apart from the images for other players. Th
 - a start file is missing, has a syntax error or a wrong first line;
 - the base ramdisk has no Sony `/init` (or only one of ours), or no `/sbin/busybox`;
 - that busybox lacks a command the start files use (`usleep` is optional), or they use one without `$BB`;
-- the packed ramdisk is incomplete.
+- p8 has no gzip ramdisk exactly 512 bytes after the kernel, or no MediaTek `ROOTFS` header in between;
+- the finished ramdisk differs from the original archive inside p8 (names, content, rights, links, device nodes) in anything but the changes listed at the top of `ramdisk-a55.py`;
+- the finished image, read again from disk, has another kernel, another header or wrong sizes.
+
+The comparison uses the archive in `STOCK_BOOT`, not the unpacked folder. A disk that ignores capitals, as on most Macs, merges names that differ only in them, and without root device nodes are not unpacked; both stop the build. All owners become 0:0, and the build prints every file for which that is a change, and every file of the original that it deletes.
 
 Busybox is read, not run, so options and shell built-ins are not checked. `python3 initramfs/busybox-needs.py list initramfs/root-a55/*` prints every command as it is used.
 

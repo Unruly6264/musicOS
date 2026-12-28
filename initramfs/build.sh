@@ -95,13 +95,6 @@ check_a55_root() { # with Sony's init already renamed
     (cd "$HERE/root-a55" && python3 "$HERE/busybox-needs.py" check "$r/sbin/busybox" $A55_FILES) ||
         die "/sbin/busybox does not fit the start files of NW-A55, see above"
 }
-check_a55_ramdisk() { # find and cpio may have failed inside the pipe
-    (cd "$BUILD/root" && find . -mindepth 1) | sed 's|^\./||' | LC_ALL=C sort >"$BUILD/files"
-    gzip -dc "$BUILD/ramdisk.cpio.gz" >"$BUILD/ramdisk.cpio" &&
-        cpio -it --quiet <"$BUILD/ramdisk.cpio" >"$BUILD/packed" &&
-        sed 's|^\./||' "$BUILD/packed" | LC_ALL=C sort | cmp -s - "$BUILD/files" ||
-        die "the ramdisk is incomplete: find, cpio or gzip failed"
-}
 [ "$DEVICE" != a55 ] || check_a55_scripts
 
 echo "==> generating EGL/GLES link stubs"
@@ -123,7 +116,8 @@ if [ -n "$BASE_ROOT" ]; then
 else
     # Selector architecture: start from the real stock Sony ramdisk so the
     # stock init.rc and Sony root layout are preserved.
-    gzip -dc "$SONY_RAMDISK" | (cd "$BUILD/root" && cpio -idm --quiet)
+    gzip -dc "$SONY_RAMDISK" | (cd "$BUILD/root" && cpio -idm --quiet) ||
+        die "cannot unpack $SONY_RAMDISK (device nodes need root, on Linux)"
 fi
 [ -f "$BUILD/root/init" ] || die "base root has no /init"
 
@@ -171,10 +165,17 @@ fi
 echo "==> packing cpio"
 (cd "$BUILD/root" && find . -mindepth 1 -printf '%P\0' | \
     cpio --null -o -H newc -R 0:0 --quiet) | gzip -9 -n > "$BUILD/ramdisk.cpio.gz"
-[ "$DEVICE" != a55 ] || check_a55_ramdisk
+MKBOOT_A55=
+if [ "$DEVICE" = a55 ]; then
+    MKBOOT_A55=--a55
+    echo "==> comparing the ramdisk with the original in $STOCK_BOOT"
+    python3 "$HERE/ramdisk-a55.py" "$STOCK_BOOT" "$BUILD/ramdisk.cpio.gz" "$HERE/root-a55" "$REPO/bootui/bootui" ||
+        die "the ramdisk is not the original one plus the listed changes, see above"
+fi
 
 echo "==> making boot image"
-python3 "$HERE/mkboot.py" "$STOCK_BOOT" "$BUILD/ramdisk.cpio.gz" \
+# shellcheck disable=SC2086 # empty or one option
+python3 "$HERE/mkboot.py" $MKBOOT_A55 "$STOCK_BOOT" "$BUILD/ramdisk.cpio.gz" \
     "$OUT/boot-initramfs.img" "$OUT/boot-initramfs-16m.img"
 
 ls -lh "$OUT/boot-initramfs.img" "$OUT/boot-initramfs-16m.img"
