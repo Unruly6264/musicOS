@@ -118,10 +118,10 @@ static lv_obj_t *button(const char *text) {
     return o;
 }
 
-static void send(const char *text, lv_event_code_t code) {
+static void send_event(const char *text, lv_event_code_t code) {
     lv_obj_send_event(button(text), code, NULL);
 }
-static void click(const char *text) { send(text, LV_EVENT_CLICKED); }
+static void click(const char *text) { send_event(text, LV_EVENT_CLICKED); }
 
 /* The bar right above the button, in percent of its track. */
 static int bar_percent(void) {
@@ -201,16 +201,16 @@ static void screen_and_bar(void) {
 static void hold(void) {
     fresh(277);
     CHECK(bar_percent() == 0);
-    send(TR(STR_TRIAL_HOLD), LV_EVENT_PRESSED); run(1500);
+    send_event(TR(STR_TRIAL_HOLD), LV_EVENT_PRESSED); run(1500);
     CHECK(bar_percent() >= 49 && bar_percent() <= 50);
     run(1400);
     CHECK(confirms == 0);
-    send(TR(STR_TRIAL_HOLD), LV_EVENT_RELEASED); run(1000);
+    send_event(TR(STR_TRIAL_HOLD), LV_EVENT_RELEASED); run(1000);
     CHECK(confirms == 0 && bar_percent() == 0);
-    send(TR(STR_TRIAL_HOLD), LV_EVENT_PRESSED); run(2000);
-    send(TR(STR_TRIAL_HOLD), LV_EVENT_PRESS_LOST); run(2000);
+    send_event(TR(STR_TRIAL_HOLD), LV_EVENT_PRESSED); run(2000);
+    send_event(TR(STR_TRIAL_HOLD), LV_EVENT_PRESS_LOST); run(2000);
     CHECK(confirms == 0);
-    send(TR(STR_TRIAL_HOLD), LV_EVENT_PRESSED); run(3200);
+    send_event(TR(STR_TRIAL_HOLD), LV_EVENT_PRESSED); run(3200);
     CHECK(confirms == 1);
     CHECK(seen(TR(STR_TRIAL_SAVING)) && !seen(TR(STR_TRIAL_CHECK)));
 }
@@ -236,7 +236,7 @@ static void keys(void) {
 
 static void panel_off(void) {
     fresh(277);
-    send(TR(STR_TRIAL_HOLD), LV_EVENT_PRESSED); run(1000);
+    send_event(TR(STR_TRIAL_HOLD), LV_EVENT_PRESSED); run(1000);
     g_screen_off = 1; run(4000);
     CHECK(confirms == 0 && shown_off == 1);
     shown_on = 0; run(2000); CHECK(shown_on == 0);
@@ -250,17 +250,17 @@ static void covered(void) {
     volume_pop_open(g_ui.volume_pop); run(200);
     CHECK(shown_off == 1 && !shell_trial_key(28, 1));
     (void)shell_trial_key(28, 0);
-    send(TR(STR_TRIAL_HOLD), LV_EVENT_PRESSED); run(4000);
+    send_event(TR(STR_TRIAL_HOLD), LV_EVENT_PRESSED); run(4000);
     CHECK(confirms == 0);
-    send(TR(STR_TRIAL_HOLD), LV_EVENT_RELEASED);
+    send_event(TR(STR_TRIAL_HOLD), LV_EVENT_RELEASED);
     volume_pop_close(g_ui.volume_pop); run(1000);
 
     shown_off = 0;
     player_ui_power_dialog(&g_ui, 1); run(200);
     CHECK(shown_off == 1);
-    send(TR(STR_TRIAL_HOLD), LV_EVENT_PRESSED); run(4000);
+    send_event(TR(STR_TRIAL_HOLD), LV_EVENT_PRESSED); run(4000);
     CHECK(confirms == 0);
-    send(TR(STR_TRIAL_HOLD), LV_EVENT_RELEASED);
+    send_event(TR(STR_TRIAL_HOLD), LV_EVENT_RELEASED);
     player_ui_power_dialog(&g_ui, 0); run(1000);
 
     shown_off = 0;

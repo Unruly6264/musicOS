@@ -1,0 +1,579 @@
+"""Deliberate mistakes for scripts/mutate.py, which explains what they are for.
+
+    mistake("name", "text in the file", "text instead")
+
+The text must occur exactly once, so that a mistake which no longer fits the
+file is reported instead of quietly doing nothing.  Options:
+
+    cases="REGEX"  the cases of boot-fallback-test.sh that can notice it, tried
+                   first; if none does, all of them run
+    same="WHY"     known to change nothing, because something else catches it.
+                   Left out unless --equivalent is given
+
+After a change to one of these files: scripts/boot-fallback-test.sh --mutate FILE
+"""
+ALL = []
+
+
+class Mistake:
+    def __init__(self, name, change, cases=None, same=None):
+        self.name, self.change, self.cases, self.same = name, change, cases, same
+        self.path = self.kind = self.group = None
+        self.short = False
+
+    def __str__(self):
+        return "%s: %s" % (self.path.replace("player/", "", 1).replace("frontends/lvgl/", ""), self.name)
+
+
+def change(*pairs):
+    def apply(text):
+        for old, new in pairs:
+            assert text.count(old) == 1
+            text = text.replace(old, new)
+        return text
+    return apply
+
+
+def everywhere(old, new):
+    return lambda text: text.replace(old, new)
+
+
+def mistake(name, old, new=None, **options):
+    return Mistake(name, old if callable(old) else change((old, new)), **options)
+
+
+def in_file(path, kind, mistakes, cases=None):
+    """kind: which tests are meant to notice, see commands() in mutate.py."""
+    for m in mistakes:
+        m.path, m.kind, m.cases = path, kind, m.cases or cases
+        m.group = "player" if path.startswith("player/") else "boot"
+        assert str(m) not in map(str, ALL), "%s twice" % m
+        ALL.append(m)
+
+
+def ums_page(text):
+    """The UMS page as on ZX300A, with the whole eMMC in it; ums.c still refuses."""
+    only_others = "#ifndef MUSICOS_DEVICE_A55\n"
+    begin, end = text.index("    UMS_ROW_INTERNAL,\n"), text.index("static void on_key(")
+    page = text[begin:end]
+    for row in ("    UMS_ROW_EMMC,", "    } else if (row == UMS_ROW_EMMC)", "    ums_draw_check_row(UMS_ROW_EMMC"):
+        assert page.count(only_others + row) == 1
+        page = page.replace(only_others + row, "#if 1\n" + row)
+    page = page.replace("{124, UMS_SD_TOP,", "{124, 180, UMS_SD_TOP,").replace("UMS_SD_TOP = 210", "UMS_SD_TOP = 266")
+    return text[:begin] + page + text[end:]
+
+
+# Short cases about the menu and the images, for the scripts that init starts.
+QUICK = "c_(files|slot|menu_(prepared|without|broken)|image|choose|shutdown|bootui_|contents_(late|second|fails|broken))"
+
+in_file("initramfs/root-a55/menu.sh", "sh", cases=QUICK, mistakes=[
+    mistake("exit code always 0", "exit $RC", "exit 0"),
+    mistake("exit code always 1", "exit $RC", "exit 1"),
+    mistake("bootui in the background", "\n/bootui\n", "\n/bootui &\n"),
+    mistake("bootui not started", "\n/bootui\n", "\n"),
+    mistake("bootui started twice", "\n/bootui\n", "\n/bootui\n/bootui\n"),
+    mistake("a crash of bootui chooses musicOS", "\n/bootui\n", "\n/bootui || { echo a > /tmp/boot.choice; true; }\n"),
+    mistake("/system not mounted", "mount_system || logi \"system mount failed\"", ":"),
+    mistake("/system writable", "-t ext4 -o ro /dev/block/mmcblk0p19", "-t ext4 -o rw /dev/block/mmcblk0p19"),
+    mistake("no lcd.ko", "\nload_module lcd.ko\n", "\n"),
+    mistake("no wm_key.ko", "load_module wm_key.ko eint_num_key_wake=6", ":"),
+    mistake("wm_key.ko without its parameter", "load_module wm_key.ko eint_num_key_wake=6", "load_module wm_key.ko"),
+    mistake("no ueventd", "/sbin/ueventd < / &", ":"),
+    mistake("ueventd blocks", "/sbin/ueventd < / &", "/sbin/ueventd < /"),
+    mistake("no p27", "$BB mount -t ext4 -o ro /dev/block/mmcblk0p27 /opt3 2>/dev/null", "false"),
+    mistake("p27 writable", "-o ro /dev/block/mmcblk0p27", "-o rw /dev/block/mmcblk0p27"),
+    mistake("a p27 error ends the menu", "logi \"opt3 mount failed\"", "exit 1"),
+    mistake("serial number in keydiag", "key_report 2>&1 | without_serial >", "key_report 2>&1 >"),
+    mistake("serial number filter without the second grep", " | $BB grep -vF \"${serial:-androidboot.serialno}\"", ""),
+])
+
+in_file("initramfs/root-a55/start-musicos.sh", "sh", cases=QUICK, mistakes=[
+    mistake("no image counts as success", "log \"no usable rootfs for slot=$SLOT\"\nexit 1", "log \"no usable rootfs for slot=$SLOT\"\nexit 0", same="init looks at newroot.init as well"),
+    mistake("ready, but exit code 1", "echo \"$NEWINIT\" > /tmp/newroot.init\n        exit 0", "echo \"$NEWINIT\" > /tmp/newroot.init\n        exit 1"),
+    mistake("no name of the program", "echo \"$NEWINIT\" > /tmp/newroot.init", ":"),
+    mistake("no name of the image", "echo \"$img\" > /tmp/newroot.image", ":"),
+    mistake("init not checked", "if [ -x /newroot/sbin/init ]; then", "if true; then"),
+    mistake("image error ignored", "try_rootfs \"$img\" || continue", "try_rootfs \"$img\"", same="the check of /newroot/sbin/init finds it"),
+    mistake("p27 not searched", "for dir in /opt3/musicOS /contents/musicOS; do", "for dir in /contents/musicOS; do"),
+    mistake("/contents not searched", "for dir in /opt3/musicOS /contents/musicOS; do", "for dir in /opt3/musicOS; do"),
+    mistake("/contents before p27", "for dir in /opt3/musicOS /contents/musicOS; do", "for dir in /contents/musicOS /opt3/musicOS; do"),
+    mistake("no spare image for a", "a) CANDIDATES=\"rootfs-a.ext4 rootfs-b.ext4 rootfs.ext4\"", "a) CANDIDATES=\"rootfs-a.ext4\""),
+    mistake("slots swapped", "a) CANDIDATES=\"rootfs-a.ext4 rootfs-b.ext4 rootfs.ext4\"", "a) CANDIDATES=\"rootfs-b.ext4 rootfs-a.ext4 rootfs.ext4\""),
+    mistake("unknown slot means a", "*) log \"unknown slot\"; exit 2 ;;", "*) CANDIDATES=\"rootfs-a.ext4\" ;;", same="init has already refused an unknown choice"),
+    mistake("slot not remembered", "rootfs-a.ext4) echo a > /contents/musicOS/boot.default ;;", "rootfs-a.ext4) ;;"),
+    mistake("wrong slot remembered", "rootfs-a.ext4) echo a >", "rootfs-a.ext4) echo b >"),
+    mistake("p27 not made writable", "$BB mount -o remount,rw /opt3 2>/dev/null || log \"opt3 remount rw failed\"", ":"),
+    mistake("nothing cleaned up after an image without init", "trying next candidate\"\n            cleanup_newroot", "trying next candidate\"", same="try_rootfs cleans up before the next one"),
+    mistake("deletes the marker", "$BB rm -f /tmp/newroot.init /tmp/newroot.image", "$BB rm -f /tmp/newroot.init /tmp/newroot.image /contents/musicOS/boot.menu"),
+    mistake("restarts by itself", "log \"no usable rootfs for slot=$SLOT\"\nexit 1", "$BB reboot -n -f\nexit 1"),
+    mistake("losetup without -r", "losetup -r /dev/loop0", "losetup /dev/loop0"),
+    mistake("no /proc in the new system", "$BB mount -t proc proc $R/proc ||", "true ||"),
+    mistake("no /contents in the new system", "$BB mount -o bind /contents $R/contents 2>/dev/null", "true"),
+])
+
+in_file("bootui/bootui.c", "menu", mistakes=[
+    mistake("no 10 s limit", "QUIET_MS = 10000", "QUIET_MS = 1000000"),
+    mistake("no 60 s limit", "TOTAL_MS = 60000", "TOTAL_MS = 6000000"),
+    mistake("a reaction does not renew the limit", "if (ev->type == EV_KEY) reacted = 1;", ""),
+    mistake("any event renews the limit", "if (ev->type == EV_KEY) reacted = 1;", "reacted = 1;"),
+    mistake("the end of the time takes the selected entry", "if (deadline && now_ms() >= deadline) end_in_sony();", "if (deadline && now_ms() >= deadline) choose(sel);"),
+    mistake("the end of the time changes boot.default", "    write_choice(\"sony\");\n", "    write_choice(\"sony\");\n    write_default(2);\n"),
+    mistake("limit only in the menu itself", "if (deadline && now_ms() >= deadline) end_in_sony();", "if (mode == MODE_MENU && deadline && now_ms() >= deadline) end_in_sony();"),
+    mistake("limit also during UMS", "deadline = suspended ? 0 :", "(void)suspended; deadline ="),
+    mistake("no sign of life", "        sign_of_life(frames);\n", "        if (0) sign_of_life(frames);\n"),
+    mistake("sign of life never changes", "sign_of_life(frames);", "sign_of_life(1);"),
+    mistake("sign of life before the first frame", "#ifdef MUSICOS_DEVICE_A55\n    restart_limits();\n#endif\n    for (;;)", "#ifdef MUSICOS_DEVICE_A55\n    restart_limits(); sign_of_life(0);\n#endif\n    for (;;)"),
+    mistake("UMS without its flag", "write_tmp(UMS_FLAG, \"on\\n\") != 0", "0"),
+    mistake("UMS does not wait for init", change(("uint64_t until = now_ms() + INIT_BUSY_MS;\n", "uint64_t until = now_ms() + INIT_BUSY_MS;\n    if (until) goto go;\n"),
+           ("    if (unlink(\"/tmp/marker.ok\") != 0", "    go:\n    if (unlink(\"/tmp/marker.ok\") != 0"))),
+    mistake("UMS leaves marker.ok", "if (unlink(\"/tmp/marker.ok\") != 0 && errno != ENOENT)", "if (0)"),
+    mistake("a refused UMS leaves the flag", "            unlink(UMS_FLAG);\n            ums_status(\"internal storage is busy\");", "            ums_status(\"internal storage is busy\");"),
+    mistake("a failed UMS start leaves the flag", "blog(\"ums start failed: %s\", err);\n#ifdef MUSICOS_DEVICE_A55\n        unlink(UMS_FLAG);", "blog(\"ums start failed: %s\", err);\n#ifdef MUSICOS_DEVICE_A55"),
+    mistake("no \"stopping\"", "        write_tmp(UMS_FLAG, \"stopping\\n\");\n", ""),
+    mistake("flag gone before UMS is stopped", "        write_tmp(UMS_FLAG, \"stopping\\n\");\n", "        write_tmp(UMS_FLAG, \"stopping\\n\"); unlink(UMS_FLAG);\n"),
+    mistake("flag left after UMS", "        unlink(UMS_FLAG); /* last", "        /* last"),
+    mistake("60 s not renewed after UMS", "/init's again */\n        restart_limits();", "/init's again */"),
+    mistake("musicOS selected at first", "def = ITEM_SONY;", "def = 0;"),
+    mistake("eMMC: UMS page as on ZX300A", ums_page),
+    mistake("eMMC: only the text on the screen", "    int ly = UMS_SD_TOP + 64;\n", "    int ly = UMS_SD_TOP + 64;\n    draw_text(24, 420, \"Whole eMMC\", C_DIM, 2);\n"),
+    mistake("eMMC: small text on the screen", "    int ly = UMS_SD_TOP + 64;\n", "    int ly = UMS_SD_TOP + 64;\n    draw_text(24, 420, \"raw mmcblk0\", C_DIM, 1);\n"),
+    mistake("eMMC: together with the internal storage", "if (ums_ui.internal) ums_ui.emmc = 0;", "ums_ui.emmc = 1;"),
+    mistake("eMMC: together with the SD card", "        ums_ui.sd = !ums_ui.sd;\n", "        ums_ui.sd = !ums_ui.sd; ums_ui.emmc = 1;\n"),
+    mistake("eMMC: the button asks for it", "ums_start(ums_ui.internal, ums_ui.emmc,", "ums_start(ums_ui.internal, 1,"),
+])
+
+in_file("bootui/ums.c", "ums", mistakes=[
+    mistake("eMMC: not refused", "    if (emmc) { set_err(err, errlen, \"whole eMMC", "    if (0) { set_err(err, errlen, \"whole eMMC"),
+    mistake("eMMC: refused only on its own", "    if (emmc) { set_err(err, errlen, \"whole eMMC", "    if (emmc && !internal && !sd) { set_err(err, errlen, \"whole eMMC"),
+    mistake("eMMC: refused without a message", "{ set_err(err, errlen, \"whole eMMC not allowed on NW-A55\"); return -1; }", "return -1;"),
+    mistake("eMMC: refused after touching the gadget", "    if (emmc) { set_err(err, errlen, \"whole eMMC", "    if (emmc) { clear_luns(); set_err(err, errlen, \"whole eMMC"),
+    mistake("eMMC: refused after unmounting", "    if (emmc) { set_err(err, errlen, \"whole eMMC", "    if (emmc) { g_dropped_contents = 1; set_err(err, errlen, \"whole eMMC"),
+    mistake("eMMC: reported as available", "if (has_emmc) *has_emmc = 0;", "if (has_emmc) *has_emmc = 1;"),
+])
+
+in_file("initramfs/build.sh", "build", mistakes=[
+    mistake("unknown DEVICE accepted", "    *) die \"unknown DEVICE '$DEVICE': a55, zx300a or wm1a\" ;;\n", "    *) ;;\n"),
+    mistake("empty DEVICE accepted", "[ -n \"${DEVICE+set}\" ]", "[ -n \"${DEVICE:-}\" ]"),
+    mistake("panel height of WM1A accepted", "[ \"${PANEL_H:-800}\" = 800 ] || die", "[ \"${PANEL_H:-800}\" = 800 ] || echo"),
+    mistake("shared output folder", "OUT=${OUT:-\"$HERE/out/a55\"}", ":"),
+    mistake("old image left behind", "    rm -f \"$OUT/boot-initramfs.img\" \"$OUT/boot-initramfs-16m.img\"\n", ""),
+    mistake("scripts not checked", "[ \"$DEVICE\" != a55 ] || check_a55_scripts", ":"),
+    mistake("syntax not checked", "|| die \"syntax error in $s, found by $shell\"", "|| :"),
+    mistake("syntax checked in init only", "            $shell -n \"$s\"", "            [ $f != init ] || $shell -n \"$s\""),
+    mistake("first line not checked", "[ \"$(head -n 1 \"$s\")\" = \"#!/sbin/busybox sh\" ] ||", "true ||"),
+    mistake("missing script not noticed", "[ -s \"$s\" ] || die \"missing or empty: $s\"", "[ -s \"$s\" ] || continue"),
+    mistake("menu.sh not in the list", "A55_FILES=\"init menu.sh start-musicos.sh\"", "A55_FILES=\"init start-musicos.sh\""),
+    mistake("base ramdisk not checked", "    check_a55_root\n", ""),
+    mistake("init.real may be empty", "&& [ -s \"$r/init.real\" ] ||", "||"),
+    mistake("init.real may be a link", "&& [ ! -L \"$r/init.real\" ]", ""),
+    mistake("our init as init.real", "    ! grep -q 'init\\.real' \"$r/init.real\" ||", "    true ||"),
+    mistake("busybox may be a link", "&& [ ! -L \"$r/sbin/busybox\" ]", ""),
+    mistake("busybox not executable", "&& [ -x \"$r/sbin/busybox\" ] ||", "||"),
+    mistake("commands not checked", "die \"/sbin/busybox does not fit", "echo \"/sbin/busybox does not fit"),
+    mistake("only the commands of init checked", "check \"$r/sbin/busybox\" $A55_FILES)", "check \"$r/sbin/busybox\" init)"),
+    mistake("boot.sh and bootshow stay", "    rm -f \"$BUILD/root/boot.sh\" \"$BUILD/root/bootshow\"\n", ""),
+    mistake("bootshow built for A55 too", "if [ \"$DEVICE\" != a55 ]; then\n    \"$ZIG\"", "if true; then\n    \"$ZIG\""),
+    mistake("the authors' files instead of root-a55", "cp \"$HERE/root-a55/$f\" \"$BUILD/root/$f\"", "cp \"$HERE/root/init\" \"$BUILD/root/$f\""),
+    mistake("scripts not executable", "        chmod 755 \"$BUILD/root/$f\"\n", "        chmod 644 \"$BUILD/root/$f\"\n"),
+    mistake("menu for ZX300A", "CROSS_CC=\"$CC\" PANEL_H=\"$PANEL_H\"\n", "CROSS_CC=\"$CC\" PANEL_H=\"$PANEL_H\" DEVICE=zx300a\n"),
+    mistake("ramdisk not compared", "if [ \"$DEVICE\" = a55 ]; then\n    MKBOOT_A55=--a55\n", "if [ \"$DEVICE\" = a55 ]; then MKBOOT_A55=--a55; fi\nif false; then\n"),
+    mistake("a different ramdisk does not stop the build", "die \"the ramdisk is not", "echo \"the ramdisk is not"),
+    mistake("mkboot without --a55", "    MKBOOT_A55=--a55\n", ""),
+    mistake("no -R 0:0", " -R 0:0", ""),
+])
+
+in_file("initramfs/mkboot.py", "build", mistakes=[
+    mistake("p8 not checked", "    if a55:\n        ramdisk_at(data, \"original p8\")\n", "", same="the check of the finished image finds it"),
+    mistake("finished image not checked", "            check_finished(data, rd, out, out16)\n", "            pass\n"),
+    mistake("bad image stays on the disk", "            os.remove(out)\n            os.remove(out16)\n", ""),
+    mistake("gzip not checked", "if data[start + MTK_SIZE:start + MTK_SIZE + 3] != b\"\\x1f\\x8b\\x08\":", "if False:"),
+    mistake("magic not checked", "if head[:4] != MTK_MAGIC:", "if False:"),
+    mistake("ROOTFS not checked", "if head[8:40].split(b\"\\0\")[0] != b\"ROOTFS\":", "if False:"),
+    mistake("kernel size not compared", "if data[8:12] != stock[8:12] or ", "if "),
+    mistake("kernel not compared", " or data[page:start] != stock[page:page + kernel_size].ljust(start - page, b\"\\0\"):", ":"),
+    mistake("size in the Android header not checked", "if in_header != MTK_SIZE + len(rd) or in_mtk", "if in_mtk"),
+    mistake("size in the MediaTek header not checked", " or in_mtk != len(rd):", ":"),
+    mistake("header not compared", "if data[:16] + data[20:page] != stock[:16] + stock[20:page]:", "if False:"),
+    mistake("rest of the MediaTek header not compared", "if data[start + 8:body] != stock[start + 8:body]:", "if False:"),
+    mistake("ramdisk not compared", "if data[body:body + len(rd)] != rd or data", "if data"),
+    mistake("padding after the ramdisk not checked", " or data[body + len(rd):].strip(b\"\\0\"):", ":"),
+    mistake("16 MiB file not checked", "if len(data) > LIMIT or open(out16", "if False and open(out16"),
+])
+
+in_file("initramfs/ramdisk-a55.py", "build", mistakes=[
+    mistake("data after gzip", "if unzip.unused_data.strip(b\"\\0\"):", "if False:"),
+    mistake("gzip cut off", "if not unzip.eof:", "if False:"),
+    mistake("data after the archive", "if c[p:].strip(b\"\\0\"):", "if False:"),
+    mistake("a name twice", "if name in entries:", "if False:"),
+    mistake("a p8 that was used before", "for name in (\"init.real\", \"bootui\") + START_FILES[1:]:", "for name in ():"),
+    mistake("rights of the root folder", "if root and root.rights != 0o755:", "if False:"),
+    mistake("deleted files not listed", "        print(f\"    deleted  {name}\")\n", ""),
+    mistake("owners not listed", "print(\"    %d:%d -> 0:0", "(\"    %d:%d -> 0:0"),
+    mistake("missing files", "return [\"missing\"]", "return []"),
+    mistake("additional files", "return [\"not in the original\"]", "return []"),
+    mistake("file type", "if want.type != have.type:", "if False:"),
+    mistake("rights", "if want.rights != have.rights and want.type != 0o12:", "if False:"),
+    mistake("rights of links count", " and want.type != 0o12:", ":"),
+    mistake("owners", "if have.owner != (0, 0):", "if False:"),
+    mistake("device numbers", "if want.device != have.device:", "if False:"),
+    mistake("contents", "if want.data != have.data:", "if False:"),
+    mistake("hard links", "if (want.group or {name}) != (have.group or {name}):", "if False:"),
+    mistake("only the first difference", "print(\"\\n\".join(bad) if bad", "print(bad[0] if bad"),
+    mistake("exit code always 0", "return 1 if bad else 0", "return 0"),
+    mistake("init.real with Sony's rights", "sony.type << 12 | 0o700", "sony.mode"),
+])
+
+in_file("initramfs/busybox-needs.py", "build", mistakes=[
+    mistake("a missing command is no error", "            bad = 1\n    # Without", "            bad = 0\n    # Without"),
+    mistake("any word instead of the list", "    return {s.decode() for s in best}", "    return {s.decode() for s in open(path, \"rb\").read().split(b\"\\0\") if word.match(s)}"),
+    mistake("everything optional", "OPTIONAL = {\"usleep\"}", "OPTIONAL = {\"usleep\", \"sync\", \"umount\"}"),
+    mistake("usleep required", "OPTIONAL = {\"usleep\"}", "OPTIONAL = set()"),
+    mistake("a command without $BB accepted", "file=sys.stderr)\n                    bad = 1", "file=sys.stderr)"),
+    mistake("a file without a list accepted", "        sys.exit(f\"cannot find the list of commands in {path}\")", "        return {\"cat\"}"),
+    mistake("only the first command of a line", "for m in call.finditer(line):", "for m in list(call.finditer(line))[:1]:"),
+    mistake("lines with a # in them skipped", "line.lstrip().startswith(\"#\")", "\"#\" in line"),
+])
+
+in_file("initramfs/root-a55/init", "sh", mistakes=[
+    mistake("menu limit too long", "MENU=90", "MENU=9000", cases="c_menu_endless"),
+    mistake("mount not repeated", "        [ $n -lt $IO ] || return 1\n        $BB sleep 1", "        return 1\n        $BB sleep 1", cases="c_contents_(late|second|fails)"),
+    mistake("mount repeated without a pause", "        [ $n -lt $IO ] || return 1\n        $BB sleep 1\n", "        [ $n -lt $IO ] || return 1\n", cases="c_contents_(late|second|fails)"),
+    mistake("mount repeated for ever, no limit", "limit $IO look_for_marker", "limit 9000 look_for_marker", cases="c_(step3_hang|contents)"),
+    mistake("mount repeated only twice", "[ $n -lt $IO ] || return 1", "[ $n -lt 2 ] || return 1", cases="c_contents_(late|second|fails)"),
+    mistake("a failed mount restarts", "*) to_sony \"/contents not usable\" ;;", "*) $BB reboot -n -f ;;", cases="c_contents"),
+    # Start mode
+    mistake("any boot_mode is a normal start", "\"boot_mode=0 icx_boot_option=0 bootreason=power_key\")", "\"boot_mode=\"*\" icx_boot_option=0 bootreason=power_key\")", cases="c_mode"),
+    mistake("any icx_boot_option is a normal start", "\"boot_mode=0 icx_boot_option=0 bootreason=power_key\")", "\"boot_mode=0 icx_boot_option=\"*\" bootreason=power_key\")", cases="c_option"),
+    mistake("any bootreason is a normal start", "\"boot_mode=0 icx_boot_option=0 bootreason=power_key\")", "\"boot_mode=0 icx_boot_option=0 bootreason=\"*)", cases="c_reason"),
+    mistake("start mode ignored", "    limit $IO log_start_mode\n    to_sony \"start mode\"\n", "    :\n", cases="c_(mode|option|reason)"),
+    mistake("start mode not logged", "    limit $IO log_start_mode\n", "", cases="c_mode"),
+    mistake("whole command line in the log", "say \"$($BB date) $MODE\"", "say \"$($BB date) $MODE $($BB cat /proc/cmdline)\"", cases="c_mode"),
+    # Restart only with a confirmed marker
+    mistake("step 2 restarts", "    to_sony \"start mode\"\n", "    $BB reboot -n -f; $BB sleep 99\n", cases="c_(mode|option|reason)"),
+    mistake("step 4 restarts", "confirm_marker || to_sony \"marker cannot be kept\"", "confirm_marker || { $BB reboot -n -f; $BB sleep 99; }", cases="c_(no_marker_possible|step4_hang)"),
+    mistake("step 4 shows the menu anyway", "confirm_marker || to_sony \"marker cannot be kept\"", "confirm_marker || echo ok > $CONFIRMED", cases="c_(no_marker_possible|step4_hang)"),
+    mistake("gives up without looking at the marker", "    [ -e $CONFIRMED ] || to_sony \"$*, marker not confirmed\"\n", "", cases="c_ums"),
+    mistake("watchdog restarts without a marker", "[ $quiet -ge $QUIET ] && [ -e $CONFIRMED ] || continue", "[ $quiet -ge $QUIET ] || continue", cases="c_ums_init_hangs"),
+    # The marker
+    mistake("marker not read back", "    mount_contents && [ -e $MARKER ]\n", "    mount_contents\n", cases="c_no_marker_possible"),
+    mistake("marker read from memory", "    while mounted /contents; do\n", "    while false; do\n", cases="c_no_marker_possible"),
+    mistake("empty marker does not count", "[ ! -e $MARKER ] || return 3", "[ ! -s $MARKER ] || return 3", cases="c_(choose_sony|marker)"),
+    mistake("boot.once ignored", "[ \"$($BB cat /contents/musicOS/boot.once 2>/dev/null | $BB tr -d '\\r\\n')\" != sony ] || return 3\n", "return 0\n", cases="c_once"),
+    mistake("marker never removed", "    $BB rm -f $MARKER\n", "    :\n", cases="c_(choose_sony|marker)"),
+    mistake("shutdown leaves the marker", "    limit $IO remove_marker\n    stop_processes\n", "    stop_processes\n", cases="c_shutdown"),
+    # Limits
+    mistake("limit without an end", "        [ $left -gt 0 ] || return 124\n", "", cases="c_(step._hang|log_hang)"),
+    mistake("reading the marker without a limit", "limit $IO write_marker", "limit 9000 write_marker", cases="c_(step4|sync)_hang"),
+    mistake("removing the marker without a limit", "    limit $IO remove_marker\n    to_sony", "    limit 9000 remove_marker\n    to_sony", cases="c_rm_hang"),
+    mistake("logging the start mode without a limit", "limit $IO log_start_mode", "limit 9000 log_start_mode", cases="c_(step2|log)_hang"),
+    mistake("unmounting without a limit", "limit $IO drop_mount \"$top\"", "limit 9000 drop_mount \"$top\"", cases="c_umount_hang"),
+    mistake("no limit for the first frame", "[ $quiet -lt $FIRST_FRAME ] ||", "true ||", cases="c_first_frame"),
+    mistake("no limit for a frozen menu", "[ $quiet -lt $FROZEN ] ||", "true ||", cases="c_menu_freezes"),
+    mistake("no limit for stopping UMS", "[ $stopping -lt $UMS_STOP ] ||", "true ||", cases="c_ums_stop_hangs"),
+    mistake("no limit for the image", "limit $IMAGE $BB sh", "limit 9000 $BB sh", cases="c_image_hang"),
+    # UMS
+    mistake("limits go on during UMS", "        if [ -e $UMS ]; then # no limits", "        if false; then # no limits", cases="c_ums"),
+    mistake("marker not written again after UMS", "            confirm_marker || [ -e $UMS ] ||", "            echo ok > $CONFIRMED || [ -e $UMS ] ||", cases="c_ums"),
+    # The watchdog and kernel.panic
+    mistake("no watchdog", "watchdog < / &", "$BB sleep 9999 < / &", cases="c_init_hangs"),
+    mistake("watchdog not stopped for Sony", everywhere("stop_processes || dirty=1", "stop_processes \"$DOG\" || dirty=1"), cases="c_(watchdog_immortal|restart_dead)"),
+    mistake("watchdog not stopped for musicOS", everywhere("stop_processes || return 1", "stop_processes \"$DOG\" || return 1"), cases="c_(watchdog_immortal|choose_music)"),
+    mistake("kernel.panic not set", "echo 10 > /proc/sys/kernel/panic\n", "", cases="c_init_dies"),
+    mistake("kernel.panic not restored", "    [ -z \"$PANIC\" ] || echo \"$PANIC\" > /proc/sys/kernel/panic\n", "", cases="c_restart_dead"),
+    # The choice
+    mistake("exit code of the menu ignored", "[ \"$MENU_RC\" = 0 ] || give_up", "true || give_up", cases="c_bootui_ends"),
+    mistake("unknown choice means musicOS", "*) give_up \"no valid choice\" ;;", "*) CHOICE=a ;;", cases="c_bootui_ends"),
+    mistake("choice not checked", "*) give_up \"no valid choice\" ;;", "*) ;;", cases="c_bootui_ends", same="start-musicos.sh refuses an unknown slot"),
+    # Cleaning up before Sony or musicOS start
+    mistake("mounts left for Sony", "    drop_mounts || dirty=1\n", "", cases="c_(mode|restart_dead)"),
+    mistake("processes left for Sony", everywhere("    stop_processes || dirty=1\n", ""), cases="c_(mode|restart_dead)"),
+    mistake("USB left on for Sony", "    [ ! -e $UMS ] || limit 30 stop_usb\n", "", cases="c_ums"),
+    mistake("dirty state does not stop Sony", "    [ -z \"$dirty\" ] || [ -z \"$confirmed\" ] || wait_for_user\n", "", cases="c_restart_dead"),
+    mistake("processes left for musicOS", everywhere("stop_processes || return 1", ":"), cases="c_(watchdog_immortal|choose_music)"),
+])
+
+in_file("br2-external/board/musicos/a55/S00a55-trial", "trial", cases="c_trial$", mistakes=[
+    mistake("counter not in the background", "start) count & ;;", "start) count ;;"),
+    mistake("counter never starts", "start) count & ;;", "start) ;;"),
+    mistake("does not count", "while [ $left -gt 0 ]; do", "while [ $left -gt 9999 ]; do"),
+    mistake("299 s instead of 300", "TRIAL=300", "TRIAL=299"),
+    mistake("sync without a limit", "( sync; reboot -n -f ) &", "sync; reboot -n -f &", cases="c_trial_(sync|all)_hangs$"),
+    mistake("no sync", "( sync; reboot -n -f ) &", "reboot -n -f &"),
+    mistake("second reboot blocks", "\t\treboot -n -f &\n", "\t\treboot -n -f\n", cases="c_trial_(reboot|all)"),
+    mistake("no second reboot", "\t\treboot -n -f &\n", "", cases="c_trial_(sync|all)_hangs$"),
+    mistake("no -n", "\t\treboot -n -f &\n", "\t\treboot -f &\n", cases="c_trial_(sync|all)_hangs$"),
+    mistake("no sysrq", "\t\techo b > /proc/sysrq-trigger\n", "", cases="c_trial_(reboot|all)"),
+    mistake("no EXIT trap", "\ttrap 'echo b > /proc/sysrq-trigger' EXIT\n", "", cases="c_trial_counter_dies$"),
+    mistake("signals not ignored", "\ttrap '' HUP INT QUIT TERM\n", "", cases="c_trial_signals$"),
+    mistake("input and output of rcS kept", "[ ! -c /dev/null ] || exec < /dev/null > /dev/null 2>&1", ":"),
+    mistake("no oom protection", "\techo -1000 > /proc/self/oom_score_adj\n", ""),
+    mistake("no wake lock", "\techo $LOCK > /sys/power/wake_lock\n", ""),
+    mistake("wake lock stays", "\techo $LOCK > /sys/power/wake_unlock\n", "", cases="c_trial_confirmed$"),
+    mistake("a confirmation looks like a crash", "\ttrap - EXIT\n", "", cases="c_trial_confirmed$"),
+    mistake("the counter does not look for a confirmation", "\t\t[ ! -e $OK ] || confirmed\n", "", cases="c_trial_confirmed$"),
+    mistake("a missing marker counts as confirmed", "\t\t[ ! -e $OK ] || confirmed\n", "\t\t[ ! -e $OK ] || confirmed\n\t\t[ ! -e /contents/musicOS ] || [ -e $MARKER ] || confirmed\n", cases="c_trial_marker_deleted$"),
+    mistake("the counter deletes the marker", "\tsay \"not confirmed, restart\"\n", "\tsay \"not confirmed, restart\"\n\trm -f $MARKER\n", cases="c_trial$|c_trial_file$"),
+    mistake("a file on /contents kept open", "\tleft=$TRIAL\n", "\tleft=$TRIAL\n\texec 9< /contents/.\n", cases="c_trial$|c_trial_file$"),
+    mistake("seconds left not written", "\t\techo $left > $LEFT # fails until /run is mounted\n", ""),
+    mistake("stop ends the counter", "stop) ;;", "stop) echo ok > $OK ;;"),
+    mistake("mount of /contents not checked", "contents_mounted || { say \"/contents is not mounted\"; return 1; }", ":", cases="c_trial_refused '/contents is not", same="the last check in remove_marker finds it"),
+    mistake("no sync when confirming", "\tmv -f $MARKER $DONE || return 1\n\tsync\n", "\tmv -f $MARKER $DONE || return 1\n", cases="c_trial_confirmed$|c_trial_refused"),
+    mistake("marker read from memory", "\techo 3 > /proc/sys/vm/drop_caches || return 1\n", "", cases="c_trial_refused '(writes|sync)"),
+    mistake("marker still there, accepted", "\tcase $names in *\" ${MARKER##*/} \"*) return 1 ;; esac\n", "", cases="c_trial_refused 'writes"),
+    mistake("unreadable folder accepted", "\tcase $names in *\" ${DONE##*/} \"*) ;; *) return 1 ;; esac\n", "", cases="c_trial_refused 'the folder"),
+    mistake("confirming without a limit", "\tremove_marker < / &\n", "\tremove_marker < /\n", cases="c_trial_refused '(sync|renaming)"),
+    mistake("always successful", "\t\t\treturn 1\n\t\tfi", "\t\t\treturn 0\n\t\tfi", cases="c_trial_refused"),
+    mistake("marker not put back", "\t\t\tput_marker_back < / &\n", "", cases="c_trial_refused"),
+    # A confirmation at the very end of the time
+    mistake("the counter does not look at the last word", "\t[ ! -e $END ] || confirmed\n", "", cases="c_trial_last"),
+    mistake("the restart does not take the last word", "if [ $left -eq 1 ]; then ln -s restart $END & fi", ":", cases="c_trial_last"),
+    mistake("the last word blocks the counter", "ln -s restart $END & fi", "ln -s restart $END; fi", cases="c_trial_last_word"),
+    mistake("any last word is a confirmation", "\t[ ! -e $END ] || confirmed\n", "\t[ ! -h $END ] || confirmed\n", cases="c_trial_last"),
+    mistake("confirmed although the last word was taken", "ln -s $END.ok $END || { put_marker_back; return 1; }", "ln -s $END.ok $END", cases="c_trial_last"),
+    mistake("too late is not noticed", "too_late() { [ -h $END ] && [ ! -e $END ]; }", "too_late() { false; }", cases="c_trial_last"),
+])
+
+in_file("br2-external/board/musicos/post-build.sh", "profile", mistakes=[
+    mistake("no counter in the image", "\tinstall -m 0755 \"$BOARD_DIR/a55/S00a55-trial\" \"$TARGET_DIR/etc/init.d/S00a55-trial\"\n", "\t:\n"),
+    mistake("counter as S99", "\"$TARGET_DIR/etc/init.d/S00a55-trial\"\nelse", "\"$TARGET_DIR/etc/init.d/S99a55-trial\"\nelse"),
+    mistake("counter not executable", "install -m 0755 \"$BOARD_DIR/a55", "install -m 0644 \"$BOARD_DIR/a55"),
+    mistake("counter stays for ZX300A", "\trm -f \"$TARGET_DIR/etc/init.d/S00a55-trial\"\n", "\t:\n"),
+    mistake("counter for ZX300A too", "\trm -f \"$TARGET_DIR/etc/init.d/S00a55-trial\"\n", "\tinstall -m 0755 \"$BOARD_DIR/a55/S00a55-trial\" \"$TARGET_DIR/etc/init.d/S00a55-trial\"\n"),
+])
+
+in_file("player/frontends/lvgl/page/trial_state.c", "state", mistakes=[
+    mistake("confirms while covered", "s->online && s->visible && s->view.active", "s->online && s->view.active"),
+    mistake("confirms without the daemon", "s->mode == TRIAL_FULL && s->online && s->visible", "s->mode == TRIAL_FULL && s->visible"),
+    mistake("confirms from the bar", "return s->mode == TRIAL_FULL && s->online", "return s->online"),
+    mistake("confirms after the end of the time", "!s->view.ending && !s->view.saving && !s->waiting", "!s->view.saving && !s->waiting"),
+    mistake("confirms while saving", "!s->view.ending && !s->view.saving && !s->waiting", "!s->view.ending && !s->waiting"),
+    mistake("confirms again before the answer", "!s->view.saving && !s->waiting;\n}\n\nint trial_state_can_check", "!s->view.saving;\n}\n\nint trial_state_can_check"),
+    mistake("check first while saving", "return s->mode == TRIAL_FULL && !s->view.saving && !s->waiting;", "return s->mode == TRIAL_FULL && !s->waiting;"),
+    mistake("check first right after confirming", "return s->mode == TRIAL_FULL && !s->view.saving && !s->waiting;", "return s->mode == TRIAL_FULL && !s->view.saving;"),
+    mistake("old frames are proof", "    s->commits = commits;       /* older frames prove nothing */\n", ""),
+    mistake("an empty view after connecting means confirmed", "s->online = online && v->present;", "s->online = online;"),
+    mistake("the last minute opens nothing", "if (s->mode == TRIAL_BAR) open_full(s, commits, now);", ""),
+    mistake("the last minute opens again and again", "                s->last_minute = 1;\n", ""),
+    mistake("the last minute a second late", "v->left <= TRIAL_LAST_S", "v->left < TRIAL_LAST_S"),
+    mistake("an unknown time is the last minute", "v->left >= 0 && v->left <=", "v->left <="),
+    mistake("no result screen", "            s->mode = TRIAL_RESULT;\n", "            s->mode = TRIAL_NONE;\n"),
+    mistake("the result never goes away", "now - s->result_at >= TRIAL_RESULT_MS", "0"),
+    mistake("no answer is no error", "            s->refused = 1;\n", ""),
+    mistake("waits for ever", "now - s->asked_at >= TRIAL_ANSWER_MS", "0"),
+    mistake("waits although it is saving", "if (s->view.saving || !s->view.active) {", "if (!s->view.active) {"),
+    mistake("old error after a successful try", "    if (s->view.saving) s->refused = 0;\n", ""),
+    mistake("hold goes on while covered (key)", "        if (!s->key.fired) hold_release(&s->key);\n", ""),
+    mistake("hold goes on while covered (finger)", "        if (!s->touch.fired) hold_release(&s->touch);\n", ""),
+    mistake("counts anew after confirming (finger; for the key play_down does the same)", "if (!s->touch.fired) hold_release(&s->touch);", "hold_release(&s->touch);"),
+    mistake("finger does not confirm", "hold_fire(&s->key, now) || hold_fire(&s->touch, now)", "hold_fire(&s->key, now)"),
+    mistake("key does not confirm", "hold_fire(&s->key, now) || hold_fire(&s->touch, now)", "hold_fire(&s->touch, now)"),
+    mistake("a second hold confirms right after the first", "        s->key.fired = s->key.down;\n        s->touch.fired = s->touch.down;\n", ""),
+    mistake("reports without new frames", "if (commits != s->commits) {", "{"),
+    mistake("reports a covered screen", "if (s->mode == TRIAL_FULL && s->visible) {\n        if (now", "if (s->mode == TRIAL_FULL) {\n        if (now"),
+    mistake("asks for no frame", "            todo |= TRIAL_DO_REDRAW;\n", ""),
+    mistake("does not take the report back", "            todo |= TRIAL_DO_HIDDEN;\n", ""),
+    mistake("reports too rarely", "now - s->report_at >= TRIAL_REPORT_MS", "now - s->report_at >= 5 * TRIAL_REPORT_MS"),
+    mistake("no KEY_ENTER", "keycode == 28 /* KEY_ENTER */ || ", ""),
+    mistake("no KEY_PLAYPAUSE", "keycode == 164 /* KEY_PLAYPAUSE */ ||", ""),
+    mistake("no KEY_PLAY", " ||\n           keycode == 207 /* KEY_PLAY */", ""),
+    mistake("release does not cancel", "        hold_release(&s->key);\n        return ours;\n", "        return ours;\n"),
+    mistake("key repeat starts over", "    if (s->play_down) return ours;      /* key repeat */\n", ""),
+    mistake("Play belongs to the screen when it is a bar", "if (s->mode != TRIAL_FULL || !s->visible) return 0;", "if (s->mode == TRIAL_NONE) return 0;"),
+    mistake("covering does not give Play back", "if (s->mode != TRIAL_FULL || !s->visible) return 0;", "if (s->mode != TRIAL_FULL) return 0;"),
+    mistake("release of Play reaches the player", "    s->play_ours = 1;\n", ""),
+    mistake("keys taken away keep holding", "void trial_state_keys_lost(TrialState *s) {\n    s->play_down = s->play_ours = 0;\n    hold_release(&s->key);", "void trial_state_keys_lost(TrialState *s) {\n    s->play_down = s->play_ours = 0;"),
+    mistake("keys taken away: Play stays pressed", "void trial_state_keys_lost(TrialState *s) {\n    s->play_down = s->play_ours = 0;", "void trial_state_keys_lost(TrialState *s) {"),
+    mistake("folding to the bar does not cancel the hold", "    s->mode = TRIAL_BAR;\n    drop_holds(s);", "    s->mode = TRIAL_BAR;"),
+    mistake("a tap on the bar does not open", "if (s->mode == TRIAL_BAR) s->mode = TRIAL_FULL;", "if (0) ;"),
+    mistake("progress without the key of the daemon", "return s->view.hold > p ? (int)s->view.hold : p;", "return p;"),
+    mistake("old seconds without a connection", "int t = s->online ? (int)s->view.left : -1;", "int t = (int)s->view.left;"),
+    mistake("an error hides the end of the time", "    if (s->view.ending) return TRIAL_MSG_ENDING;\n", ""),
+    mistake("no warning about the counter", "    if (!s->view.timer_ok) return TRIAL_MSG_NO_TIMER;\n", ""),
+    mistake("no message about an error", "if (s->view.failed || s->refused)", "if (s->refused)"),
+])
+
+in_file("player/shared/hold.h", "state", mistakes=[
+    mistake("3 s are 2.5 s", "#define TRIAL_HOLD_MS 3000u", "#define TRIAL_HOLD_MS 2500u"),
+    mistake("3 s are 3.5 s", "#define TRIAL_HOLD_MS 3000u", "#define TRIAL_HOLD_MS 3500u"),
+    mistake("repeat starts over", "    if (h->down) return;        /* key repeat must not start over */\n", ""),
+    mistake("confirms again and again", "    h->fired = 1;\n", ""),
+    mistake("a newer time is 49 days", "return t > INT32_MAX ? 0 : t;", "return t;"),
+])
+
+in_file("player/daemon/core/trial.c", "daemon", mistakes=[
+    mistake("a newer report of the screen is 49 days", "ms_since(now, g_shown_ms)", "(uint32_t)(now - g_shown_ms)"),
+    mistake("a newer save is 49 days", "ms_since(now, g_saving_ms)", "(uint32_t)(now - g_saving_ms)"),
+    mistake("no ok file means confirmed", "file_path(p, sizeof(p), \"ok\") && stat(p, &st) != 0;", "file_path(p, sizeof(p), \"ok\") && stat(p, &st) == 0;"),
+    mistake("USB allowed", "int trial_blocks_ums(void) { return trial_active(); }", "int trial_blocks_ums(void) { return 0; }"),
+    mistake("an empty time file is 0", "return end == b || v < 0 || v > 86400 ? last : (int)v;", "return v < 0 || v > 86400 ? last : (int)v;"),
+    mistake("negative time", "end == b || v < 0 || v > 86400", "end == b || v > 86400"),
+    mistake("time without an upper limit", "end == b || v < 0 || v > 86400", "end == b || v < 0"),
+    mistake("end of the time unknown", "return lstat(p, &st) == 0 && stat(p, &st) != 0;", "return 0;"),
+    mistake("the entry of the confirmation is a restart", "return lstat(p, &st) == 0 && stat(p, &st) != 0;", "return lstat(p, &st) == 0;"),
+    mistake("an old report is enough", "return g_shown && ms_since(now, g_shown_ms) < TRIAL_SHOWN_MS;", "return g_shown;"),
+    mistake("a dark screen does not take the report back", "    if (!screen_on) g_shown = 0;\n", ""),
+    mistake("hold survives the confirmation", "        memset(s, 0, sizeof(*s));\n        hold_release(&g_hold);", "        memset(s, 0, sizeof(*s));"),
+    mistake("counter always fine", "s->timer_ok = still < (s->ending ? TRIAL_END_MS : TRIAL_STALL_MS);", "s->timer_ok = 1;"),
+    mistake("warning right after the end of the time", "(s->ending ? TRIAL_END_MS : TRIAL_STALL_MS)", "TRIAL_STALL_MS"),
+    mistake("end of the time only from the entry", "restart_begun() || (left >= 0 && left <= 1 && still > 1500)", "restart_begun()"),
+    mistake("end of the time already at 1 s", " && still > 1500)", ")"),
+    mistake("script ended without a result, still saving", "    if (s->saving && !running)\n        end_saving(1);\n    else if", "    if"),
+    mistake("saving without a limit", "ms_since(now, g_saving_ms) >= TRIAL_SAVE_MS", "0"),
+    mistake("failure hidden", "    g_snap.failed = failed;\n", ""),
+    mistake("hold without a visible screen", "    if (g_hold.down && !shown_now(now)) hold_release(&g_hold);\n", ""),
+    mistake("hold in the daemon does not confirm", "        (void)trial_confirm(now);\n", ""),
+    mistake("second script while saving", "    if (g_snap.saving) return TRIAL_STARTED;\n", ""),
+    mistake("confirms without the screen", "    if (!shown_now(now)) return TRIAL_NOT_SHOWN;\n", ""),
+    mistake("confirms after the end", "    if (restart_begun()) return TRIAL_TOO_LATE;\n", ""),
+    mistake("no script means success", "        g_snap.failed = 1;\n        return TRIAL_NO_SCRIPT;", "        return TRIAL_STARTED;"),
+    mistake("Play not taken", "        g_swallow = 0;\n        hold_release(&g_hold);\n        return ours;", "        g_swallow = 0;\n        hold_release(&g_hold);\n        return 0;"),
+    mistake("Play taken without the screen", "if (!trial_active() || !shown_now(now)) return 0;", "if (!trial_active()) return 0;"),
+    mistake("Play taken after confirming", "if (!trial_active() || !shown_now(now)) return 0;", "if (!shown_now(now)) return 0;"),
+    mistake("release of Play does not cancel", "        g_swallow = 0;\n        hold_release(&g_hold);", "        g_swallow = 0;"),
+    mistake("a hanging script blocks the next try", "        if (slot == ASIDE) return -1;\n", "        return -1;\n"),
+    mistake("script called with another command", "g_script, \"confirm\", NULL", "g_script, \"start\", NULL"),
+    mistake("finished script still running", "    if (waitpid(g_pid, &st, WNOHANG) == 0) return 1;\n", "    if (waitpid(g_pid, &st, WNOHANG) == 0 || 1) return 1;\n"),
+    mistake("not busy while saving", "return g_snap.saving || g_hold.down;", "return g_hold.down;"),
+    mistake("change of state not reported", "    return memcmp(&old, s, sizeof(old)) != 0;\n}\n\nvoid trial_snapshot", "    return 0;\n}\n\nvoid trial_snapshot"),
+    mistake("confirmation not reported", "        g_seen = 1;\n        return memcmp(&old, s, sizeof(old)) != 0;", "        g_seen = 1;\n        return 0;"),
+])
+
+in_file("player/frontends/lvgl/page/trial.c", "ui", mistakes=[
+    mistake("pressing the button does nothing", "lv_event_get_code(e) == LV_EVENT_PRESSED", "0"),
+    mistake("finger slid off the button", "    lv_obj_add_event_cb(t->hold, hold_cb, LV_EVENT_PRESS_LOST, t);\n", ""),
+    mistake("released button keeps holding", "    lv_obj_add_event_cb(t->hold, hold_cb, LV_EVENT_RELEASED, t);\n", ""),
+    mistake("a tap does not close the result", "    lv_obj_add_event_cb(ov, tap_cb, LV_EVENT_CLICKED, t);\n", ""),
+    mistake("a toast counts as covering", "            lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE)) return 1;", "            1) return 1;"),
+    mistake("a dark screen counts", "int visible = panel_on && ", "int visible = "),
+    mistake("the shutdown window does not cover", "!hidden_by_younger(t->overlay) &&\n                  ", ""),
+    mistake("the volume does not cover", " &&\n                  !hidden_by_younger(lv_obj_get_parent(t->overlay))", ""),
+    mistake("screen below another page", "            lv_obj_move_foreground(t->overlay);\n", ""),
+    mistake("opening closes nothing", "            t->hooks.opened(t->hooks.ctx);\n", ""),
+    mistake("screen never visible", "        show(t->overlay, open);\n", ""),
+    mistake("no bar", "    draw_bar(t);\n", ""),
+    mistake("bar without the warning about the counter", "if (trial_state_msg(&t->st) == TRIAL_MSG_NO_TIMER)\n            snprintf", "if (0)\n            snprintf"),
+    mistake("bar stays with the full screen", "if (t->st.mode == TRIAL_BAR) {\n        char time", "if (t->st.mode != TRIAL_NONE) {\n        char time"),
+    mistake("daemon not told to confirm", "    if (todo & TRIAL_DO_CONFIRM) t->hooks.confirm(t->hooks.ctx);\n", ""),
+    mistake("always reported as visible", "(todo & TRIAL_DO_SHOWN) != 0);", "1);"),
+    mistake("a tap on the bar does nothing", "if (t && t->st.mode == TRIAL_BAR) trial_state_tap(&t->st);", "(void)t;"),
+    mistake("frame not redrawn", "    if (todo & TRIAL_DO_REDRAW) lv_obj_invalidate(t->clock);\n", ""),
+    mistake("button visible with the result", "    show(t->hold, full);\n", "    show(t->hold, 1);\n"),
+    mistake("check first always visible", "show(t->check, trial_state_can_check(&t->st));", "show(t->check, 1);"),
+    mistake("progress bar does not move", "        lv_obj_set_width(t->fill, INNER_W * p / 100);\n", ""),
+    mistake("error without the time in it", "if (m == TRIAL_MSG_FAILED) snprintf(text, sizeof(text), TR(STR_TRIAL_FAILED_FMT), time);\n    else ", ""),
+])
+
+in_file("player/frontends/lvgl/app/shell_trial.c", "ui", mistakes=[
+    mistake("volume stays on top", "    if (volume_pop_is_open(ui->volume_pop)) volume_pop_close(ui->volume_pop);\n", ""),
+    mistake("visualizer stays on top", "    visualizer_ui_close_full(ui->visualizer);\n", ""),
+    mistake("shutdown window underneath", "        lv_obj_move_foreground(power_ui_obj(ui->power_dialog));\n", "        ;\n"),
+    mistake("status bar does not come back", "    if (!text) ui_refresh_status(ui);\n", ""),
+    mistake("screen without a connection", "if (!online || !v->active || !g_ui.content) return;", "if (!v->active || !g_ui.content) return;"),
+    mistake("screen without a trial start", "if (!online || !v->active || !g_ui.content) return;", "if (!online || !g_ui.content) return;"),
+    mistake("screen before the interface is ready", "if (!g_mf || !g_ui_ready) return;", "if (!g_mf) return;"),
+    mistake("a dark screen counts", "!g_screen_off, display_commits()", "1, display_commits()"),
+    mistake("release of a key lost", "    (void)shell_trial_key(keycode, 0);\n", ""),
+    mistake("refuses after confirming", "return g_mf && mf_view(g_mf)->trial.active;", "return g_mf != 0;"),
+    mistake("never refuses", "return g_mf && mf_view(g_mf)->trial.active;", "return 0;"),
+    mistake("lost keys ignored", "void shell_trial_keys_lost(void) { trial_ui_keys_lost(g_ui.trial); }", "void shell_trial_keys_lost(void) {}"),
+])
+
+in_file("player/frontends/lvgl/app/shell_ui_events.c", "ui", mistakes=[
+    mistake("Play always goes to the player", "    if (shell_trial_key(keycode, 1)) return;\n", ""),
+])
+
+in_file("player/frontends/lvgl/page/statusbar.c", "ui", mistakes=[
+    mistake("bar cannot be touched", "    lv_obj_set_clickable(b->state_label, text[0] != 0);\n", ""),
+])
+
+in_file("player/frontends/lvgl/settings/page_storage.c", "ui", mistakes=[
+    mistake("USB mode not refused", "    if (settings_trial_refuses(s)) return;\n", ""),
+    mistake("refused although confirmed", "    if (s->hooks.get_status) s->hooks.get_status(s->hooks.ctx, &s->status);\n    if (!s->status.trial_active) return 0;\n    show_toast(s, TR(STR_DM_TRIAL", "    show_toast(s, TR(STR_DM_TRIAL"),
+    mistake("refused without a message", "    show_toast(s, TR(STR_DM_TRIAL_CONFIRM_FIRST));\n", ""),
+])
+
+in_file("player/frontends/lvgl/settings/page_system.c", "ui", mistakes=[
+    mistake("Classic not refused", "    if (settings_trial_refuses(s)) return;\n", ""),
+])
+
+in_file("player/frontends/lvgl/app/app_settings_wiring.c", "ui", mistakes=[
+    mistake("settings do not know about the trial start", "    st->trial_active = shell_trial_active();\n", ""),
+])
+
+in_file("player/frontends/lvgl/visualizer/ui.c", "ui", mistakes=[
+    mistake("chooser of the visualizer stays", "    if (!v) return;\n    chooser_close(v);\n    if (!v->full_open) return;", "    if (!v) return;\n    if (!v->full_open) return;"),
+])
+
+in_file("player/tools/launcher/musicos_launcher.c", "launcher", mistakes=[
+    mistake("launcher does not look for the confirmation", "if (!ok || !*ok || access(ok, F_OK) == 0) return -1;", "return -1;"),
+    mistake("launcher holds on after confirming", "if (!ok || !*ok || access(ok, F_OK) == 0) return -1;", "if (!ok || !*ok) return -1;"),
+    mistake("crashes switch to another interface", "    if (shell >= 0) return shell;\n", ""),
+    mistake("starts with the default one", "    int index = trial_shell(&o);\n    if (index < 0) index = 0;", "    int index = 0;"),
+    mistake("the switch command works", "            have_target = 0;\n            g_switch_requested = 0;\n        }\n", "        }\n"),
+])
+
+in_file("player/daemon/rpc/rpc_trial.c", "daemon", mistakes=[
+    mistake("an observer reports the screen", "    if (c->role == RPC_ROLE_OBSERVER)\n        return fail(code, msg, \"ROLE_TAKEN\", \"observer role is read-only\");\n", ""),
+    mistake("report without a parameter", "    if (!on || on->type != JSON_BOOL)\n        return fail(code, msg, \"BAD_PARAMS\", \"on must be a boolean\");\n    trial_shown(on->bval", "    trial_shown(on && on->bval"),
+    mistake("invisible screen is no error", "    if (r == TRIAL_NOT_SHOWN)\n        return fail(code, msg, \"BUSY\", \"the trial screen is not visible\");\n", ""),
+    mistake("too late is no error", "    if (r == TRIAL_TOO_LATE)\n        return fail(code, msg, \"BUSY\", \"too late, the restart has begun\");\n", ""),
+    mistake("missing script is no error", "    if (r == TRIAL_NO_SCRIPT)\n        return fail(code, msg, \"IO_ERROR\", \"cannot start the boot script\");\n", ""),
+    mistake("no event about the change", "if (srv && json_done(&w)) rpc_server_emit(srv, \"trial.changed\", doc);", "(void)srv;"),
+])
+
+in_file("player/daemon/rpc/rpc_media_async.c", "daemon", mistakes=[
+    mistake("USB: refused only after the music stopped", "if (ums_on && trial_blocks_ums()) {", "if (0) {"),
+    mistake("USB: switching off refused too", "if (ums_on && trial_blocks_ums()) {", "if (trial_blocks_ums()) {"),
+])
+
+in_file("player/daemon/rpc/rpc_storage.c", "daemon", mistakes=[
+    mistake("USB: older way open", "if (want_on && trial_blocks_ums()) {", "if (0) {"),
+])
+
+in_file("player/daemon/storage/storage.c", "daemon", mistakes=[
+    mistake("USB: last barrier without a reason", "trial_blocks_ums() ? \"@i18n:TRIAL_CONFIRM_FIRST\" : \"@i18n:STOR_HOST_NA\"", "\"@i18n:STOR_HOST_NA\""),
+])
+
+in_file("player/daemon/rpc/rpc_power.c", "daemon", mistakes=[
+    mistake("interface may be changed", "    if (trial_active()) {", "    if (0) {"),
+])
+
+in_file("player/sdk/src/mf_trial.c", "daemon", mistakes=[
+    mistake("missing field active means confirmed", "\"active\", true)", "\"active\", false)"),
+    mistake("missing field timer_ok means a good counter", "\"timer_ok\", false)", "\"timer_ok\", true)"),
+    mistake("missing field left means 0", "json_get(root, \"left\"), -1)", "json_get(root, \"left\"), 0)"),
+    mistake("no event for the interface", "    mf__emit_ext(mf, MF_EXT_TRIAL, MF_DIRTY_TRIAL);\n", ""),
+    mistake("report turned round", "on ? \"{\\\"on\\\":true}\" : \"{\\\"on\\\":false}\"", "on ? \"{\\\"on\\\":false}\" : \"{\\\"on\\\":true}\""),
+])
+
+# --short, for CI: something of every kind of test, together a few minutes.
+SHORT = """
+initramfs/root-a55/init: any boot_mode is a normal start
+initramfs/root-a55/init: step 4 restarts
+initramfs/root-a55/init: marker not read back
+initramfs/root-a55/init: no watchdog
+initramfs/root-a55/init: watchdog not stopped for musicOS
+initramfs/root-a55/init: kernel.panic not set
+initramfs/root-a55/init: shutdown leaves the marker
+br2-external/board/musicos/a55/S00a55-trial: does not count
+br2-external/board/musicos/post-build.sh: no counter in the image
+initramfs/mkboot.py: kernel not compared
+bootui/bootui.c: no 10 s limit
+bootui/bootui.c: the end of the time takes the selected entry
+bootui/bootui.c: UMS does not wait for init
+bootui/ums.c: eMMC: not refused
+page/trial_state.c: confirms while covered
+page/trial_state.c: finger does not confirm
+page/trial.c: a dark screen counts
+app/shell_trial.c: release of a key lost
+settings/page_storage.c: USB mode not refused
+shared/hold.h: a newer time is 49 days
+daemon/core/trial.c: an old report is enough
+daemon/core/trial.c: confirms without the screen
+daemon/core/trial.c: counter always fine
+daemon/rpc/rpc_media_async.c: USB: refused only after the music stopped
+sdk/src/mf_trial.c: missing field active means confirmed
+""".strip().splitlines()
+for m in ALL:
+    m.short = str(m) in SHORT
+assert sum(m.short for m in ALL) == len(SHORT), set(SHORT) - set(map(str, ALL))

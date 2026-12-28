@@ -7,6 +7,8 @@
 #   scripts/boot-fallback-test.sh trial      only the 5 minutes in which musicOS has to be confirmed
 #   scripts/boot-fallback-test.sh authors    only ZX300A / WM1A
 #   scripts/boot-fallback-test.sh only 'c_module_hang lcd.ko'   one case, with traces
+#   scripts/boot-fallback-test.sh --mutate   breaks the code on purpose: do the tests notice?
+#                                            takes over an hour, --short some minutes; see --help
 #
 # The real scripts run against scripts/boot-fallback-fake.c: absolute paths are
 # moved into a throwaway root and every command goes to a stand-in.  Time runs
@@ -14,7 +16,8 @@
 # the scripts decide, not that they work on a player.
 #
 # Environment: BOOT_TEST_SH (shell to test, e.g. "/bin/busybox ash"),
-# BOOT_TEST_SECOND (length of a simulated second), BOOT_TEST_JOBS, KEEP=1.
+# BOOT_TEST_SECOND (length of a simulated second), BOOT_TEST_JOBS, KEEP=1,
+# BOOT_TEST_CASES (only the cases that match this regular expression).
 #
 # What the A55 files must keep to, besides behaving as tested here:
 #   initramfs/root-a55/{init,menu.sh,start-musicos.sh}, installed in /
@@ -33,6 +36,7 @@
 set -u
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+[ "${1:-}" != --mutate ] || { shift; exec python3 "$ROOT/scripts/mutate.py" "$@"; }
 A55=$ROOT/initramfs/root-a55
 AUTHORS=$ROOT/initramfs/root
 BOARD=$ROOT/br2-external/board/musicos
@@ -882,8 +886,10 @@ authors) authors_cases | sed 's/^/zx300a,wm1a|/' ;;
 a55) a55_cases | sed 's/^/a55|/' ;;
 trial) a55_cases | grep '^c_trial' | sed 's/^/a55|/' ;;
 only) echo "a55|${2:?case missing}" ;;
-*) echo "usage: $0 [a55|trial|authors|only CASE]" >&2; exit 2 ;;
-esac >"$T/jobs"
+*) echo "usage: $0 [a55|trial|authors|only CASE|--mutate ...]" >&2; exit 2 ;;
+esac >"$T/all-jobs"
+BOOT_TEST_CASES=${BOOT_TEST_CASES:-} awk -F'|' '$2 ~ ENVIRON["BOOT_TEST_CASES"]' "$T/all-jobs" >"$T/jobs"
+[ -s "$T/jobs" ] || { echo "no case matches $BOOT_TEST_CASES" >&2; exit 2; }
 # Three arguments per job: group, number, case.
 awk -F'|' '{printf "%s|%04d|%s\n", $1, NR, $2}' "$T/jobs" | tr '|\n' '\000\000' |
 	xargs -0 -n 3 -P "${BOOT_TEST_JOBS:-$(getconf _NPROCESSORS_ONLN)}" sh "$0" --job
