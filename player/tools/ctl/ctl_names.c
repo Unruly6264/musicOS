@@ -59,6 +59,7 @@ const char *ctl_ext_domain_name(MfExtDomain d) {
     case MF_EXT_REGION: return "region";
     case MF_EXT_AIRPLAY: return "airplay";
     case MF_EXT_WEB: return "web";
+    case MF_EXT_TRIAL: return "trial";
     default: return "unknown";
     }
 }

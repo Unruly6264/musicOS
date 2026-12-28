@@ -323,6 +323,20 @@ typedef struct MfWebView {
     char error[128];
 } MfWebView;
 
+/* Trial start of NW-A55 (trial.get + trial.changed): the player restarts into
+ * Sony's system unless the user confirms.  Other models have no such thing:
+ * present stays false. */
+typedef struct MfTrialView {
+    bool present;
+    bool active;                    /* not confirmed yet */
+    int32_t left;                   /* seconds, -1: unknown */
+    bool timer_ok;                  /* false: nobody seems to count */
+    bool ending;                    /* time is up, about to restart */
+    bool saving;                    /* a confirmation is running */
+    bool failed;                    /* the last one did not succeed */
+    int32_t hold;                   /* 0-100: Play held, when the daemon has the keys */
+} MfTrialView;
+
 typedef struct MfBtSinkPeer {
     char name[MF_MAX_BT_NAME];
     char address[MF_MAX_BT_ADDR];
@@ -489,6 +503,7 @@ typedef struct MfView {
     MfWifiView wifi;
     MfAirplayView airplay;
     MfWebView web;
+    MfTrialView trial;
     MfBtSinkView btsink;
     MfUsbDacView usbdac;
     MfEqView eq;

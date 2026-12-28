@@ -157,6 +157,7 @@ typedef uint32_t MfDirtyFlags;
 #define MF_DIRTY_REGION (1u << 14)
 #define MF_DIRTY_AIRPLAY (1u << 15)
 #define MF_DIRTY_WEB (1u << 16)
+#define MF_DIRTY_TRIAL (1u << 17)
 #define MF_DIRTY_ALL 0xffffffffu
 
 /* Complete commit point (spec V01): two snapshots are the same generation if

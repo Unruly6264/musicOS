@@ -48,6 +48,7 @@ artwork_test
 png_test
 rpc_test
 trial_test
+mf_trial_test
 musicosd-host
 musicos-ctl
 musicosd

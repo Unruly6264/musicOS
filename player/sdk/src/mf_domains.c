@@ -436,6 +436,11 @@ void mf__apply_domain(MfClient *mf, MfReqKind kind, const JsonVal *root,
         v->dirty |= MF_DIRTY_WEB;
         mf__emit_ext(mf, MF_EXT_WEB, MF_DIRTY_WEB);
         break;
+    case MF_REQ_TRIAL:
+        mf__parse_trial(root, &v->trial);
+        v->dirty |= MF_DIRTY_TRIAL;
+        mf__emit_ext(mf, MF_EXT_TRIAL, MF_DIRTY_TRIAL);
+        break;
     case MF_REQ_BTSINK:
         parse_btsink(root, &v->btsink);
         v->dirty |= MF_DIRTY_BTSINK;

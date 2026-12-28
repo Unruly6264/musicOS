@@ -558,10 +558,10 @@ void mf__apply_event(MfClient *mf, const JsonVal *root, const char *name,
         mf__request_refresh(mf, MF_REFRESH_WIFI);
     } else if (!strcmp(name, "airplay.changed")) {
         mf__apply_airplay_event(mf, data);
-    } else if (!strcmp(name, "web.changed")) {
-        mf__apply_web_event(mf, data);
-    } else if (!strcmp(name, "web.confirm")) {
-        mf__apply_web_confirm_event(mf, seq, data);
+    } else if (!strncmp(name, "web.", 4)) {
+        mf__apply_web_event(mf, name, seq, data);
+    } else if (!strcmp(name, "trial.changed")) {
+        mf__apply_trial_event(mf, data);
     } else if (!strcmp(name, "eq.changed")) {
         mf__parse_eq(data, &mf->view.eq);
         mf->view.dirty |= MF_DIRTY_EQ;

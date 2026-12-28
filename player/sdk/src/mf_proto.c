@@ -504,6 +504,7 @@ void mf__handle_response(MfClient *mf, MfRequest *req, const JsonVal *root) {
     case MF_REQ_WIFI:
     case MF_REQ_AIRPLAY:
     case MF_REQ_WEB:
+    case MF_REQ_TRIAL:
     case MF_REQ_BTSINK:
     case MF_REQ_USBDAC:
     case MF_REQ_EQ:

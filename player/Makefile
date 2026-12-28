@@ -450,7 +450,7 @@ FRONTEND_CFLAGS  := $(SAN_FLAGS) -O1 -g -std=c99 -Wall -Wextra -Werror \
 # that maps the PCM ring needs C11 atomics.
 $(FRONTEND_BUILD)/mf_media_io.o: FRONTEND_CFLAGS += -std=gnu11
 
-$(FRONTEND_BUILD)/%.o: sdk/src/%.c $(FRONTEND_HEADERS)
+$(FRONTEND_BUILD)/%.o: sdk/src/%.c $(FRONTEND_HEADERS) sdk/src/mf_internal.h
 	@mkdir -p $(dir $@)
 	$(HOST_CC) $(FRONTEND_CFLAGS) -MMD -MP -c $< -o $@
 
@@ -476,7 +476,7 @@ FRONTEND_DEV_CFLAGS := -O2 -g0 -std=c99 -Wall -Wextra -Werror -pedantic \
 
 $(FRONTEND_DEV_BUILD)/mf_media_io.o: FRONTEND_DEV_CFLAGS += -std=gnu11
 
-$(FRONTEND_DEV_BUILD)/%.o: sdk/src/%.c $(FRONTEND_HEADERS)
+$(FRONTEND_DEV_BUILD)/%.o: sdk/src/%.c $(FRONTEND_HEADERS) sdk/src/mf_internal.h
 	@mkdir -p $(dir $@) $(ZIG_TMP) $(ZIG_CACHE)
 	$(ZIG_ENV) $(CROSS_CC) $(FRONTEND_DEV_CFLAGS) -MMD -MP -c $< -o $@
 
@@ -1487,7 +1487,9 @@ rpc-inproc-test: tests/rpc_inproc_test.c $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE) \
 
 # Trial start of NW-A55; for the other models, that there is none.
 TRIAL_TEST_BIN := trial_test
-trial-test: tests/trial_test.c $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE) \
+MF_TRIAL_TEST_BIN := mf_trial_test
+trial-test: tests/trial_test.c tests/mf_trial_test.c platform/inproc/inproc_bridge.c \
+            $(HOST_LIBFRONTEND) $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE) \
             $(HOST_BUILD)/daemon/media/taglib_probe.o $(HOST_BUILD)/daemon/audio/out_sdl_daemon.o \
             $(DAEMON_HOST_SIM)
 	$(HOST_CC) $(SAN_FLAGS) -O1 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST $(PROFILE_FLAGS) -I. \
@@ -1496,6 +1498,15 @@ trial-test: tests/trial_test.c $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE) \
 	  $(HOST_BUILD)/daemon/audio/out_sdl_daemon.o $(DAEMON_HOST_SIM) \
 	  $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE) $(HOST_LDLIBS)
 	./$(TRIAL_TEST_BIN)
+	$(HOST_CC) $(HOST_CORE_CFLAGS) -Isdk/include -Ishared/wire/include \
+	  -c tests/mf_trial_test.c -o $(HOST_BUILD)/mf_trial_test.o
+	$(HOST_CC) $(HOST_CORE_CFLAGS) -Isdk/include -Ishared/wire/include \
+	  -c platform/inproc/inproc_bridge.c -o $(HOST_BUILD)/inproc_bridge.o
+	$(HOST_CXX) $(SAN_FLAGS) -o $(MF_TRIAL_TEST_BIN) $(HOST_BUILD)/mf_trial_test.o \
+	  $(HOST_BUILD)/inproc_bridge.o $(HOST_LIBFRONTEND) \
+	  $(HOST_BUILD)/daemon/audio/out_sdl_daemon.o $(DAEMON_HOST_SIM) \
+	  $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE) $(HOST_LDLIBS)
+	./$(MF_TRIAL_TEST_BIN)
 
 rpc-test: rpc-inproc-test tests/rpc_test.c $(CLIENT_CORE_SRCS) tests/raw_client.h \
           $(DAEMON_BIN)
@@ -1738,7 +1749,7 @@ HOST_TEST_BINS := $(POWER_TEST_BIN) $(DISPLAY_CONFIG_TEST_BIN) $(JACK_TEST_BIN) 
                   $(QUEUE_ORDER_TEST_BIN) $(SETTINGS_TEST_BIN) $(SETTINGS_FEATURES_TEST_BIN) \
                   $(FRONTEND_PREFS_TEST_BIN) \
                   $(ARTWORK_TEST_BIN) $(PNG_TEST_BIN) $(JSON_TEST_BIN) \
-                  $(RPC_TEST_BIN) $(RPC_INPROC_TEST_BIN) $(TRIAL_TEST_BIN) $(MF_TEST_BIN) $(LAUNCHER_TEST_BIN) \
+                  $(RPC_TEST_BIN) $(RPC_INPROC_TEST_BIN) $(TRIAL_TEST_BIN) $(MF_TRIAL_TEST_BIN) $(MF_TEST_BIN) $(LAUNCHER_TEST_BIN) \
                   $(TAP_TEST_BIN) $(SFX_TEST_BIN) $(PLATFORM_TEST_BIN) $(CLASSIC_WHEEL_TEST_BIN)
 
 SAN_TESTS := audio-policy-test power-test display-config-test jack-test \

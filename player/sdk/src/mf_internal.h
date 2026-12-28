@@ -62,6 +62,7 @@ typedef enum MfReqKind {
     MF_REQ_WIFI,
     MF_REQ_AIRPLAY,
     MF_REQ_WEB,
+    MF_REQ_TRIAL,
     MF_REQ_BTSINK,
     MF_REQ_USBDAC,
     MF_REQ_EQ,
@@ -152,6 +153,7 @@ typedef enum MfFetchStage {
     MF_FETCH_WIFI,
     MF_FETCH_AIRPLAY,
     MF_FETCH_WEB,
+    MF_FETCH_TRIAL,
     MF_FETCH_BTSINK,
     MF_FETCH_USBDAC,
     MF_FETCH_EQ,
@@ -168,6 +170,7 @@ typedef enum MfRefreshTarget {
     MF_REFRESH_WIFI,
     MF_REFRESH_AIRPLAY,
     MF_REFRESH_WEB,
+    MF_REFRESH_TRIAL,
     MF_REFRESH_BTSINK,
     MF_REFRESH_USBDAC,
     MF_REFRESH_EQ,
@@ -354,8 +357,10 @@ void mf__parse_wifi(const JsonVal *root, MfWifiView *out);
 void mf__parse_airplay(const JsonVal *root, MfAirplayView *out);
 void mf__apply_airplay_event(MfClient *mf, const JsonVal *data);
 void mf__parse_web(const JsonVal *root, MfWebView *out);
-void mf__apply_web_event(MfClient *mf, const JsonVal *data);
-void mf__apply_web_confirm_event(MfClient *mf, uint32_t seq, const JsonVal *data);
+void mf__apply_web_event(MfClient *mf, const char *name, uint32_t seq,
+                         const JsonVal *data);
+void mf__parse_trial(const JsonVal *root, MfTrialView *out);
+void mf__apply_trial_event(MfClient *mf, const JsonVal *data);
 int mf__apply_library_page(MfClient *mf, int offset, const JsonVal *root,
                            const JsonVal *errv);
 void mf__apply_dirs(MfClient *mf, const JsonVal *root);

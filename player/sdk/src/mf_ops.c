@@ -85,6 +85,7 @@ static void note_command_refresh(MfClient *mf, const char *method) {
     else if (!strncmp(method, "wifi.", 5)) target = MF_REFRESH_WIFI;
     else if (!strncmp(method, "airplay.", 8)) target = MF_REFRESH_AIRPLAY;
     else if (!strncmp(method, "web.", 4)) target = MF_REFRESH_WEB;
+    else if (!strncmp(method, "trial.", 6)) target = MF_REFRESH_TRIAL;
     else if (!strncmp(method, "eq.", 3)) target = MF_REFRESH_EQ;
     else if (!strncmp(method, "display.", 8)) target = MF_REFRESH_DISPLAY;
     else if (!strncmp(method, "region.", 7)) target = MF_REFRESH_REGION;

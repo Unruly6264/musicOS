@@ -167,6 +167,14 @@ MfError mf_cmd_web_confirm_decide(MfClient *mf, const char *confirm_id,
                                   bool approved, MfOpId *op_out);
 MfError mf_cmd_web_revoke_all(MfClient *mf, MfOpId *op_out);
 
+/* Trial start of NW-A55 (trial.*).  Report every second or more often that the
+ * full trial screen has really been drawn, and `false` once it is put away:
+ * the daemon refuses a confirmation nobody could have seen.  Not an operation,
+ * there is no result.  The outcome of a confirmation arrives in MfTrialView;
+ * the operation only tells whether it has been started. */
+MfError mf_trial_shown(MfClient *mf, bool on);
+MfError mf_cmd_trial_confirm(MfClient *mf, MfOpId *op_out);
+
 /* Bluetooth A2DP receiver (btsink.*). */
 MfError mf_cmd_btsink_set(MfClient *mf, bool on, MfOpId *op_out);
 MfError mf_cmd_btsink_forget(MfClient *mf, const char *address, MfOpId *op_out);

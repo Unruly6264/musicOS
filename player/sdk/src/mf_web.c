@@ -52,15 +52,14 @@ void mf__parse_web(const JsonVal *root, MfWebView *out) {
     mf__json_str(json_get(root, "error"), out->error, sizeof(out->error));
 }
 
-void mf__apply_web_event(MfClient *mf, const JsonVal *data) {
+static void apply_web_changed(MfClient *mf, const JsonVal *data) {
     if (!mf || !data) return;
     mf__parse_web(data, &mf->view.web);
     mf->view.dirty |= MF_DIRTY_WEB;
     mf__emit_ext(mf, MF_EXT_WEB, MF_DIRTY_WEB);
 }
 
-void mf__apply_web_confirm_event(MfClient *mf, uint32_t seq,
-                                 const JsonVal *data) {
+static void apply_web_confirm(MfClient *mf, uint32_t seq, const JsonVal *data) {
     if (!mf || !data || data->type != JSON_OBJ) return;
     MfEvent ev;
     memset(&ev, 0, sizeof(ev));
@@ -92,6 +91,13 @@ void mf__apply_web_confirm_event(MfClient *mf, uint32_t seq,
     w->confirm_remaining_s = ev.u.web_confirm.ttl_s;
     mf->view.dirty |= MF_DIRTY_WEB;
     mf__emit(mf, &ev);
+}
+
+/* Every "web.*" event; the ones without a projection are ignored. */
+void mf__apply_web_event(MfClient *mf, const char *name, uint32_t seq,
+                         const JsonVal *data) {
+    if (!strcmp(name, "web.changed")) apply_web_changed(mf, data);
+    else if (!strcmp(name, "web.confirm")) apply_web_confirm(mf, seq, data);
 }
 
 MfError mf_cmd_web_set_mode(MfClient *mf, const char *mode, MfOpId *op_out) {

@@ -115,7 +115,8 @@ static MfFetchStage next_stage(MfFetchStage stage) {
     case MF_FETCH_BT: return MF_FETCH_WIFI;
     case MF_FETCH_WIFI: return MF_FETCH_AIRPLAY;
     case MF_FETCH_AIRPLAY: return MF_FETCH_WEB;
-    case MF_FETCH_WEB: return MF_FETCH_BTSINK;
+    case MF_FETCH_WEB: return MF_FETCH_TRIAL;
+    case MF_FETCH_TRIAL: return MF_FETCH_BTSINK;
     case MF_FETCH_BTSINK: return MF_FETCH_USBDAC;
     case MF_FETCH_USBDAC: return MF_FETCH_EQ;
     case MF_FETCH_EQ: return MF_FETCH_DISPLAY;
@@ -163,6 +164,7 @@ void mf__start_fetch(MfClient *mf, bool initial, uint32_t seq) {
         mf->staging.wifi = mf->view.wifi;
         mf->staging.airplay = mf->view.airplay;
         mf->staging.web = mf->view.web;
+        mf->staging.trial = mf->view.trial;
         mf->staging.btsink = mf->view.btsink;
         mf->staging.usbdac = mf->view.usbdac;
         mf->staging.eq = mf->view.eq;
@@ -296,6 +298,9 @@ void mf__fetch_tick(MfClient *mf, uint32_t now) {
         return;
     case MF_FETCH_WEB:
         (void)fetch_enqueue(mf, MF_REQ_WEB, "web.get", "{}", 0);
+        return;
+    case MF_FETCH_TRIAL:
+        (void)fetch_enqueue(mf, MF_REQ_TRIAL, "trial.get", "{}", 0);
         return;
     case MF_FETCH_BTSINK:
         (void)fetch_enqueue(mf, MF_REQ_BTSINK, "btsink.get", "{}", 0);
@@ -535,6 +540,10 @@ static void refresh_issue(MfClient *mf, uint32_t now) {
         break;
     case MF_REFRESH_WEB:
         rc = mf__enqueue_read_kind(mf, MF_REQ_WEB, 0, "web.get", "{}");
+        break;
+    case MF_REFRESH_TRIAL:      /* only where there is one */
+        if (mf->view.trial.present)
+            rc = mf__enqueue_read_kind(mf, MF_REQ_TRIAL, 0, "trial.get", "{}");
         break;
     case MF_REFRESH_BTSINK:
         rc = mf__enqueue_read_kind(mf, MF_REQ_BTSINK, 0, "btsink.get", "{}");
