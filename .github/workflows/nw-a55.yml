@@ -186,7 +186,7 @@ jobs:
     needs: guard
     runs-on: ubuntu-latest
     container: debian:trixie
-    timeout-minutes: 10
+    timeout-minutes: 20 # with the packages, which may come slowly
     env:
       BOOT_TEST_SECOND: "0.15"
     steps:
@@ -211,6 +211,7 @@ jobs:
         run: ./player/scripts/fetch-lvgl.sh
 
       - name: The tests notice every mistake
+        timeout-minutes: 10
         run: |
           git config --global --add safe.directory '*'
           ./scripts/boot-fallback-test.sh --mutate --short --jobs 4

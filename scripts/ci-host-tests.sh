@@ -8,8 +8,8 @@
 # failures is printed at the end.
 #
 # Not here: the trial start of NW-A55, which has its own steps in the workflow;
-# launcher, ref and shell-render tests need a display, session and tap-live
-# tests need a sound device.
+# ref and shell-render tests need a display, session and tap-live tests need a
+# sound device.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 device=${1:?usage: ci-host-tests.sh <device> [repository root]}
@@ -37,6 +37,9 @@ for t in audio display-config mix-engine power; do
   run "$t (build)" make -C player "$t-test" DEVICE="$device"
   run "$t" env -C player "./${t//-/_}_test"
 done
+# Without the real interfaces: switching between those needs a display, and
+# ref_switch_test.sh skips itself.  launcher_test.c brings scripts instead.
+run launcher make -C player launcher-test LAUNCHER_TEST_GUI_DEPS= DEVICE="$device"
 run bootui-ums make -C bootui test DEVICE="$device"
 if [ -n "$failed" ]; then
   echo "::error::failed ($device):$failed"
