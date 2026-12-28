@@ -31,12 +31,21 @@ test: ums_test
 ums_test: ums_test.c ums.c ums.h
 	$(HOST_CC) $(HOST_CFLAGS) -o $@ ums_test.c ums.c
 
+# Time limits and choices of the menu itself, with a simulated clock.  Kept out
+# of `test` until the A55 limits exist: DEVICE=a55 fails without them.
+timeout-test: timeout_test.c bootui.c ums.h font8x16.h ../panel_geometry.h
+	$(HOST_CC) $(HOST_CFLAGS) \
+		$(if $(filter a55,$(DEVICE)),-DMUSICOS_DEVICE_A55) \
+		-DMUSICOS_PANEL_H=$(if $(filter wm1a,$(DEVICE)),854,800) \
+		-o timeout_test timeout_test.c
+	./timeout_test
+
 dump: bootui-dump
 bootui-dump: bootui.c ums.c present_stub.c $(HEADERS) Makefile
 	$(HOST_CC) $(HOST_CFLAGS) -DBOOTUI_DUMP -DMUSICOS_PANEL_H=$(PANEL_H) \
 		-o $@ bootui.c ums.c present_stub.c
 
 clean:
-	rm -f bootui bootui-dump ums_test
+	rm -f bootui bootui-dump ums_test timeout_test
 
-.PHONY: clean test dump
+.PHONY: clean test timeout-test dump

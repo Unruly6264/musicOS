@@ -9,6 +9,7 @@ dist/
 bootui/bootui
 bootui/bootui-dump
 bootui/ums_test
+bootui/timeout_test
 
 initramfs/build/
 initramfs/out/

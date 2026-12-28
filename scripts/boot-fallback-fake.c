@@ -1,0 +1,732 @@
+/* boot-fallback-fake.c - stand-ins for scripts/boot-fallback-test.sh.
+ *
+ * One host program, installed under several names in a throwaway root:
+ *
+ *   busybox            the applets the start scripts call through $BB.  Mounts,
+ *                      block devices, reboot and the process list are only
+ *                      simulated; harmless applets run the host's own tool.
+ *   init.real, the rootfs init
+ *                      record in which state they were started, then stop.
+ *   bootui, ueventd, bootshow
+ *                      play the part written down by the test case.
+ *   launch             runs one power-on and reports how it ended.
+ *
+ * Nothing outside $FAKE_W is written and no process outside the session that
+ * `launch` opened is ever signalled.
+ *
+ * World directory ($FAKE_W):
+ *   r/          root of the initramfs      disk/pN/    partition contents
+ *   mounts      simulated /proc/mounts     events      what happened, in order
+ *   faults      "BOOTS APPLET TARGET NTH ACTION", '*' matches anything
+ *   p29mode     rw, ro, noentry, lossy or full
+ */
+#define _GNU_SOURCE
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <grp.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
+
+#define NOBODY 65534
+#define MAXP 512
+
+static const char *W; /* world */
+static char R[600];   /* its root */
+
+/* --- small helpers ------------------------------------------------------ */
+
+static const char *wpath(const char *rel) {
+    static char buf[4][1200];
+    static int n;
+    char *p = buf[n++ & 3];
+    snprintf(p, sizeof buf[0], "%s/%s", W, rel);
+    return p;
+}
+
+static void put(const char *path, const char *mode, const char *fmt, ...) {
+    FILE *f = fopen(path, mode);
+    if (!f) return;
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(f, fmt, ap);
+    va_end(ap);
+    fclose(f);
+}
+
+static int get(const char *path, char *buf, size_t n) {
+    buf[0] = 0;
+    FILE *f = fopen(path, "r");
+    if (!f) return -1;
+    size_t r = fread(buf, 1, n - 1, f);
+    fclose(f);
+    buf[r] = 0;
+    while (r && (buf[r - 1] == '\n' || buf[r - 1] == ' ')) buf[--r] = 0;
+    return 0;
+}
+
+static int get_int(const char *path, int def) {
+    char b[64];
+    return get(path, b, sizeof b) == 0 && b[0] ? atoi(b) : def;
+}
+
+static int sh(const char *fmt, ...) {
+    char cmd[4000];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(cmd, sizeof cmd, fmt, ap);
+    va_end(ap);
+    pid_t p = fork();
+    if (p == 0) {
+        setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin", 1);
+        execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
+        _exit(127);
+    }
+    int st = 0;
+    if (p < 0 || waitpid(p, &st, 0) < 0) return -1;
+    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+
+/* One simulated second is FAKE_SECOND real seconds. */
+static void fsleep(double s) {
+    const char *e = getenv("FAKE_SECOND");
+    double d = s * (e ? atof(e) : 0.04);
+    struct timespec ts = {(time_t)d, (long)((d - (time_t)d) * 1e9)};
+    while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {}
+}
+
+/* Paths are logged the way they look on the player. */
+static const char *vis(const char *p) {
+    size_t n = strlen(R);
+    if (strncmp(p, R, n) == 0) return p[n] ? p + n : "/";
+    return p;
+}
+
+static void event(const char *fmt, ...) {
+    char line[1500];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    put(wpath("events"), "a", "%s %s\n", getenv("FAKE_BOOT") ? getenv("FAKE_BOOT") : "?", line);
+}
+
+static void outcome(const char *what) {
+    event("outcome %s", what);
+    put(wpath("outcome.tmp"), "w", "%s\n", what);
+    rename(wpath("outcome.tmp"), wpath("outcome"));
+}
+
+static void forever(void) {
+    for (;;) pause();
+}
+
+/* A process stuck in the kernel: not even kill -9 gets rid of it. */
+static void stuck(void) {
+    for (int s = 1; s < 32; s++) signal(s, SIG_IGN);
+    put(wpath("stuck"), "a", "%d\n", (int)getpid());
+    forever();
+}
+
+/* --- processes ----------------------------------------------------------- */
+
+struct proc { int pid, ppid; char st; };
+
+/* Everything in this session.  Nothing else is visible to the scripts. */
+static int session(struct proc *out, int max) {
+    pid_t sid = getsid(0);
+    int n = 0;
+#ifdef __APPLE__
+    int mib[3] = {CTL_KERN, KERN_PROC, KERN_PROC_ALL};
+    size_t len = 0;
+    if (sysctl(mib, 3, NULL, &len, NULL, 0) != 0) return 0;
+    len += 100 * sizeof(struct kinfo_proc);
+    struct kinfo_proc *k = malloc(len);
+    if (!k || sysctl(mib, 3, k, &len, NULL, 0) != 0) { free(k); return 0; }
+    for (size_t i = 0; i < len / sizeof *k && n < max; i++) {
+        int pid = k[i].kp_proc.p_pid;
+        if (pid <= 1 || getsid(pid) != sid) continue;
+        out[n].pid = pid;
+        out[n].ppid = k[i].kp_eproc.e_ppid;
+        out[n++].st = k[i].kp_proc.p_stat == SZOMB ? 'Z' : 'S';
+    }
+    free(k);
+#else
+    DIR *d = opendir("/proc");
+    struct dirent *e;
+    while (d && (e = readdir(d)) && n < max) {
+        if (!isdigit((unsigned char)e->d_name[0])) continue;
+        char p[300], b[1024];
+        snprintf(p, sizeof p, "/proc/%s/stat", e->d_name);
+        if (get(p, b, sizeof b) != 0) continue;
+        char *c = strrchr(b, ')');
+        int ppid, pgrp, s;
+        char st;
+        if (!c || sscanf(c + 1, " %c %d %d %d", &st, &ppid, &pgrp, &s) != 4) continue;
+        if (s != sid) continue;
+        out[n].pid = atoi(e->d_name);
+        out[n].ppid = ppid;
+        out[n++].st = st == 'Z' ? 'Z' : 'S';
+    }
+    if (d) closedir(d);
+#endif
+    return n;
+}
+
+static int in_file(const char *path, int pid) {
+    FILE *f = fopen(path, "r");
+    int v, hit = 0;
+    if (!f) return 0;
+    while (!hit && fscanf(f, "%d", &v) == 1) hit = v == pid;
+    fclose(f);
+    return hit;
+}
+
+/* Rewrite /proc/N/stat.  Called by the applets after which a script may look
+ * at the process list: kill, sleep, usleep, umount.  Orphans belong to PID 1,
+ * kernel threads to 2, as on the player. */
+static void refresh_proc(void) {
+    if (access(wpath("r/proc/mounts"), F_OK) != 0) return; /* not mounted */
+    struct proc p[MAXP];
+    int n = session(p, MAXP), init = get_int(wpath("initpid"), 0), me = getpid();
+    char path[1300], tmp[1300];
+    DIR *d = opendir(wpath("r/proc"));
+    struct dirent *e;
+    while (d && (e = readdir(d))) {
+        int pid = atoi(e->d_name), keep = pid == 2 || pid == 3;
+        if (pid <= 0) continue;
+        for (int i = 0; i < n; i++) keep |= p[i].pid == pid && pid != me;
+        if (keep) continue;
+        snprintf(path, sizeof path, "%s/proc/%d/stat", R, pid);
+        unlink(path);
+        snprintf(path, sizeof path, "%s/proc/%d", R, pid);
+        rmdir(path);
+    }
+    if (d) closedir(d);
+    for (int i = -2; i < n; i++) {
+        int pid = i < 0 ? i + 4 : p[i].pid, ppid = i < 0 ? (i == -2 ? 0 : 2) : p[i].ppid;
+        char st = i < 0 ? 'S' : p[i].st;
+        if (pid == me) continue;
+        if (i >= 0) {
+            int known = 0;
+            for (int j = 0; j < n; j++) known |= p[j].pid == ppid;
+            if (pid == init) ppid = 0;
+            else if (!known || ppid == me) ppid = init;
+            if (in_file(wpath("stuck"), pid)) st = 'D';
+        }
+        snprintf(path, sizeof path, "%s/proc/%d", R, pid);
+        mkdir(path, 0755);
+        snprintf(path, sizeof path, "%s/proc/%d/stat", R, pid);
+        snprintf(tmp, sizeof tmp, "%s/proc/.stat.%d", R, me);
+        put(tmp, "w", "%d (%s) %c %d 0 0 0 -1 0 0\n", pid, i < 0 ? "kthreadd" : "sh", st, ppid);
+        rename(tmp, path);
+    }
+}
+
+static int do_kill(int argc, char **argv) {
+    int sig = SIGTERM, i = 1, rc = 0;
+    static const struct { const char *n; int s; } names[] = {
+        {"KILL", SIGKILL}, {"TERM", SIGTERM}, {"INT", SIGINT}, {"HUP", SIGHUP},
+        {"STOP", SIGSTOP}, {"CONT", SIGCONT}, {"USR1", SIGUSR1}, {"USR2", SIGUSR2}};
+    const char *s = NULL;
+    if (i + 1 < argc && !strcmp(argv[i], "-s")) { s = argv[i + 1]; i += 2; }
+    else if (i < argc && argv[i][0] == '-' && strcmp(argv[i], "-1") != 0) s = argv[i++] + 1;
+    if (s) {
+        if (!strncmp(s, "SIG", 3)) s += 3;
+        if (isdigit((unsigned char)*s)) sig = atoi(s);
+        for (size_t k = 0; k < sizeof names / sizeof *names; k++)
+            if (!strcmp(s, names[k].n)) sig = names[k].s;
+    }
+    struct proc p[MAXP];
+    int n = session(p, MAXP), init = get_int(wpath("initpid"), 0);
+    int guard = access(wpath("immortal-watchdog"), F_OK) == 0
+                    ? get_int(wpath("r/tmp/watchdog.pid"), 0) : 0;
+    for (; i < argc; i++) {
+        int want = atoi(argv[i]), hit = 0;
+        for (int k = 0; k < n; k++) {
+            int pid = p[k].pid;
+            if (pid == getpid() || (want == -1 ? pid == init : pid != want)) continue;
+            hit = 1;
+            if (sig && (pid == guard || in_file(wpath("stuck"), pid))) continue;
+            kill(pid, sig);
+        }
+        if (!hit) rc = 1;
+    }
+    struct timespec ts = {0, 3000000};
+    nanosleep(&ts, NULL);
+    refresh_proc();
+    return rc;
+}
+
+/* --- mounts and partitions ------------------------------------------------ */
+
+static int mounted(const char *dst) {
+    char l[1500], s[700], d[700];
+    FILE *f = fopen(wpath("mounts"), "r");
+    int hit = 0;
+    while (f && fgets(l, sizeof l, f))
+        if (sscanf(l, "%699s %699s", s, d) == 2 && !strcmp(d, dst)) hit++;
+    if (f) fclose(f);
+    return hit;
+}
+
+/* What reaches the partition: the cached copy in /contents is only written
+ * back by sync and umount, so a forced reboot loses the rest. */
+static void writeback(void) {
+    char mode[32], c[700];
+    snprintf(c, sizeof c, "%s/contents", R);
+    if (!mounted(c)) return;
+    get(wpath("p29mode"), mode, sizeof mode);
+    if (!strcmp(mode, "ro") || !strcmp(mode, "noentry") || !strcmp(mode, "lossy")) return;
+    if (!strcmp(mode, "full")) {
+        /* No free cluster: new names fit, new data does not. */
+        sh("cd '%s' && find . -type f | while read -r f; do [ -e '%s/disk/p29'/\"$f\" ] || "
+           "{ mkdir -p '%s/disk/p29'/\"${f%%/*}\"; : > '%s/disk/p29'/\"$f\"; }; done; "
+           "cd '%s/disk/p29' && find . -type f | while read -r f; do "
+           "[ -e '%s'/\"$f\" ] || rm -f \"$f\"; done", c, W, W, W, W, c);
+        return;
+    }
+    sh("rm -rf '%s/disk/p29.new' && cp -R '%s' '%s/disk/p29.new' && "
+       "rm -rf '%s/disk/p29' && mv '%s/disk/p29.new' '%s/disk/p29'", W, c, W, W, W, W);
+}
+
+static void add_mount(const char *src, const char *dst, const char *type) {
+    put(wpath("mounts"), "a", "%s %s %s rw 0 0\n", src, dst, type);
+}
+
+static int do_mount(int argc, char **argv) {
+    const char *type = "auto", *opts = "", *src = NULL, *dst = NULL;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-t") && i + 1 < argc) type = argv[++i];
+        else if (!strcmp(argv[i], "-o") && i + 1 < argc) opts = argv[++i];
+        else if (argv[i][0] == '-') continue;
+        else if (!src) src = argv[i];
+        else dst = argv[i];
+    }
+    if (strstr(opts, "remount")) return 0;
+    if (!src || !dst) return 1;
+    struct stat sb;
+    if (stat(dst, &sb) != 0) return 1;
+    const char *part = strstr(src, "mmcblk0p");
+    if (!strcmp(type, "proc")) {
+        sh("cd '%s' && ln -sf '%s/mounts' mounts && ln -sf '%s/cmdline' cmdline && "
+           "mkdir -p sys/kernel bus/input && ln -sf '%s/panic' sys/kernel/panic && "
+           "ln -sf '%s/sysrq' sysrq-trigger && : > interrupts && : > bus/input/devices",
+           dst, W, W, W, W);
+    } else if (!strcmp(type, "sysfs")) {
+        sh("cd '%s' && mkdir -p class/BOOT/BOOT/boot module/icx_pm_helper/parameters && "
+           "{ [ ! -e '%s/boot_mode' ] || ln -sf '%s/boot_mode' class/BOOT/BOOT/boot/boot_mode; } && "
+           "{ [ ! -e '%s/boot_option' ] || ln -sf '%s/boot_option' "
+           "module/icx_pm_helper/parameters/icx_boot_option; }", dst, W, W, W, W);
+    } else if (part) {
+        char disk[700], mode[32];
+        snprintf(disk, sizeof disk, "%s/disk/p%d", W, atoi(part + 8));
+        if (stat(disk, &sb) != 0 || mounted(dst)) return 1;
+        sh("cp -R '%s/.' '%s/'", disk, dst);
+        if (!strcmp(disk + strlen(disk) - 3, "p29")) {
+            get(wpath("p29mode"), mode, sizeof mode);
+            if (!strcmp(mode, "ro") || !strcmp(mode, "noentry"))
+                sh("chmod -R a-w '%s'", dst);
+        }
+    } else if (strstr(src, "loop0")) {
+        char img[900], b[64];
+        if (get(wpath("loop"), img, sizeof img) != 0 || !img[0]) return 1;
+        get(img, b, sizeof b);
+        if (strncmp(b, "rootfs", 6) != 0) return 1; /* damaged image */
+        sh("cd '%s' && mkdir -p sbin dev proc sys contents opt3", dst);
+        if (strcmp(b, "rootfs-noinit") != 0)
+            sh("cp '%s/fake' '%s/sbin/init'", W, dst);
+    }
+    add_mount(src, dst, type);
+    return 0;
+}
+
+static int umount_one(const char *dst) {
+    if (!mounted(dst)) return 1;
+    const char *v = vis(dst);
+    if (!strcmp(v, "/contents")) writeback();
+    /* Drop the last matching line, the most recent mount. */
+    sh("awk -v d='%s' '{l[NR]=$0; if ($2==d) k=NR} END {for(i=1;i<=NR;i++) if(i!=k) print l[i]}' "
+       "'%s/mounts' > '%s/mounts.%d' && cat '%s/mounts.%d' > '%s/mounts'; rm -f '%s/mounts.%d'",
+       dst, W, W, (int)getpid(), W, (int)getpid(), W, W, (int)getpid());
+    if (!strcmp(v, "/dev"))
+        sh("cd '%s' && find . -mindepth 1 ! -name null ! -name kmsg -exec rm -rf {} + ", dst);
+    else if (strncmp(v, "/newroot/", 9) != 0)
+        sh("chmod -R u+w '%s'; cd '%s' && find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +", dst, dst);
+    return 0;
+}
+
+/* --- faults ---------------------------------------------------------------- */
+
+/* Returns the action for this call or NULL.  Counts calls per boot. */
+static const char *fault(const char *applet, const char *target) {
+    static char act[32];
+    char l[400], b[32], a[32], t[200], nth[16], cnt[1200];
+    char key[200];
+    snprintf(key, sizeof key, "count.%s.%s", applet, target);
+    for (char *p = key; *p; p++) if (*p == '/') *p = '_';
+    snprintf(cnt, sizeof cnt, "%s/run/%s", W, key);
+    int n = get_int(cnt, 0) + 1, hit = 0;
+    put(cnt, "w", "%d\n", n);
+    FILE *f = fopen(wpath("faults"), "r");
+    const char *boot = getenv("FAKE_BOOT") ? getenv("FAKE_BOOT") : "0";
+    while (f && !hit && fgets(l, sizeof l, f)) {
+        if (sscanf(l, "%31s %31s %199s %15s %31s", b, a, t, nth, act) != 5) continue;
+        hit = (!strcmp(b, "*") || !strcmp(b, boot)) && !strcmp(a, applet) &&
+              (!strcmp(t, "*") || !strcmp(t, target)) &&
+              (!strcmp(nth, "*") || atoi(nth) == n);
+    }
+    if (f) fclose(f);
+    return hit ? act : NULL;
+}
+
+/* --- parts played by other programs ----------------------------------------- */
+
+static void snapshot(const char *what) {
+    struct proc p[MAXP];
+    int n = session(p, MAXP), init = get_int(wpath("initpid"), 0), others = 0, stuck_n = 0;
+    char cwd[900] = "?", panic[32], l[1500];
+    for (int i = 0; i < n; i++) {
+        if (p[i].pid == getpid() || p[i].st == 'Z') continue;
+        if (in_file(wpath("stuck"), p[i].pid)) stuck_n++;
+        else others++;
+    }
+    if (!getcwd(cwd, sizeof cwd)) strcpy(cwd, "?");
+    get(wpath("panic"), panic, sizeof panic);
+    const char *path = wpath("state");
+    put(path, "w", "what=%s\npid1=%s\nprocesses=%d\ncwd=%s\npanic=%s\n", what,
+        getpid() == init ? "yes" : "no", others, vis(cwd), panic);
+    put(wpath("state.stuck"), "w", "%d\n", stuck_n);
+    /* The root may be spelled differently (/tmp, /private/tmp on macOS). */
+    char real[900];
+    if (realpath(R, real) && !strcmp(cwd, real)) sh("sed 's|^cwd=.*|cwd=/|' '%s' > '%s.n' && mv '%s.n' '%s'", path, path, path, path);
+    sigset_t m;
+    sigprocmask(SIG_BLOCK, NULL, &m);
+    for (int s = 1; s < 32; s++) {
+        struct sigaction sa;
+        if (s == SIGKILL || s == SIGSTOP || sigaction(s, NULL, &sa) != 0) continue;
+        if (sa.sa_handler == SIG_IGN) put(path, "a", "ignored=%d\n", s);
+        if (sigismember(&m, s) == 1) put(path, "a", "blocked=%d\n", s);
+    }
+    FILE *f = fopen(wpath("mounts"), "r");
+    while (f && fgets(l, sizeof l, f)) {
+        char s[700], d[700];
+        if (sscanf(l, "%699s %699s", s, d) == 2) put(path, "a", "mount=%s\n", vis(d));
+    }
+    if (f) fclose(f);
+}
+
+/* The words of FAKE_W/bootui.<boot> or FAKE_W/bootui, see the test script. */
+static int play_bootui(void) {
+    char name[64], words[1000], contents[700];
+    snprintf(name, sizeof name, "bootui.%s", getenv("FAKE_BOOT"));
+    if (get(wpath(name), words, sizeof words) != 0) get(wpath("bootui"), words, sizeof words);
+    snprintf(contents, sizeof contents, "%s/contents", R);
+    event("bootui start");
+    int beat = 0, init = get_int(wpath("initpid"), 0);
+    /* Tells the test that the process watching PID 1 was really running. */
+    struct proc ps[MAXP];
+    int nps = session(ps, MAXP), dog = get_int(wpath("r/tmp/watchdog.pid"), 0);
+    for (int i = 0; i < nps; i++)
+        if (dog && ps[i].pid == dog) put(wpath("watchdog-seen"), "w", "%d\n", dog);
+    char *save, *w = strtok_r(words, " \n", &save);
+#define ARG() strtok_r(NULL, " \n", &save)
+    for (; w; w = ARG()) {
+        if (!strcmp(w, "frames")) {
+            for (int n = 2 * atoi(ARG()); n > 0; n--) {
+                put(wpath("r/tmp/bootui.alive"), "w", "%d\n", ++beat);
+                fsleep(0.5);
+            }
+        } else if (!strcmp(w, "silent")) {
+            fsleep(atoi(ARG()));
+        } else if (!strcmp(w, "hang")) {
+            event("bootui hang");
+            stuck();
+        } else if (!strcmp(w, "choose")) {
+            char *c = ARG();
+            event("bootui choose %s", c);
+            put(wpath("r/tmp/boot.choice"), "w", "%s\n", c);
+        } else if (!strcmp(w, "exit")) {
+            return atoi(ARG());
+        } else if (!strcmp(w, "crash")) {
+            signal(SIGSEGV, SIG_DFL);
+            raise(SIGSEGV);
+        } else if (!strcmp(w, "ums-on")) {
+            unlink(wpath("r/tmp/marker.ok"));
+            put(wpath("r/tmp/bootui.ums"), "w", "on\n");
+            umount_one(contents);
+            event("ums on");
+        } else if (!strcmp(w, "ums-stopping")) {
+            put(wpath("r/tmp/bootui.ums"), "w", "stopping\n");
+            event("ums stopping");
+            fsleep(atoi(ARG()));
+        } else if (!strcmp(w, "ums-off")) {
+            event("ums off");
+            sh("cp -R '%s/disk/p29/.' '%s/'", W, contents);
+            add_mount("/dev/block/mmcblk0p29", contents, "vfat");
+            unlink(wpath("r/tmp/bootui.ums"));
+        } else if (!strcmp(w, "host-deletes-marker")) {
+            unlink(wpath("disk/p29/musicOS/boot.menu"));
+        } else if (!strcmp(w, "stop-init")) {
+            event("init stopped");
+            kill(init, SIGSTOP);
+        } else if (!strcmp(w, "kill-init")) {
+            event("init killed");
+            kill(init, SIGKILL);
+        } else if (!strcmp(w, "power-cut")) {
+            outcome("power-cut");
+            forever();
+        } else {
+            event("bootui: unknown word %s", w);
+            return 99;
+        }
+    }
+    return 0;
+}
+
+/* --- one power-on ----------------------------------------------------------- */
+
+static int launch(int argc, char **argv) {
+    if (argc < 4) return 2; /* launch CAP_SECONDS SHELL... SCRIPT */
+    double cap = atof(argv[1]) * atof(getenv("FAKE_SECOND") ? getenv("FAKE_SECOND") : "0.04");
+    pid_t c = fork();
+    if (c < 0) return 2;
+    if (c == 0) {
+        setsid();
+        if (getuid() == 0) { /* root would ignore a read-only /contents */
+            if (setgroups(0, NULL) != 0 || setgid(NOBODY) != 0 || setuid(NOBODY) != 0) _exit(126);
+        }
+        put(wpath("initpid"), "w", "%d\n", (int)getpid());
+        int in = open("/dev/null", O_RDONLY), out = open(wpath("console"), O_WRONLY | O_CREAT | O_APPEND, 0644);
+        dup2(in, 0); dup2(out, 1); dup2(out, 2);
+        if (in > 2) close(in);
+        if (out > 2) close(out);
+        if (chdir(R) != 0) _exit(126);
+        execv(argv[2], argv + 2);
+        _exit(126);
+    }
+    char res[64] = "", b[64];
+    struct timespec t0, t, step = {0, 4000000};
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    for (;;) {
+        int st;
+        if (get(wpath("outcome"), res, sizeof res) == 0 && res[0]) break;
+        if (get(wpath("sysrq"), b, sizeof b) == 0 && strchr(b, 'b') &&
+            access(wpath("sysrq-broken"), F_OK) != 0) { strcpy(res, "sysrq"); break; }
+        if (waitpid(c, &st, WNOHANG) == c) {
+            /* PID 1 ended: a kernel panic, which reboots only if asked to. */
+            c = 0;
+            if (get(wpath("outcome"), res, sizeof res) == 0 && res[0]) break;
+            strcpy(res, get_int(wpath("panic"), 0) > 0 ? "panic" : "dead");
+            break;
+        }
+        clock_gettime(CLOCK_MONOTONIC, &t);
+        if (t.tv_sec - t0.tv_sec + (t.tv_nsec - t0.tv_nsec) / 1e9 > cap) { strcpy(res, "hang"); break; }
+        nanosleep(&step, NULL);
+    }
+    /* Power off: end the whole session, but only that. */
+    pid_t sid = get_int(wpath("initpid"), 0);
+    for (int round = 0; sid > 1 && round < 200; round++) {
+        int left = 0;
+#ifdef __APPLE__
+        int mib[3] = {CTL_KERN, KERN_PROC, KERN_PROC_ALL};
+        size_t len = 0;
+        sysctl(mib, 3, NULL, &len, NULL, 0);
+        len += 100 * sizeof(struct kinfo_proc);
+        struct kinfo_proc *k = malloc(len);
+        if (k && sysctl(mib, 3, k, &len, NULL, 0) == 0)
+            for (size_t i = 0; i < len / sizeof *k; i++) {
+                int pid = k[i].kp_proc.p_pid;
+                if (pid > 1 && k[i].kp_proc.p_stat != SZOMB && getsid(pid) == sid) { left++; kill(pid, SIGKILL); }
+            }
+        free(k);
+#else
+        DIR *d = opendir("/proc");
+        struct dirent *e;
+        while (d && (e = readdir(d))) {
+            int pid = atoi(e->d_name);
+            if (pid > 1 && pid != getpid() && getsid(pid) == sid) {
+                char p[300], s[1024], *q;
+                snprintf(p, sizeof p, "/proc/%d/stat", pid);
+                if (get(p, s, sizeof s) == 0 && (q = strrchr(s, ')')) && q[2] == 'Z') continue;
+                left++;
+                kill(pid, SIGKILL);
+            }
+        }
+        if (d) closedir(d);
+#endif
+        if (c > 0 && waitpid(c, NULL, WNOHANG) == c) c = 0;
+        if (!left) break;
+        nanosleep(&step, NULL);
+    }
+    puts(res);
+    return 0;
+}
+
+/* --- applets ----------------------------------------------------------------- */
+
+static const char *last_arg(int argc, char **argv) {
+    return argc > 1 ? vis(argv[argc - 1]) : "-";
+}
+
+static int host_tool(char **argv) {
+    static const char *ok[] = {
+        "cat", "tr", "grep", "mkdir", "rm", "rmdir", "chmod", "ls", "echo", "cp", "mv", "ln",
+        "tail", "head", "touch", "date", "printf", "sed", "awk", "cut", "wc", "sort", "uniq",
+        "true", "false", "test", "[", "basename", "dirname", "cmp", "find", "expr", "seq",
+        "id", "readlink", NULL};
+    for (int i = 0; ok[i]; i++) {
+        if (strcmp(ok[i], argv[0]) != 0) continue;
+        setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin", 1);
+        execvp(argv[0], argv);
+        return 127;
+    }
+    event("UNMODELLED %s", argv[0]);
+    fprintf(stderr, "fake busybox: applet not modelled: %s\n", argv[0]);
+    return 127;
+}
+
+static int applet(int argc, char **argv) {
+    const char *a = argv[0], *act;
+    char tgt[300];
+    snprintf(tgt, sizeof tgt, "%s", last_arg(argc, argv));
+    if (!strcmp(a, "sh") || !strcmp(a, "ash")) {
+        /* FAKE_SH is the shell under test, possibly "busybox ash". */
+        char *s = strdup(getenv("FAKE_SH") ? getenv("FAKE_SH") : "/bin/sh"), *nv[64];
+        int n = 0;
+        for (char *p = strtok(s, " "); p && n < 4; p = strtok(NULL, " ")) nv[n++] = p;
+        for (int i = 1; i < argc && n < 63; i++) nv[n++] = argv[i];
+        nv[n] = NULL;
+        execv(nv[0], nv);
+        return 127;
+    }
+    if (!strcmp(a, "sleep") || !strcmp(a, "usleep")) {
+        double s = argc > 1 ? atof(argv[1]) : 0;
+        if (*a == 'u') s /= 1e6;
+        put(wpath("run/sleeps"), "a", "%d %.3f\n", (int)getppid(), s);
+        fsleep(s);
+        refresh_proc();
+        return 0;
+    }
+    if (!strcmp(a, "kill")) return do_kill(argc, argv);
+    if (!strcmp(a, "insmod")) {
+        for (int i = 1; i < argc; i++)
+            if (strstr(argv[i], ".ko")) {
+                const char *s = strrchr(argv[i], '/');
+                snprintf(tgt, sizeof tgt, "%s", s ? s + 1 : argv[i]);
+            }
+    }
+    if (!strcmp(a, "sync") || !strcmp(a, "reboot") || !strcmp(a, "poweroff") ||
+        !strcmp(a, "losetup") || !strcmp(a, "switch_root") || !strcmp(a, "dmesg"))
+        strcpy(tgt, "-");
+    int busy = !strcmp(a, "echo") || !strcmp(a, "cat") || !strcmp(a, "grep") || !strcmp(a, "tr") ||
+               !strcmp(a, "date") || !strcmp(a, "mknod") || !strcmp(a, "chmod");
+    if (!busy) event("%s %s", a, tgt);
+
+    int n_umount = !strcmp(a, "umount");
+    if (!n_umount && !busy) {
+        act = fault(a, tgt);
+        if (act && !strcmp(act, "hang")) stuck();
+        if (act && !strcmp(act, "fail")) return 1;
+        if (act && !strcmp(act, "ignore")) return 0;
+    }
+    if (n_umount) {
+        int rc = 0;
+        for (int i = 1; i < argc; i++) {
+            if (argv[i][0] == '-') continue;
+            act = fault(a, vis(argv[i]));
+            if (act && !strcmp(act, "hang")) stuck();
+            if (act && !strcmp(act, "fail")) { rc = 1; continue; }
+            if (umount_one(argv[i]) != 0) rc = 1;
+        }
+        refresh_proc();
+        return rc;
+    }
+    if (!strcmp(a, "mount")) return do_mount(argc, argv);
+    if (!strcmp(a, "sync")) { writeback(); return 0; }
+    if (!strcmp(a, "insmod")) {
+        event("loaded %s", tgt);
+        return 0;
+    }
+    if (!strcmp(a, "mknod")) {
+        if (argc > 1 && access(argv[argc > 4 ? argc - 4 : 1], F_OK) != 0)
+            put(argv[argc > 4 ? argc - 4 : 1], "a", "%s", "");
+        return 0;
+    }
+    if (!strcmp(a, "losetup")) {
+        if (argc > 1 && !strcmp(argv[1], "-d")) { unlink(wpath("loop")); return 0; }
+        if (access(argv[argc - 1], R_OK) != 0) return 1;
+        put(wpath("loop"), "w", "%s\n", argv[argc - 1]);
+        return 0;
+    }
+    if (!strcmp(a, "reboot") || !strcmp(a, "poweroff")) {
+        int force = 0, nosync = 0;
+        for (int i = 1; i < argc; i++) {
+            force |= argv[i][0] == '-' && strchr(argv[i], 'f') != NULL;
+            nosync |= argv[i][0] == '-' && strchr(argv[i], 'n') != NULL;
+        }
+        if (!force) return 0; /* only signals init, which does not listen */
+        if (!nosync) {
+            act = fault("sync", "-");
+            if (act && !strcmp(act, "hang")) stuck();
+            writeback();
+        }
+        outcome(*a == 'r' ? "reboot" : "poweroff");
+        forever();
+    }
+    if (!strcmp(a, "switch_root")) {
+        if (getpid() != get_int(wpath("initpid"), 0) || argc < 3) return 1;
+        char p[900];
+        snprintf(p, sizeof p, "%s%s", argv[1], vis(argv[2]));
+        if (access(p, X_OK) != 0) return 1;
+        snapshot("switch_root");
+        outcome("switch_root");
+        forever();
+    }
+    if (!strcmp(a, "dmesg")) {
+        /* The authors' key log greps for "key" and so catches this line. */
+        puts("<5>[    0.000000] Kernel command line: androidboot.serialno=TESTSERIAL123 "
+             "androidboot.bootreason=power_key");
+        puts("<6>[    1.000000] wm_key: probe");
+        return 0;
+    }
+    if (!strcmp(a, "lsmod")) return 0;
+    if (!strcmp(a, "chown") || !strcmp(a, "chgrp")) return 0;
+    return host_tool(argv);
+}
+
+int main(int argc, char **argv) {
+    const char *me = strrchr(argv[0], '/');
+    me = me ? me + 1 : argv[0];
+    W = getenv("FAKE_W");
+    if (!W || W[0] != '/') {
+        fprintf(stderr, "%s: only runs inside boot-fallback-test.sh\n", me);
+        return 126;
+    }
+    snprintf(R, sizeof R, "%s/r", W);
+    if (!strcmp(me, "fake")) return argc > 1 && !strcmp(argv[1], "launch") ? launch(argc - 1, argv + 1) : 2;
+    if (!strcmp(me, "busybox")) return argc > 1 ? applet(argc - 1, argv + 1) : 1;
+    if (!strcmp(me, "init.real")) {
+        snapshot("init.real");
+        outcome("init.real");
+        forever();
+    }
+    if (!strcmp(me, "bootui")) return play_bootui();
+    if (!strcmp(me, "ueventd")) { event("ueventd start"); forever(); }
+    if (!strcmp(me, "bootshow")) { event("bootshow"); return 0; }
+    /* Called through a link such as /sbin/reboot, as in the musicOS rootfs. */
+    argv[0] = (char *)me;
+    return applet(argc, argv);
+}

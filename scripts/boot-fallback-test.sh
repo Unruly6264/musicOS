@@ -1,0 +1,592 @@
+#!/bin/sh
+#
+# Does every failure of our start code on NW-A55 end in Sony's own system?
+#
+#   scripts/boot-fallback-test.sh            everything
+#   scripts/boot-fallback-test.sh a55        only the A55 cases
+#   scripts/boot-fallback-test.sh authors    only ZX300A / WM1A
+#   scripts/boot-fallback-test.sh only 'c_module_hang lcd.ko'   one case, with traces
+#
+# The real scripts run against scripts/boot-fallback-fake.c: absolute paths are
+# moved into a throwaway root and every command goes to a stand-in.  Time runs
+# faster.  Nothing is mounted, no foreign process is touched.  It shows what
+# the scripts decide, not that they work on a player.
+#
+# Environment: BOOT_TEST_SH (shell to test, e.g. "/bin/busybox ash"),
+# BOOT_TEST_SECOND (length of a simulated second), BOOT_TEST_JOBS, KEEP=1.
+#
+# What the A55 files must keep to, besides behaving as tested here:
+#   initramfs/root-a55/{init,menu.sh,start-musicos.sh}, installed in /
+#   every command through $BB, a bare `kill` is refused
+#   paths as "$d/stat", not "$d"/stat, or they are moved into the test root
+#   PID 1 waits with `$BB sleep` itself, its seconds are counted
+#   the process list comes from /proc/N/stat, fresh after $BB kill and sleep
+#   /contents/musicOS/boot.menu   the marker, only its existence counts
+#   /tmp/marker.ok                the marker was confirmed in this boot
+#   /tmp/watchdog.pid             process that watches PID 1
+#   /tmp/bootui.alive             changes with every frame bootui has shown
+#   /tmp/bootui.ums               exists while UMS is on or being stopped
+#   /tmp/boot.choice              a, b, sony or shutdown, with exit code 0
+#   boot.log gets "boot_mode=N icx_boot_option=N bootreason=WORD"
+set -u
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+A55=$ROOT/initramfs/root-a55
+AUTHORS=$ROOT/initramfs/root
+TRIAL=$ROOT/br2-external/board/musicos/a55/S99trial-boot
+SECOND=${BOOT_TEST_SECOND:-0.04}
+if [ -z "${BOOT_TEST_SH:-}" ]; then
+	BOOT_TEST_SH=/bin/sh
+	[ -x /bin/dash ] && BOOT_TEST_SH=/bin/dash
+fi
+export BOOT_TEST_SH
+
+# --- a player ----------------------------------------------------------------
+world() { # world authors|a55
+	CAP=260 PANIC=7 BOOTS=0 FIRST=1 SEQ=
+	W=${T:?}/w/${ID:?}; R=$W/r
+	[ ! -d "$W" ] || { chmod -R u+w "$W"; rm -rf "${W:?}"; }
+	mkdir -p "$R/sbin" "$R/lib" "$R/dev" "$W/disk/p19/lib/modules" "$W/disk/p19/bin" \
+		"$W/disk/p27/musicOS" "$W/disk/p29/musicOS" "$W/disk/p29/Music"
+	for f in fake r/sbin/busybox r/sbin/ueventd r/init.real r/bootui r/bootshow; do
+		ln "$T/fake" "$W/$f"
+	done
+	ln -s /dev/null "$R/dev/null"
+	: >"$W/kmsg"; ln -s "$W/kmsg" "$R/dev/kmsg"
+	for f in lcd wm_key icx_carddet; do echo ko >"$W/disk/p19/lib/modules/$f.ko"; done
+	echo rootfs >"$W/disk/p27/musicOS/rootfs-a.ext4"
+	echo song >"$W/disk/p29/Music/song.flac"
+	echo rw >"$W/p29mode"; echo 0 >"$W/boot_mode"; echo 0 >"$W/boot_option"
+	: >"$W/faults"; : >"$W/events"; : >"$W/console"
+	reason power_key
+	bootui frames 2 choose sony
+	if [ "$1" = a55 ] && [ -d "$A55" ]; then
+		for f in init menu.sh start-musicos.sh; do place "$A55/$f" "$f"; done
+	else
+		# Without root-a55 an A55 image would contain the authors' files.
+		for f in init boot.sh; do place "$AUTHORS/$f" "$f"; done
+	fi
+}
+# Move absolute paths into the test root.  /dev/kmsg is a plain file here, so
+# it has to be appended to.
+place() { # place <source> <name in the test root>
+	[ -f "$1" ] || return 0
+	if sed -E -e 's/^[[:space:]]*#.*//' -e 's/\$BB (kill|killall|pkill)//g' "$1" |
+		grep -nE '(^|[^A-Za-z0-9_.-])(kill|killall|pkill)[[:space:]]+[-$0-9"]' >&2; then
+		echo "$1: bare kill, refusing to run it" >&2
+		: >"$T/abort"; exit 2
+	fi
+	mkdir -p "$(dirname "$R/$2")"
+	sed -E -e 's@(^|[^0-9&>])>[[:space:]]*"?/dev/kmsg"?@\1>>/dev/kmsg@g' \
+		-e 's@(^|[^]A-Za-z0-9_.}/*?)])/([a-z])@\1'"$R"'/\2@g' "$1" >"$R/$2"
+	chmod 755 "$R/$2"
+}
+reason() { # reason <bootreason, or empty for none>
+	echo "console=ttyMT0 androidboot.serialno=TESTSERIAL123${1:+ androidboot.bootreason=$1} loglevel=4" >"$W/cmdline"
+}
+bootui() { echo "$*" >"$W/bootui"; }
+fault() { echo "$*" >>"$W/faults"; }
+no_faults() {
+	: >"$W/faults"; echo rw >"$W/p29mode"
+	rm -f "${W:?}/immortal-watchdog" "${W:?}/sysrq-broken"
+}
+marker() { [ -e "$W/disk/p29/musicOS/boot.menu" ]; }
+
+boot() { # one power-up, sets RES
+	BOOTS=$((BOOTS + 1))
+	for d in tmp contents system opt3 newroot proc sys; do
+		[ ! -d "$R/$d" ] || { chmod -R u+w "$R/$d"; rm -rf "${R:?}/$d"; }
+		mkdir "$R/$d"
+	done
+	# Cut off in the middle of a write-back.
+	[ -d "$W/disk/p29" ] || mv "$W/disk/p29.new" "$W/disk/p29"
+	for f in run outcome sysrq stuck loop state state.stuck; do rm -rf "${W:?}/$f"; done
+	mkdir "$W/run"
+	: >"$W/mounts"; : >"$W/sysrq"; echo "$PANIC" >"$W/panic"
+	[ "$(id -u)" != 0 ] || chown -R 65534:65534 "$W"
+	# shellcheck disable=SC2086 # the shell may be "busybox ash"
+	RES=$(FAKE_W=$W FAKE_BOOT=$BOOTS FAKE_SECOND=$SECOND FAKE_SH=$BOOT_TEST_SH \
+		"$W/fake" launch "$CAP" $BOOT_TEST_SH "$R/init")
+	[ ! -f "$W/run/sleeps" ] ||
+		awk -v p="$(cat "$W/initpid")" '$1 == p {s += $2} END {print int(s)}' "$W/run/sleeps" >"$W/waited.$BOOTS"
+	echo "$BOOTS result $RES" >>"$W/events"
+}
+# Switch on and follow the restarts.  SEQ is what happened, FIRST the first boot.
+power_on() {
+	SEQ= FIRST=$((BOOTS + 1))
+	while :; do
+		boot
+		SEQ="${SEQ:+$SEQ }$RES"
+		case $RES in reboot|sysrq|panic) ;; *) break ;; esac
+		[ $((BOOTS - FIRST)) -lt 5 ] || { SEQ="$SEQ ..."; break; }
+	done
+}
+
+# --- checks --------------------------------------------------------------------
+say() { # say ok|FAIL <text>
+	printf '%-5s %s: %s\n' "$1" "$GROUP" "$2"
+}
+check() { # check <label> <command...>
+	label=$1; shift
+	if "$@"; then say ok "$label"; else say FAIL "$label (went: ${SEQ:-nothing})"; return 1; fi
+}
+not() { ! "$@"; }
+went() { [ "$SEQ" = "$1" ]; }
+menu() { grep -q "^$FIRST bootui start" "$W/events"; }
+# PID 1 waited this many of its own seconds in the first boot of this power-up.
+waited() {
+	s=$(cat "$W/waited.$FIRST" 2>/dev/null || echo 0)
+	[ "$s" -ge "$1" ] && [ "$s" -le "$2" ]
+}
+clean() { cmp -s "$T/baseline" "$W/state"; } # same as the authors' handoff
+unclean() { went init.real && [ -s "$W/state" ] && ! clean; }
+no_serial() { ! grep -rq TESTSERIAL123 "$W/disk" "$W/kmsg"; }
+to_sony() { # to_sony <label>: one restart at most, clean handoff, menu next time
+	check "$1: restart, then Sony" went "reboot init.real" || return
+	check "$1: Sony finds the usual state" clean
+	menu_returns "$1"
+}
+menu_returns() {
+	no_faults; bootui frames 1 choose sony
+	power_on
+	check "$1: the menu is back next time" menu
+}
+no_menu_sony() { # no_menu_sony <label>
+	check "$1: straight to Sony" went init.real && check "$1: no menu" not menu
+}
+# Five power-ups in a row, none may restart by itself.
+five_times_sony() {
+	for i in 1 2 3 4 5; do
+		power_on
+		went init.real || { check "$1: Sony without a restart, power-up $i of 5" false; return 1; }
+	done
+	say ok "$1: Sony without a restart, 5 of 5 power-ups"
+}
+
+# --- A55: start mode (PLAN-MENU, 1) -----------------------------------------------
+abnormal() { # abnormal <label>
+	power_on
+	no_menu_sony "$1" || return
+	check "$1: no marker written" not marker
+	check "$1: Sony finds the usual state" clean
+	check "$1: logged" grep -qs 'boot_mode=.*icx_boot_option=.*bootreason=' "$W/disk/p29/musicOS/boot.log"
+	check "$1: no serial number in the log" no_serial
+	: >"$W/disk/p29/musicOS/boot.menu"
+	power_on
+	no_menu_sony "$1, marker present"
+	check "$1, marker present: marker left alone" marker
+}
+c_mode() { world a55; echo "$1" >"$W/boot_mode"; abnormal "boot_mode $1"; }
+c_mode_unreadable() { world a55; rm "${W:?}/boot_mode"; abnormal "no boot_mode"; }
+c_mode_empty() { world a55; : >"$W/boot_mode"; abnormal "empty boot_mode"; }
+c_option() { world a55; echo 1 >"$W/boot_option"; abnormal "Sony update (icx_boot_option 1)"; }
+c_option_unreadable() { world a55; rm "${W:?}/boot_option"; abnormal "no icx_boot_option"; }
+c_reason() { world a55; reason "$1"; abnormal "bootreason ${1:-missing}"; }
+c_reason_ok() {
+	world a55; reason "$1"; power_on
+	check "bootreason $1: menu shown" menu
+}
+
+# --- A55: what the user can choose ---------------------------------------------------
+c_choose_sony() {
+	world a55; power_on; to_sony "Sony chosen"
+	check "Sony chosen: no serial number in any log" no_serial
+}
+c_choose_music() {
+	world a55; echo a >"$W/disk/p29/musicOS/boot.default"; bootui frames 3 choose a; power_on
+	check "musicOS chosen: started" went switch_root || return
+	check "musicOS chosen: marker still on disk" marker
+	check "musicOS chosen: started by PID 1" grep -qx pid1=yes "$W/state"
+	check "musicOS chosen: none of our processes left" grep -qx processes=0 "$W/state"
+	grep '^mount=/newroot' "$W/state" | sort >"$W/m1"
+	check "musicOS chosen: same mounts as on ZX300A" cmp -s "$T/baseline-music" "$W/m1"
+	bootui frames 1 choose sony; power_on
+	check "musicOS never confirmed: Sony next time" went init.real
+}
+c_shutdown() {
+	world a55; bootui frames 2 choose shutdown; power_on
+	check "Shutdown: switched off" went poweroff || return
+	check "Shutdown: marker removed" not marker
+	menu_returns "Shutdown"
+}
+c_once() {
+	world a55; echo sony >"$W/disk/p29/musicOS/boot.once"; power_on
+	no_menu_sony "boot.once=sony"
+	check "boot.once=sony: Sony finds the usual state" clean
+	check "boot.once=sony: request removed" not test -e "$W/disk/p29/musicOS/boot.once"
+	menu_returns "boot.once=sony"
+}
+
+# --- A55: before the marker is confirmed (steps 2, 3, 4) --------------------------------
+stuck_contents() { fault "* mount /contents $1 hang"; fault "* umount /contents * hang"; }
+c_step2_hang() {
+	world a55; echo 8 >"$W/boot_mode"; stuck_contents '*'
+	five_times_sony "step 2, /contents hangs for good" && check "step 2: gives up in time" waited 9 60
+}
+c_step3_hang() {
+	world a55; stuck_contents '*'
+	five_times_sony "step 3, /contents hangs for good" || return
+	check "step 3: gives up in time" waited 9 60
+	check "step 3: no menu" not menu
+}
+c_step4_hang() {
+	world a55; stuck_contents 2
+	five_times_sony "step 4, mounting again hangs for good"
+}
+c_umount_hang() {
+	world a55; fault "* umount /contents * hang"
+	five_times_sony "unmounting /contents hangs for good"
+}
+c_sync_hang() { world a55; fault "* sync - * hang"; five_times_sony "sync hangs for good"; }
+c_rm_hang() {
+	world a55; : >"$W/disk/p29/musicOS/boot.menu"; fault "* rm /contents/musicOS/boot.menu * hang"
+	five_times_sony "removing the marker hangs for good"
+}
+c_log_hang() { # opening a pipe nobody reads blocks like a dead disk
+	world a55; mkfifo "$W/disk/p29/musicOS/boot.log"; echo "$1" >"$W/boot_mode"
+	: >"$W/disk/p29/musicOS/boot.menu"
+	power_on; check "writing boot.log hangs, boot_mode $1: Sony" went init.real
+}
+
+# --- A55: marker and state of /contents (table 4) ------------------------------------------
+c_full() {
+	world a55; echo full >"$W/p29mode"; power_on
+	check "/contents full: menu works" menu
+	check "/contents full: restart, then Sony" went "reboot init.real"
+}
+c_no_marker_possible() { # noentry: no room for a name, ro: read-only, lossy: writes vanish
+	world a55; echo "$1" >"$W/p29mode"
+	five_times_sony "marker cannot be kept ($1)" || return
+	check "marker cannot be kept ($1): no menu" not menu
+	no_faults; bootui frames 1 choose sony; power_on
+	check "marker cannot be kept ($1): menu once repaired" menu
+}
+c_marker_stays() {
+	world a55; : >"$W/disk/p29/musicOS/boot.menu"; echo ro >"$W/p29mode"
+	five_times_sony "marker cannot be removed" && check "marker cannot be removed: no menu" not menu
+}
+c_marker_damaged() {
+	world a55; printf '\377\000junk' >"$W/disk/p29/musicOS/boot.menu"; power_on
+	no_menu_sony "damaged marker"
+	check "damaged marker: removed" not marker
+}
+c_contents_broken() {
+	world a55; fault "* mount /contents * fail"
+	five_times_sony "/contents cannot be mounted" || return
+	check "/contents cannot be mounted: no menu" not menu
+	check "/contents cannot be mounted: no repair tried" not grep -q fsck "$W/events"
+}
+c_no_folder() {
+	world a55; rmdir "$W/disk/p29/musicOS"; power_on
+	check "no musicOS folder yet: menu works" menu
+}
+c_power_cut() {
+	world a55; bootui frames 4 power-cut; power_on
+	check "power lost in the menu: marker on disk" marker || return
+	bootui frames 1 choose sony; power_on
+	no_menu_sony "power-up after power loss"
+	menu_returns "power lost in the menu"
+}
+
+# --- A55: display and menu (table 2) ----------------------------------------------------------
+c_module_hang() { world a55; fault "1 insmod $1 * hang"; power_on; to_sony "$1 hangs"; }
+c_p27_hang() { world a55; fault "1 mount /opt3 * hang"; power_on; to_sony "mounting p27 hangs"; }
+c_system_hang() { world a55; fault "1 mount /system * hang"; power_on; to_sony "mounting /system hangs"; }
+c_first_frame() {
+	world a55; bootui hang; power_on
+	check "no first frame: gives up in time" waited 18 60
+	to_sony "no first frame"
+}
+c_first_frame_late() {
+	world a55; bootui silent 15 frames 3 choose a; power_on
+	check "first frame after 15 s: menu may go on" went switch_root
+}
+c_menu_broken() { # c_menu_broken syntax|missing
+	world a55
+	if [ "$1" = syntax ]; then echo 'if then fi (' >"$R/menu.sh"; else rm -f "${R:?}/menu.sh"; fi
+	power_on; check "menu.sh $1: restart, then Sony" went "reboot init.real"
+	check "menu.sh $1: no menu" not menu
+}
+c_bootui_missing() {
+	world a55; rm "${R:?}/bootui"; power_on
+	check "no /bootui: restart, then Sony" went "reboot init.real"
+}
+c_bootui_ends() { # c_bootui_ends <label> <words...>
+	l=$1; shift; world a55; echo a >"$W/disk/p29/musicOS/boot.default"; bootui "$@"; power_on; to_sony "$l"
+}
+c_menu_freezes() { world a55; bootui frames 3 silent 999; power_on; to_sony "menu freezes"; }
+c_menu_gap() {
+	world a55; bootui frames 3 silent 6 frames 3 choose a; power_on
+	check "menu slow for 6 s: may go on" went switch_root
+}
+c_menu_endless() {
+	world a55; bootui frames 999; boot; SEQ=$RES
+	check "menu without an end: restart" went reboot || return
+	check "menu without an end: after 90 s" waited 85 130
+	power_on; check "menu without an end: then Sony" went init.real
+}
+
+# --- A55: musicOS does not start ------------------------------------------------------------------
+c_image() { # c_image <label> missing|damaged|noinit
+	world a55; bootui frames 2 choose a; f=$W/disk/p27/musicOS/rootfs-a.ext4
+	case $2 in missing) rm "${f:?}" ;; damaged) echo junk >"$f" ;; noinit) echo rootfs-noinit >"$f" ;; esac
+	power_on; to_sony "musicOS image $1"
+}
+c_image_hang() { # c_image_hang <applet> <target>
+	world a55; bootui frames 2 choose a; fault "1 $1 $2 * hang"; power_on
+	to_sony "musicOS image: $1 hangs"
+}
+c_switch_root() {
+	world a55; bootui frames 2 choose a; fault "1 switch_root - * fail"; power_on
+	check "switch_root fails: kernel restarts, then Sony" went "panic init.real"
+}
+c_trial() { # c_trial confirmed|unconfirmed: musicOS runs
+	world a55
+	check "trial start $1: script exists" test -f "$TRIAL" || return
+	CAP=420; : >"$W/disk/p29/musicOS/boot.menu"; mv "$R/init" "$W/init.a55"
+	for a in sleep reboot sync mount umount kill cat rm test; do ln "$T/fake" "$R/sbin/$a"; done
+	place "$TRIAL" etc/init.d/S99trial-boot
+	{
+		echo "BB=$R/sbin/busybox"
+		echo "\$BB mount -t proc proc $R/proc"
+		echo "\$BB mount -t vfat $R/dev/block/mmcblk0p29 $R/contents"
+		echo "\$BB sh $R/etc/init.d/S99trial-boot start"
+		[ "$1" != confirmed ] || echo "\$BB rm -f $R/contents/musicOS/boot.menu"
+		echo "while :; do \$BB sleep 5; done"
+	} >"$R/init"
+	boot; SEQ=$RES
+	if [ "$1" = confirmed ]; then
+		check "trial start confirmed: keeps running" went hang
+		return
+	fi
+	check "trial start not confirmed: restart" went reboot || return
+	check "trial start not confirmed: after 5 min" waited 290 340
+	mv "$W/init.a55" "$R/init"; power_on
+	check "trial start not confirmed: then Sony" went init.real
+}
+
+# --- A55: cleaning up and restarting ------------------------------------------------------------------
+had_watchdog() { [ -s "$W/watchdog-seen" ]; }
+c_watchdog_immortal() { # c_watchdog_immortal a|sony
+	world a55; : >"$W/immortal-watchdog"; bootui frames 2 choose "$1"; power_on
+	check "watchdog cannot be stopped, choice $1: no start next to it" went "reboot init.real" || return
+	check "watchdog cannot be stopped, choice $1: there was one" had_watchdog
+}
+c_restart_broken() { # reboot -f does nothing
+	world a55; fault "* reboot - * ignore"; power_on
+	check "reboot has no effect: sysrq, then Sony" went "sysrq init.real"
+}
+c_restart_dead() { # neither does sysrq
+	world a55; fault "* reboot - * ignore"; : >"$W/sysrq-broken"; power_on
+	check "no way to restart, all clean: Sony directly" went init.real || return
+	check "no way to restart: Sony finds the usual state" clean
+	check "no way to restart: menu had been shown" menu
+}
+c_restart_dead_dirty() { # c_restart_dead_dirty umount|watchdog
+	world a55; fault "1 reboot - * ignore"; : >"$W/sysrq-broken"
+	if [ "$1" = umount ]; then fault "1 umount /tmp * fail"; else : >"$W/immortal-watchdog"; fi
+	power_on
+	l="no way to restart, $1 left over"
+	check "$l: waits for the user" went hang || return
+	check "$l: menu had been shown" menu
+	check "$l: marker on disk" marker || return
+	no_faults; power_on; check "$l: Sony after switching off and on" went init.real
+}
+c_init_hangs() { world a55; bootui frames 3 stop-init frames 999; power_on; to_sony "PID 1 hangs"; }
+c_init_dies() {
+	world a55; PANIC=0; bootui frames 3 kill-init frames 999; power_on
+	check "PID 1 dies: kernel restarts, then Sony" went "panic init.real"
+}
+
+# --- A55: USB mass storage -----------------------------------------------------------------------------
+c_ums() {
+	world a55; CAP=600
+	bootui frames 2 ums-on frames 150 host-deletes-marker ums-stopping 90 ums-off frames 5 choose a
+	power_on
+	check "UMS for 240 s: limits wait" went switch_root || return
+	check "UMS: marker written again" marker
+	awk '/ ums on$/ {u = 1; next} / ums off$/ {u = 0}
+		u && ($2 == "sync" || (($2 == "mount" || $2 == "umount" || $2 == "rm" || $2 == "touch") && $3 ~ "^/contents"))' \
+		"$W/events" >"$W/touched"
+	check "UMS: /contents left alone meanwhile" not test -s "$W/touched"
+}
+c_ums_fresh_limit() {
+	world a55; CAP=600; bootui frames 45 ums-on frames 5 ums-off frames 55 choose a; power_on
+	check "UMS: the menu gets its full time again" went switch_root && check "UMS: marker on disk" marker
+}
+c_ums_stop_hangs() {
+	world a55; CAP=600; bootui frames 2 ums-on frames 5 ums-stopping 9999; power_on
+	check "UMS cannot be stopped: Sony, no restart" went init.real || return
+	check "UMS cannot be stopped: menu had been shown" menu
+	check "UMS cannot be stopped: waited 120 s" waited 115 220
+}
+c_ums_crash() {
+	world a55; bootui frames 2 ums-on frames 5 crash; power_on
+	check "menu crashes during UMS: Sony, no restart" went init.real || return
+	check "menu crashes during UMS: menu had been shown" menu
+}
+c_ums_marker_lost() { # the marker cannot be confirmed again
+	world a55; CAP=600; bootui frames 2 ums-on host-deletes-marker frames 5 ums-off frames 999
+	fault "1 mount /contents 3 fail"; power_on
+	check "marker not confirmed after UMS: Sony, no restart" went init.real || return
+	check "marker not confirmed after UMS: menu had been shown" menu
+}
+c_ums_init_hangs() {
+	world a55; bootui frames 2 ums-on stop-init frames 999; power_on
+	check "PID 1 hangs during UMS: watchdog does not restart" went hang
+	check "PID 1 hangs during UMS: there was a watchdog" had_watchdog
+}
+
+# --- A55: the files themselves ----------------------------------------------------------------------------
+body() { sed -n "/^$1() {/,/^}/p" "$2"; }
+same_body() {
+	[ -f "$A55/start-musicos.sh" ] && [ -n "$(body "$1" "$AUTHORS/boot.sh")" ] &&
+		[ "$(body "$1" "$AUTHORS/boot.sh")" = "$(body "$1" "$A55/start-musicos.sh")" ]
+}
+code() { sed -E 's/^[[:space:]]*#.*//' "$1"; }
+no_code() { [ -f "$1" ] && ! code "$1" | grep -qE "$2"; }
+only_final_exec() {
+	[ -f "$A55/init" ] && ! code "$A55/init" | grep -E '(^|[^A-Za-z0-9_-])exec([[:space:]]|$)' |
+		grep -vqE 'exec (/init\.real|\$BB switch_root )'
+}
+c_files() {
+	for f in init menu.sh start-musicos.sh; do
+		check "A55 has its own $f" test -f "$A55/$f" || continue
+		check "$f: valid syntax" sh -n "$A55/$f"
+		check "$f: no bootshow, no fsck" no_code "$A55/$f" 'bootshow|fsck'
+	done
+	# In dash a failed `: >file`, `. file` or `exec` ends the shell, here PID 1.
+	check "init: no redirection on ':'" no_code "$A55/init" '(^|[;&|{(]|then|do|else)[[:space:]]*:[[:space:]]*[0-9]*>'
+	check "init: no '. file'" no_code "$A55/init" '(^|[;&|{(]|then|do|else)[[:space:]]*\.[[:space:]]'
+	check "init: exec only for Sony and musicOS" only_final_exec
+	for f in make_root_mounts cleanup_newroot try_rootfs; do
+		check "start-musicos.sh: $f as in boot.sh" same_body $f
+	done
+}
+
+# --- ZX300A and WM1A: the authors' files, as they behave today -------------------------------------------------
+# Also proves that the stand-ins can tell these endings apart.
+c_authors() {
+	world authors; echo sony >"$W/disk/p29/musicOS/boot.once"; power_on
+	check "boot.once=sony: Sony" went init.real
+	check "boot.once=sony: no menu" not menu
+	check "boot.once=sony: request removed" not test -e "$W/disk/p29/musicOS/boot.once"
+	printf 'what=init.real\npid1=yes\nprocesses=0\ncwd=/\npanic=7\n' >"$W/expected"
+	check "boot.once=sony: same process, nothing left over" cmp -s "$W/state" "$W/expected"
+	world authors; power_on
+	check "Sony chosen: restart, then Sony" went "reboot init.real"
+	world authors; bootui frames 2 choose a; power_on
+	check "musicOS chosen: started" went switch_root
+	check "musicOS chosen: rescue flag on disk" grep -qsx sony "$W/disk/p29/musicOS/boot.once"
+	power_on
+	check "musicOS hung: Sony next time" went init.real
+	world authors; bootui frames 2 choose shutdown; power_on
+	check "Shutdown: switched off" went poweroff
+	world authors; echo a >"$W/disk/p29/musicOS/boot.default"; bootui frames 2 crash; power_on
+	check "menu crashes: remembered musicOS" went switch_root
+	world authors; rm "${W:?}/disk/p27/musicOS/rootfs-a.ext4"; bootui frames 2 choose a; power_on
+	check "image missing: Sony" went init.real
+}
+# The reason for the A55 files: these hang on the authors' version.
+c_authors_hang() {
+	world authors; CAP=60; fault "* mount /contents 1 hang"; power_on
+	check "mount hangs: stays there (known)" went hang
+	world authors; CAP=60; bootui hang; power_on
+	check "menu hangs: stays there (known)" went hang
+}
+# A check that cannot fail proves nothing: small wrong handoffs must be noticed.
+c_controls() {
+	for wrong in 'sleep 99 &' 'trap "" TERM' 'cd /tmp' 'mount -t proc proc /proc' 'echo 1 > /panic'; do
+		world authors; ln -s "$W/panic" "$R/panic"
+		case $wrong in sleep*|mount*) line="/sbin/busybox $wrong" ;; *) line=$wrong ;; esac
+		printf 'cd /\n%s\nexec /init.real\n' "$line" >"$W/init.src"
+		place "$W/init.src" init; power_on
+		check "test notices: $wrong" unclean
+	done
+	world authors; printf 'cd /\nexec /init.real\n' >"$W/init.src"; place "$W/init.src" init; power_on
+	check "test accepts a correct handoff" clean
+	printf '/sbin/busybox sh -c "exec /init.real"\n' >"$W/init.src"; place "$W/init.src" init; power_on
+	check "test notices: Sony not started as PID 1" unclean
+}
+
+# --- runner ------------------------------------------------------------------------------------------------------
+authors_cases() { printf '%s\n' c_authors c_authors_hang c_controls; }
+a55_cases() {
+	echo c_files
+	for i in 1 2 3 4 5 6 7 8 9 10 11; do echo "c_mode $i"; done
+	for i in usb kernel_panic ""; do echo "c_reason '$i'"; done
+	for i in power_key wdt_by_pass_pwk; do echo "c_reason_ok $i"; done
+	for i in syntax missing; do echo "c_menu_broken $i"; done
+	for i in noentry ro lossy; do echo "c_no_marker_possible $i"; done
+	for i in a sony; do echo "c_watchdog_immortal $i"; done
+	for i in umount watchdog; do echo "c_restart_dead_dirty $i"; done
+	for i in 0 8; do echo "c_log_hang $i"; done
+	for i in lcd.ko wm_key.ko; do echo "c_module_hang $i"; done
+	for i in confirmed unconfirmed; do echo "c_trial $i"; done
+	printf 'c_%s\n' mode_unreadable mode_empty option option_unreadable \
+		choose_sony choose_music shutdown once \
+		step2_hang step3_hang step4_hang umount_hang sync_hang rm_hang \
+		full marker_stays marker_damaged contents_broken no_folder power_cut \
+		p27_hang system_hang first_frame first_frame_late bootui_missing \
+		"bootui_ends 'menu crashes' frames 2 crash" \
+		"bootui_ends 'menu ends without a choice' frames 2" \
+		"bootui_ends 'menu ends with an error' frames 2 choose a exit 3" \
+		"bootui_ends 'unknown choice' frames 2 choose xyz" \
+		menu_freezes menu_gap menu_endless \
+		"image missing missing" "image damaged damaged" "image 'without init' noinit" \
+		"image_hang losetup -" "image_hang mount /newroot" switch_root \
+		restart_broken restart_dead init_hangs init_dies \
+		ums ums_fresh_limit ums_stop_hangs ums_crash ums_marker_lost ums_init_hangs
+}
+baselines() {
+	GROUP=setup
+	ID=baseline; world authors; echo sony >"$W/disk/p29/musicOS/boot.once"; power_on
+	[ "$SEQ" = init.real ] && cp "$W/state" "$T/baseline" || return 1
+	ID=baseline-music; world authors; bootui frames 1 choose a; power_on
+	[ "$SEQ" = switch_root ] && grep '^mount=/newroot' "$W/state" | sort >"$T/baseline-music"
+}
+
+if [ "${1:-}" = --job ]; then # --job <group> <number> <case>, started below
+	case ${T:?} in "$ROOT"/.tmp/boot-test.*) ;; *) echo "unexpected test directory $T" >&2; exit 2 ;; esac
+	GROUP=$2 ID=$3
+	eval "$4" >"$T/out/$ID" 2>&1
+	[ -s "$T/out/$ID" ] || say FAIL "$4: no result" >"$T/out/$ID"
+	exit 0
+fi
+
+mkdir -p "$ROOT/.tmp"
+T=$(mktemp -d "$ROOT/.tmp/boot-test.XXXXXX") || exit 2
+chmod 755 "$T"
+export T
+if [ -n "${KEEP:-}" ]; then trap 'echo "kept: $T"' EXIT
+else trap 'chmod -R u+w "$T"; rm -rf "${T:?}"' EXIT; fi
+trap 'exit 1' INT TERM
+mkdir "$T/w" "$T/out"
+${CC:-cc} -O1 -Wall -o "$T/fake" "$ROOT/scripts/boot-fallback-fake.c" || exit 2
+baselines || { echo "the authors' files do not reach Sony or musicOS here: test setup broken"; exit 2; }
+
+case ${1:-all} in
+all) { authors_cases | sed 's/^/zx300a,wm1a|/'; a55_cases | sed 's/^/a55|/'; } ;;
+authors) authors_cases | sed 's/^/zx300a,wm1a|/' ;;
+a55) a55_cases | sed 's/^/a55|/' ;;
+only) echo "a55|${2:?case missing}" ;;
+*) echo "usage: $0 [a55|authors|only CASE]" >&2; exit 2 ;;
+esac >"$T/jobs"
+[ -d "$A55" ] || echo "note: no initramfs/root-a55 yet, the A55 cases run the authors' files, which is what an A55 image would contain today"
+
+# Three arguments per job: group, number, case.
+awk -F'|' '{printf "%s|%04d|%s\n", $1, NR, $2}' "$T/jobs" | tr '|\n' '\000\000' |
+	xargs -0 -n 3 -P "${BOOT_TEST_JOBS:-$(getconf _NPROCESSORS_ONLN)}" sh "$0" --job
+[ ! -e "$T/abort" ] || { cat "$T"/out/*; exit 2; }
+cat "$T"/out/* >"$T/all"
+[ "${1:-}" != only ] || { cat "$T/w/0001/events"; tail -n 20 "$T/w/0001/console"; }
+cat "$T/all"
+bad=0
+for g in zx300a,wm1a a55; do
+	p=$(grep -c "^ok  *$g: " "$T/all"); f=$(grep -c "^FAIL  *$g: " "$T/all"); bad=$((bad + f))
+	[ $((p + f)) -eq 0 ] || echo "boot-fallback-test, $g: $p passed, $f failed"
+done
+if grep -h UNMODELLED "$T"/w/*/events | sort | uniq -c | grep .; then
+	echo "applets missing in boot-fallback-fake.c, results above are not reliable"; bad=1
+fi
+[ "$bad" -eq 0 ]
