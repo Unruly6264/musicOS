@@ -123,6 +123,53 @@ jobs:
         if: ${{ !cancelled() }}
         run: ./scripts/ci-host-tests.sh "$DEVICE"
 
+      - name: Time limits of the boot menu
+        if: ${{ !cancelled() }}
+        run: make -C bootui timeout-test DEVICE="$DEVICE"
+
+  # What the start scripts decide, on simulated mounts, processes and restarts.
+  # WAIT lines need a later step of the boot menu; they do not fail the job, but
+  # one that passes too early does.
+  boot:
+    name: Boot scripts (${{ matrix.shell }})
+    needs: guard
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # The player has the ash of an old busybox, developers have dash.
+        shell: ["dash", "busybox ash"]
+    env:
+      BOOT_TEST_SH: /bin/${{ matrix.shell }}
+      # Shared runners stall now and then, see the test: slower than on a desk.
+      BOOT_TEST_SECOND: "0.15"
+    steps:
+      - name: Install tools
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q
+          apt-get install -yq --no-install-recommends \
+            gcc libc6-dev gcc-arm-linux-gnueabihf libc6-dev-armhf-cross \
+            make git python3 ca-certificates cpio file busybox
+
+      # With history: the second test compares with the authors' commit.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Every failure ends in Sony's system
+        run: ./scripts/boot-fallback-test.sh
+
+      - name: Nothing changes for ZX300A and WM1A
+        if: ${{ !cancelled() }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          $BOOT_TEST_SH ./scripts/boot-unchanged-test.sh
+
   arm:
     name: ARM compile (${{ matrix.device }})
     needs: guard
