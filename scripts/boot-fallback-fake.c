@@ -17,7 +17,9 @@
  * World directory ($FAKE_W):
  *   r/          root of the initramfs      disk/pN/    partition contents
  *   mounts      simulated /proc/mounts     events      what happened, in order
- *   faults      "BOOTS APPLET TARGET NTH ACTION", '*' matches anything
+ *   faults      "BOOTS APPLET TARGET NTH ACTION", '*' matches anything, NTH "3+"
+ *               the third call and all after it; ACTION is hang, fail, ignore
+ *               or lateN: fails until N seconds after the first such call
  *   p29mode     rw, ro, noentry, lossy or full
  */
 #define _GNU_SOURCE
@@ -26,6 +28,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
+#include <limits.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -370,6 +373,19 @@ static int umount_one(const char *dst) {
 
 /* --- faults ---------------------------------------------------------------- */
 
+/* Has it been less than N simulated seconds since the first call of this kind? */
+static int too_early(const char *key, int seconds) {
+    char path[1200];
+    struct timespec ts;
+    const char *e = getenv("FAKE_SECOND");
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    int now = (int)(ts.tv_sec % 1000000 * 1000 + ts.tv_nsec / 1000000);
+    snprintf(path, sizeof path, "%s/run/first.%s", W, key);
+    int first = get_int(path, -1);
+    if (first < 0) put(path, "w", "%d\n", first = now);
+    return now - first < seconds * 1000 * (e ? atof(e) : 0.04);
+}
+
 /* Returns the action for this call or NULL.  Counts calls per boot. */
 static const char *fault(const char *applet, const char *target) {
     static char act[32];
@@ -386,9 +402,10 @@ static const char *fault(const char *applet, const char *target) {
         if (sscanf(l, "%31s %31s %199s %15s %31s", b, a, t, nth, act) != 5) continue;
         hit = (!strcmp(b, "*") || !strcmp(b, boot)) && !strcmp(a, applet) &&
               (!strcmp(t, "*") || !strcmp(t, target)) &&
-              (!strcmp(nth, "*") || atoi(nth) == n);
+              (!strcmp(nth, "*") || atoi(nth) == n || (strchr(nth, '+') && n > atoi(nth)));
     }
     if (f) fclose(f);
+    if (hit && !strncmp(act, "late", 4)) return too_early(key, atoi(act + 4)) ? "fail" : NULL;
     return hit ? act : NULL;
 }
 
@@ -410,7 +427,7 @@ static void snapshot(const char *what) {
         getpid() == init ? "yes" : "no", others, vis(cwd), panic);
     put(wpath("state.stuck"), "w", "%d\n", stuck_n);
     /* The root may be spelled differently (/tmp, /private/tmp on macOS). */
-    char real[900];
+    char real[PATH_MAX]; /* realpath() wants all of it, whatever the length */
     if (realpath(R, real) && !strcmp(cwd, real)) sh("sed 's|^cwd=.*|cwd=/|' '%s' > '%s.n' && mv '%s.n' '%s'", path, path, path, path);
     sigset_t m;
     sigprocmask(SIG_BLOCK, NULL, &m);

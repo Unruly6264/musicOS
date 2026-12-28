@@ -283,12 +283,33 @@ c_marker_damaged() {
 c_contents_broken() {
 	world a55; fault "* mount /contents * fail"
 	five_times_sony "/contents cannot be mounted" || return
+	check "/contents cannot be mounted: tried for 10 s, not longer" waited 9 25
 	check "/contents cannot be mounted: no menu" not menu
 	check "/contents cannot be mounted: no repair tried" not grep -q fsck "$W/events"
 }
+c_contents_late() { # the partition is not there yet when we start
+	world a55; fault "* mount /contents * late3"; power_on
+	check "/contents ready after 3 s: menu" menu
+	to_sony "/contents ready after 3 s"
+}
+c_contents_late_mode() {
+	world a55; echo 8 >"$W/boot_mode"; fault "* mount /contents * late3"; power_on
+	no_menu_sony "/contents ready after 3 s, boot_mode 8"
+	check "/contents ready after 3 s, boot_mode 8: logged" grep -qs 'boot_mode=8' "$W/disk/p29/musicOS/boot.log"
+}
+c_contents_fails_then_hangs() {
+	world a55; fault "* mount /contents 1 fail"; fault "* mount /contents 2+ hang"
+	five_times_sony "/contents fails, then hangs" || return
+	check "/contents fails, then hangs: no menu" not menu
+}
+c_contents_second_mount_late() { # the kernel has not let go of it yet
+	world a55; fault "1 mount /contents 2 fail"; power_on
+	check "/contents mounts again at the second attempt: menu" menu
+	to_sony "/contents mounts again at the second attempt"
+}
 # The authors' version restarts for ever here, see c_authors_loop.
 c_contents_second_mount() { # fine at first, but not when the marker is read back
-	world a55; fault "* mount /contents 2 fail"
+	world a55; fault "* mount /contents 2+ fail"
 	five_times_sony "/contents cannot be mounted again" || return
 	check "/contents cannot be mounted again: no menu" not menu
 }
@@ -514,7 +535,7 @@ c_ums_crash() {
 }
 c_ums_marker_lost() { # the marker cannot be confirmed again
 	world a55; CAP=600; bootui frames 2 ums-on host-deletes-marker frames 5 ums-off frames 999
-	fault "1 mount /contents 3 fail"; power_on
+	fault "1 mount /contents 3+ fail"; power_on
 	check "marker not confirmed after UMS: Sony, no restart" went init.real || return
 	check "marker not confirmed after UMS: menu had been shown" menu
 }
@@ -627,7 +648,8 @@ a55_cases() {
 		choose_sony choose_music shutdown once \
 		step2_hang step3_hang step4_hang umount_hang sync_hang rm_hang \
 		"contents_gone sony fail" "contents_gone sony hang" "contents_gone sony lossy" "contents_gone sony ro" \
-		"contents_gone a fail" "contents_gone a lossy" contents_second_mount contents_flaky \
+		"contents_gone a fail" "contents_gone a lossy" contents_second_mount contents_second_mount_late contents_flaky \
+		contents_late contents_late_mode contents_fails_then_hangs \
 		full marker_stays marker_damaged contents_broken no_folder power_cut \
 		menu_prepared menu_without_p27 image_access p27_hang system_hang first_frame first_frame_late bootui_missing \
 		"bootui_ends 'menu crashes' frames 2 crash" \

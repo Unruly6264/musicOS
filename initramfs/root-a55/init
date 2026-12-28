@@ -80,12 +80,23 @@ try_mount() { # remembers the options that worked, so that later mounts match
         echo "$1" > /tmp/contents.options
 }
 # Same options as in the authors' init (ADR-0103: group musicos-media).
-mount_contents() {
+mount_contents_once() {
     local known=
     [ ! -s /tmp/contents.options ] || read -r known < /tmp/contents.options
     if [ -n "$known" ]; then try_mount "$known"; return; fi
     try_mount rw,gid=3010,fmask=0002,dmask=0002,utf8,shortname=mixed ||
         try_mount rw,utf8,shortname=mixed
+}
+# A partition that is not there yet fails at once: try again every second, in
+# total less than the IO seconds that limit allows.  A mount that hangs is not
+# repeated, limit gives up on it.
+mount_contents() {
+    local n=1
+    while ! mount_contents_once; do
+        [ $n -lt $IO ] || return 1
+        $BB sleep 1
+        n=$((n + 1))
+    done
 }
 store_log() {
     $BB cat /tmp/boot.log >> /contents/musicOS/boot.log && $BB rm -f /tmp/boot.log
