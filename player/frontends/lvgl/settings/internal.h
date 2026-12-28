@@ -587,6 +587,8 @@ void settings_ums_show_modal(SettingsUI *s);
 void settings_ums_close_modal(SettingsUI *s);
 int  settings_ums_modal_active(const SettingsUI *s);
 int  settings_ums_back(SettingsUI *s);
+/* 1: the trial start of NW-A55 forbids it, and the user has been told. */
+int  settings_trial_refuses(SettingsUI *s);
 void build_usb(SettingsUI *s);
 void build_usb_dac(SettingsUI *s);
 void build_rebuild(SettingsUI *s);

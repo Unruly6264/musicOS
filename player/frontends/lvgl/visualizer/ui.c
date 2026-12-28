@@ -575,7 +575,9 @@ void visualizer_ui_set_demo(Visualizer *v, const char *which) {
 }
 
 void visualizer_ui_close_full(Visualizer *v) {
-    if (!v || !v->full_open) return;
+    if (!v) return;
+    chooser_close(v);
+    if (!v->full_open) return;
     /* Quiet close: the power dialog is the user-visible result, so do not
      * emit the "已退出可视化" toast through on_exit here. */
     vis_full_destroy(v);

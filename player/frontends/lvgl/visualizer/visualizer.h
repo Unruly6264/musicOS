@@ -62,8 +62,8 @@ int visualizer_ui_is_open(const Visualizer *v);
 int visualizer_ui_is_fullscreen(const Visualizer *v);
 int visualizer_ui_wants_max_fps(const Visualizer *v);
 int visualizer_ui_keep_screen_on(const Visualizer *v);
-/* Close the full-screen layer (e.g. before opening a global modal that must
- * be visible).  No-op when not full-screen. */
+/* Close the full-screen layer and the chooser (e.g. before opening a global
+ * modal that must be visible).  No-op when neither is open. */
 void visualizer_ui_close_full(Visualizer *v);
 void visualizer_ui_destroy(Visualizer *v);
 

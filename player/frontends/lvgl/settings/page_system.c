@@ -382,6 +382,7 @@ static void display_vis_awake_cb(lv_event_t *e) {
 static void display_classic_cb(lv_event_t *e) {
     SettingsUI *s = (SettingsUI *)lv_event_get_user_data(e);
     if (!s || !s->hooks.switch_frontend) return;
+    if (settings_trial_refuses(s)) return;
     if (s->hooks.switch_frontend(s->hooks.ctx, "classic") == 0)
         show_toast(s, TR(STR_SET_TOAST_CLASSIC_SWITCH));
     else

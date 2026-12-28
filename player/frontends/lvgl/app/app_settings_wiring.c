@@ -19,6 +19,7 @@
 #include "frontends/lvgl/app/app_ports_internal.h"
 #include "frontends/lvgl/app/app_peripherals.h"
 #include "frontends/lvgl/app/app_runtime.h"
+#include "frontends/lvgl/app/shell_trial.h"
 #include "frontends/lvgl/settings/settings.h"
 #include "frontends/lvgl/ui/ui.h"
 #include "shared/pathcfg.h"
@@ -252,6 +253,7 @@ static void settings_get_status_cb(void *ctx, SettingsStatus *st) {
     st->ums_supported = ui_storage_ums_supported();
     st->ums_active = ui_storage_ums_active();
     st->adbd_running = ui_storage_adbd_running();
+    st->trial_active = shell_trial_active();
     ui_storage_usage(0, &st->internal_used, &st->internal_total);
     ui_storage_usage(1, &st->sd_used, &st->sd_total);
 }

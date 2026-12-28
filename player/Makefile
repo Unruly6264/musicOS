@@ -264,7 +264,7 @@ $(EGL_STUB_STAMP): ../scripts/gen-egl-stub.sh platform/include/musicos_platform/
 
 clean:
 	rm -rf build build-wm1a build-a55 build-host build-host-wm1a build-host-a55 build-host-asan build-wasm build-wasm-a55 dist .tmp
-	rm -f $(HOST_BIN) musicos-player-host-wm1a musicos-player-host-a55 musicos-ui-ref-host musicos-ui-classic-host 	      musicos-shell-host musicos-shell-min-host musicosd-host musicos-airplayd-host musicos-ctl 	      $(REF_DEV_BIN) $(CLASSIC_DEV_BIN) $(CLASSIC_WHEEL_TEST_BIN) $(RPC_TEST_BIN) $(RPC_INPROC_TEST_BIN) $(MF_TEST_BIN) 	      $(TAP_LIVE_TEST_BIN) $(SESSION_TEST_BIN) $(TAP_TEST_BIN) 	      $(LAUNCHER_TEST_BIN) $(JSON_TEST_BIN) $(PNG_TEST_BIN) $(ARTWORK_TEST_BIN) 	      $(SETTINGS_TEST_BIN) $(SETTINGS_FEATURES_TEST_BIN) $(POWER_TEST_BIN) $(WIFI_TEST_BIN) $(AIRPLAY_TEST_BIN) $(DISPLAY_CONFIG_TEST_BIN) $(JACK_TEST_BIN) 	      $(AUDIO_TEST_BIN) $(MIX_ENGINE_TEST_BIN) $(SINK_TEST_BIN) 	      $(VOLUME_TEST_BIN) $(LOUDNESS_TARGET_TEST_BIN) $(VOLUME_CAL_TEST_BIN) 	      $(TONE_TEST_BIN) $(LOUDNESS_CALC_TEST_BIN) $(LOUDNESS_TEST_BIN) 	      $(MIX_TEST_BIN) $(VOLUME_FADER_TEST_BIN) $(VISUALIZER_TEST_BIN) 	      $(EQ_TEST_BIN) $(QUEUE_ORDER_TEST_BIN) $(AUDIO_POLICY_TEST_BIN) 	      $(RATE_PROBE_BIN) $(RATE_PROBE_HOST_BIN) $(PLATFORM_TEST_BIN) wireless_ui_test wireless_ui_test-wm1a wireless_ui_test-a55 default_lang_test default_lang_test-wm1a default_lang_test-a55
+	rm -f $(HOST_BIN) musicos-player-host-wm1a musicos-player-host-a55 musicos-ui-ref-host musicos-ui-classic-host 	      musicos-shell-host musicos-shell-min-host musicosd-host musicos-airplayd-host musicos-ctl 	      $(REF_DEV_BIN) $(CLASSIC_DEV_BIN) $(CLASSIC_WHEEL_TEST_BIN) $(RPC_TEST_BIN) $(RPC_INPROC_TEST_BIN) $(MF_TEST_BIN) 	      $(TAP_LIVE_TEST_BIN) $(SESSION_TEST_BIN) $(TAP_TEST_BIN) 	      $(LAUNCHER_TEST_BIN) $(JSON_TEST_BIN) $(PNG_TEST_BIN) $(ARTWORK_TEST_BIN) 	      $(SETTINGS_TEST_BIN) $(SETTINGS_FEATURES_TEST_BIN) $(POWER_TEST_BIN) $(WIFI_TEST_BIN) $(AIRPLAY_TEST_BIN) $(DISPLAY_CONFIG_TEST_BIN) $(JACK_TEST_BIN) 	      $(AUDIO_TEST_BIN) $(MIX_ENGINE_TEST_BIN) $(SINK_TEST_BIN) 	      $(VOLUME_TEST_BIN) $(LOUDNESS_TARGET_TEST_BIN) $(VOLUME_CAL_TEST_BIN) 	      $(TONE_TEST_BIN) $(LOUDNESS_CALC_TEST_BIN) $(LOUDNESS_TEST_BIN) 	      $(MIX_TEST_BIN) $(VOLUME_FADER_TEST_BIN) $(VISUALIZER_TEST_BIN) 	      $(EQ_TEST_BIN) $(QUEUE_ORDER_TEST_BIN) $(AUDIO_POLICY_TEST_BIN) 	      $(RATE_PROBE_BIN) $(RATE_PROBE_HOST_BIN) $(PLATFORM_TEST_BIN) wireless_ui_test wireless_ui_test-wm1a wireless_ui_test-a55 $(TRIAL_UI_TEST_BIN) default_lang_test default_lang_test-wm1a default_lang_test-a55
 	rm -f *.rgba *.ppm sdlaudio.raw
 
 # ---------------------------------------------------------------------------
@@ -1623,6 +1623,21 @@ wireless-ui-test: tests/wireless_ui_test.c $(WIRELESS_UI_TEST_OBJS) $(HOST_LIBFR
 	  $(shell pkg-config --libs freetype2) -lz -lpthread -lm
 	./$(WIRELESS_UI_TEST_BIN)
 
+# The trial start screen of NW-A55 among the real pages.  The test includes the
+# files whose calls it replaces, so their objects stay out.
+TRIAL_UI_TEST_BIN  := trial_ui_test
+TRIAL_UI_TEST_INC  := frontends/lvgl/app/shell_trial.c frontends/lvgl/settings/page_system.c \
+                      frontends/lvgl/settings/page_storage.c
+TRIAL_UI_TEST_OBJS := $(filter-out $(TRIAL_UI_TEST_INC:%.c=$(HOST_BUILD)/shellui/%.o),$(WIRELESS_UI_TEST_OBJS))
+
+trial-ui-test: tests/trial_ui_test.c $(TRIAL_UI_TEST_INC) $(TRIAL_UI_TEST_OBJS) $(HOST_LIBFRONTEND) $(HOST_LIBWIRE) $(HOST_BUILD)/liblvgl.a
+	$(if $(filter a55,$(DEVICE)),,$(error trial-ui-test: only NW-A55 has a trial start, use DEVICE=a55))
+	$(HOST_CC) $(HOST_CFLAGS) $(HOST_FRONTEND_INCLUDES) \
+	  -o $(TRIAL_UI_TEST_BIN) tests/trial_ui_test.c $(TRIAL_UI_TEST_OBJS) \
+	  $(HOST_LIBFRONTEND) $(HOST_LIBWIRE) $(HOST_BUILD)/liblvgl.a \
+	  $(shell pkg-config --libs freetype2) -lz -lpthread -lm
+	./$(TRIAL_UI_TEST_BIN)
+
 # The language of a player nobody has configured, once per DEVICE.
 DEFAULT_LANG_TEST_BIN := default_lang_test$(DEVICE_SUFFIX)
 DEFAULT_LANG_TEST_SRCS := tests/default_lang_test.c shared/i18n.c shared/region_config.c \
@@ -1633,7 +1648,7 @@ default-lang-test: $(DEFAULT_LANG_TEST_SRCS) $(APP_HEADERS)
 	  $(PROFILE_FLAGS) -I. -o $(DEFAULT_LANG_TEST_BIN) $(DEFAULT_LANG_TEST_SRCS) -lpthread
 	./$(DEFAULT_LANG_TEST_BIN)
 
-.PHONY: default-lang-test wireless-ui-test
+.PHONY: default-lang-test wireless-ui-test trial-ui-test
 
 FRONTEND_PREFS_TEST_BIN := frontend_prefs_test
 

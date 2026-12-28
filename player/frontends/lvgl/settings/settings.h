@@ -156,6 +156,7 @@ typedef struct {
     int ums_supported;
     int ums_active;
     int adbd_running;
+    int trial_active;   /* NW-A55 trial start: no USB storage, no other UI */
     unsigned long long internal_used;
     unsigned long long internal_total;
     unsigned long long sd_used;

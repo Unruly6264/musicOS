@@ -6,6 +6,7 @@
 #include "frontends/lvgl/app/shell_ui_events.h"
 #include "frontends/lvgl/page/statusbar.h"
 #include "frontends/lvgl/page/trial.h"
+#include "frontends/lvgl/page/volume.h"
 #include "frontends/lvgl/ui/gpu_home.h"
 #include "frontends/lvgl/ui/power_ui.h"
 #include "frontends/lvgl/ui/ui_internal.h"
@@ -23,11 +24,12 @@ static void shown(void *ctx, int on) {
     if (g_mf) (void)mf_trial_shown(g_mf, on != 0);
 }
 
-/* The visualizer covers everything; the power dialog stays on top. */
+/* The volume page and the visualizer cover everything, and the last minute
+ * must be seen; the power dialog stays on top. */
 static void opened(void *ctx) {
     PlayerUI *ui = (PlayerUI *)ctx;
-    if (ui->visualizer && visualizer_ui_is_fullscreen(ui->visualizer))
-        visualizer_ui_close_full(ui->visualizer);
+    if (volume_pop_is_open(ui->volume_pop)) volume_pop_close(ui->volume_pop);
+    visualizer_ui_close_full(ui->visualizer);
     if (power_ui_is_open(ui->power_dialog))
         lv_obj_move_foreground(power_ui_obj(ui->power_dialog));
 }
@@ -50,6 +52,8 @@ void shell_trial_tick(void) {
     }
     trial_ui_tick(g_ui.trial, v, online, !g_screen_off, display_commits(), lv_tick_get());
 }
+
+int shell_trial_active(void) { return g_mf && mf_view(g_mf)->trial.active; }
 
 int shell_trial_key(int keycode, int down) {
     return trial_ui_key(g_ui.trial, keycode, down, lv_tick_get());

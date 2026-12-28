@@ -98,9 +98,21 @@ static void ums_stop_cb(lv_event_t *e) {
     settings_ui_tick(s);
 }
 
+/* The daemon refuses too, but its answer comes after the page has already
+ * said that all is well. */
+int settings_trial_refuses(SettingsUI *s) {
+    if (!s->status.trial_active) return 0;
+    /* Up to a second old: it may have been confirmed since. */
+    if (s->hooks.get_status) s->hooks.get_status(s->hooks.ctx, &s->status);
+    if (!s->status.trial_active) return 0;
+    show_toast(s, TR(STR_DM_TRIAL_CONFIRM_FIRST));
+    return 1;
+}
+
 static void ums_row_cb(lv_event_t *e) {
     SettingsUI *s = (SettingsUI *)lv_event_get_user_data(e);
     if (!s) return;
+    if (settings_trial_refuses(s)) return;
     SettingsStatus *st = &s->status;
     if (!st->usb_present) {
         show_toast(s, TR(STR_SET_STOR_UMS_NO_USB));
