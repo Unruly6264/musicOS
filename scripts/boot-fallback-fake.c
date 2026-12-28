@@ -576,6 +576,14 @@ static int launch(int argc, char **argv) {
         if (in > 2) close(in);
         if (out > 2) close(out);
         if (chdir(R) != 0) _exit(126);
+        /* The kernel starts PID 1 with every signal at its default.  Whoever
+         * runs the test may ignore some (nohup, a job in the background), exec
+         * hands that on, and no shell can undo what it was started with. */
+        for (int s = 1; s < NSIG; s++)
+            if (s != SIGKILL && s != SIGSTOP) signal(s, SIG_DFL);
+        sigset_t none;
+        sigemptyset(&none);
+        sigprocmask(SIG_SETMASK, &none, NULL);
         execv(argv[2], argv + 2);
         _exit(126);
     }

@@ -755,6 +755,8 @@ c_controls() {
 	done
 	world authors; printf 'cd /\nexec /init.real\n' >"$W/init.src"; place "$W/init.src" init; power_on
 	check "test accepts a correct handoff" clean
+	trap '' HUP INT QUIT TERM; power_on; trap - HUP INT QUIT TERM
+	check "test accepts it too when its own caller ignores signals" clean
 	printf '/sbin/busybox sh -c "exec /init.real"\n' >"$W/init.src"; place "$W/init.src" init; power_on
 	check "test notices: Sony not started as PID 1" unclean
 }
