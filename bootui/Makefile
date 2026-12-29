@@ -35,7 +35,7 @@ test: ums_test
 	./ums_test
 
 ums_test: ums_test.c ums.c ums.h
-	$(HOST_CC) $(HOST_CFLAGS) $(DEVICE_CFLAGS) -o $@ ums_test.c ums.c
+	$(HOST_CC) $(HOST_CFLAGS) $(DEVICE_CFLAGS) -o $@ ums_test.c
 
 # Time limits and choices of the menu itself, with a simulated clock.
 timeout-test: timeout_test.c bootui.c ums.h font8x16.h ../panel_geometry.h

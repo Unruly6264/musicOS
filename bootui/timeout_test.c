@@ -51,7 +51,7 @@ static struct report *rep;
 
 static char root[128];
 static long clock_ms, cap_ms, noise_ms, noise_from_ms, alive_at;
-static int no_devices, ums_on, ums_start_fails, ums_stop_fails, noise_type;
+static int no_devices, ums_on, ums_start_fails, ums_start_sticks, ums_stop_fails, noise_type;
 static long ums_stop_ms, busy_until; /* init removes /tmp/init.contents then */
 static char alive[64];
 
@@ -207,7 +207,8 @@ int ums_start(int i, int e, int s, char *err, size_t n) {
     rep->busy_during_start = exists("/tmp/init.contents");
     rep->ums_start_at = clock_ms;
     flag(rep->flag_during_start);
-    if (ums_start_fails) { snprintf(err, n, "test"); return -1; }
+    if (ums_start_sticks) ums_on = 1; /* fails, and the gadget does not switch off */
+    if (ums_start_fails || ums_start_sticks) { snprintf(err, n, "test"); return -1; }
     ums_on = 1;
     return 0;
 }
@@ -314,7 +315,7 @@ static void start(void) { /* a fresh player with slot A, last used: a */
     put("/tmp/marker.ok", "");
     ev_n = ev_next = 0;
     noise_ms = noise_from_ms = 0;
-    no_devices = ums_start_fails = ums_stop_fails = 0;
+    no_devices = ums_start_fails = ums_start_sticks = ums_stop_fails = 0;
     noise_type = EV_KEY;
     look = 0;
     busy_until = 0;
@@ -429,6 +430,14 @@ static void cases(void) {
     start(); ums_start_fails = 1; to_active_ums(); run();
     check(rep->ums_starts == 1 && ended("sony", 14, 16), "UMS fails to start: Sony after 10 s of silence");
     check(rep->ums_starts == 1 && !strcmp(rep->flag_at_end, "-"), "UMS fails to start: no longer reported as on");
+
+    /* /init ends this after 120 s of "stopping", never sooner by mounting. */
+    start(); ums_start_sticks = 1; to_active_ums(); cap_ms = 200000; run();
+    check(rep->ums_starts == 1 && rep->code == STILL_RUNNING && !strcmp(rep->flag_at_end, "stopping"),
+          "UMS fails to start and stays on: reported as stopping");
+    start(); ums_start_sticks = 1; to_active_ums(); tap(20000, row(UMS_ROW_ACTION)); run();
+    check(rep->ums_starts == 1 && rep->ums_stops == 1 && ended("sony", 30, 33) && !strcmp(rep->flag_at_end, "-"),
+          "UMS fails to start and stays on: the button stops it");
 
     start(); to_active_ums(); cap_ms = 400000; run();
     check(rep->ums_starts == 1 && rep->code == STILL_RUNNING, "UMS on: no limit");

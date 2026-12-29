@@ -128,9 +128,12 @@ in_file("bootui/bootui.c", "menu", mistakes=[
            ("    if (unlink(\"/tmp/marker.ok\") != 0", "    go:\n    if (unlink(\"/tmp/marker.ok\") != 0"))),
     mistake("UMS leaves marker.ok", "if (unlink(\"/tmp/marker.ok\") != 0 && errno != ENOENT)", "if (0)"),
     mistake("a refused UMS leaves the flag", "            unlink(UMS_FLAG);\n            ums_status(\"internal storage is busy\");", "            ums_status(\"internal storage is busy\");"),
-    mistake("a failed UMS start leaves the flag", "blog(\"ums start failed: %s\", err);\n#ifdef MUSICOS_DEVICE_A55\n        unlink(UMS_FLAG);", "blog(\"ums start failed: %s\", err);\n#ifdef MUSICOS_DEVICE_A55"),
-    mistake("no \"stopping\"", "        write_tmp(UMS_FLAG, \"stopping\\n\");\n", ""),
-    mistake("flag gone before UMS is stopped", "        write_tmp(UMS_FLAG, \"stopping\\n\");\n", "        write_tmp(UMS_FLAG, \"stopping\\n\"); unlink(UMS_FLAG);\n"),
+    mistake("a failed UMS start leaves the flag", "            return;\n        }\n        unlink(UMS_FLAG);\n#endif", "            return;\n        }\n#endif"),
+    mistake("a failed UMS start that stays on is over", "        if (ums_active()) {\n            write_tmp", "        if (0) {\n            write_tmp"),
+    mistake("a failed UMS start that stays on: nobody told", "            write_tmp(UMS_FLAG, \"stopping\\n\");\n            ums_ui.active = 1;", "            ums_ui.active = 1;"),
+    mistake("a failed UMS start that stays on: no button", "            ums_ui.active = 1;\n            return;", "            return;"),
+    mistake("no \"stopping\"", "of it. */\n        write_tmp(UMS_FLAG, \"stopping\\n\");\n", "of it. */\n"),
+    mistake("flag gone before UMS is stopped", "of it. */\n        write_tmp(UMS_FLAG, \"stopping\\n\");\n", "of it. */\n        write_tmp(UMS_FLAG, \"stopping\\n\"); unlink(UMS_FLAG);\n"),
     mistake("flag left after UMS", "        unlink(UMS_FLAG); /* last", "        /* last"),
     mistake("60 s not renewed after UMS", "/init's again */\n        restart_limits();", "/init's again */"),
     mistake("musicOS selected at first", "def = ITEM_SONY;", "def = 0;"),
@@ -149,6 +152,35 @@ in_file("bootui/ums.c", "ums", mistakes=[
     mistake("eMMC: refused after touching the gadget", "    if (emmc) { set_err(err, errlen, \"whole eMMC", "    if (emmc) { clear_luns(); set_err(err, errlen, \"whole eMMC"),
     mistake("eMMC: refused after unmounting", "    if (emmc) { set_err(err, errlen, \"whole eMMC", "    if (emmc) { g_dropped_contents = 1; set_err(err, errlen, \"whole eMMC"),
     mistake("eMMC: reported as available", "if (has_emmc) *has_emmc = 0;", "if (has_emmc) *has_emmc = 1;"),
+    mistake("p29: not looked at", "if (internal && !p29_released(dev_internal))", "if (0)"),
+    mistake("p29: looked at for the SD card too", "if (internal && !p29_released(dev_internal))", "if (!p29_released(dev_internal))"),
+    mistake("p29: only looked at, still shared", "        ulog(\"p29 is still in use\");\n        goto fail;\n", "        ulog(\"p29 is still in use\");\n"),
+    mistake("p29: looked at after switching on", "    write_attr(\"functions\", \"mass_storage\");\n#ifdef", "    write_attr(\"functions\", \"mass_storage\"); write_attr(\"enable\", \"1\");\n#ifdef"),
+    mistake("p29: no table means free", "    if (!f) return 0;\n    char line[4096]", "    if (!f) return 1;\n    char line[4096]"),
+    mistake("p29: empty table means free", "if (!gone || !lines) return 0;", "if (!gone) return 0;"),
+    mistake("p29: table not looked at", "if (!gone || !lines) return 0;", "if (!lines) return 0;"),
+    mistake("p29: cut off line is good enough", "if (!strchr(line, '\\n') || ", "if ("),
+    mistake("p29: nonsense in the table is good enough", "sscanf(line, \"%4095s %4095s\", src, tgt) != 2 ||", "sscanf(line, \"%4095s %4095s\", src, tgt) == 99 ||"),
+    mistake("p29: mounted elsewhere overlooked", "strcmp(src, UMS_DEV_INTERNAL) == 0 || ", ""),
+    mistake("p29: something on /contents overlooked", " || strcmp(tgt, SYS_CONTENTS) == 0)", ")"),
+    mistake("p29: last line decides", "while (gone && fgets(line, sizeof line, f)) {\n        lines++;", "while (fgets(line, sizeof line, f)) {\n        lines++; gone = 1;"),
+    mistake("p29: broken table", "    if (ferror(f)) gone = 0;\n", "", same="reading in the tests does not fail"),
+    mistake("p29: kernel not asked", "    int fd = open(dev, O_RDONLY | O_EXCL | O_CLOEXEC);\n    if (fd < 0) return 0;\n    close(fd);\n    return 1;", "    return 1;"),
+    mistake("p29: opened like any file", "O_RDONLY | O_EXCL | O_CLOEXEC", "O_RDONLY | O_CLOEXEC"),
+    mistake("p29: only busy counts", "    if (fd < 0) return 0;\n    close(fd);\n    return 1;", "    if (fd < 0) return errno != EBUSY;\n    close(fd);\n    return 1;"),
+    mistake("p29: stays open", "    if (fd < 0) return 0;\n    close(fd);\n    return 1;", "    if (fd < 0) return 0;\n    return 1;"),
+    mistake("USB: off taken for granted", "        if (usb_is_off()) return 0;\n", "        return 0;\n"),
+    mistake("USB: tried only once", "for (int i = 0; i < 5; i++) {\n        if (i) usleep(500", "for (int i = 0; i < 1; i++) {\n        if (i) usleep(500"),
+    mistake("USB: enable not read back", "if (read_attr(\"enable\", now, sizeof now) != 0 || strcmp(now, \"0\") != 0) return 0;", ""),
+    mistake("USB: enable unreadable means off", "if (read_attr(\"enable\", now, sizeof now) != 0 || strcmp(now, \"0\") != 0) return 0;", "if (read_attr(\"enable\", now, sizeof now) == 0 && strcmp(now, \"0\") != 0) return 0;"),
+    mistake("USB: medium not read back", "        if (now[0]) return 0;\n", ""),
+    mistake("USB: medium unreadable means out", "            if (errno == ENOENT) continue;\n            return 0;\n", "            continue;\n"),
+    mistake("USB: every LUN has to exist", "            if (errno == ENOENT) continue;\n", ""),
+    mistake("USB: medium left in", "        usleep(300 * 1000);\n        clear_luns();\n        usleep(200", "        usleep(300 * 1000);\n        usleep(200"),
+    mistake("USB: on from before", "    if (usb_off() != 0) return still_on(err, errlen);\n#else\n    write_attr(\"enable\", \"0\");\n    clear_luns();\n    usleep(100", "    usb_off();\n#else\n    write_attr(\"enable\", \"0\");\n    clear_luns();\n    usleep(100"),
+    mistake("USB: failed start mounts anyway", "fail:\n#ifdef MUSICOS_DEVICE_A55\n    if (usb_off() != 0) return still_on(err, errlen);", "fail:\n#ifdef MUSICOS_DEVICE_A55\n    usb_off();"),
+    mistake("USB: Stop mounts anyway", "    if (usb_off() != 0) return still_on(err, errlen);\n    if (!skip_mount()) sync();", "    usb_off();\n    if (!skip_mount()) sync();"),
+    mistake("USB: Stop works only once", "    g_active = 1;\n    set_err(err, errlen, \"USB does not", "    g_active = 0;\n    set_err(err, errlen, \"USB does not"),
 ])
 
 in_file("initramfs/build.sh", "build", mistakes=[
@@ -637,6 +669,8 @@ bootui/bootui.c: no 10 s limit
 bootui/bootui.c: the end of the time takes the selected entry
 bootui/bootui.c: UMS does not wait for init
 bootui/ums.c: eMMC: not refused
+bootui/ums.c: p29: kernel not asked
+bootui/ums.c: USB: Stop mounts anyway
 page/trial_state.c: confirms while covered
 page/trial_state.c: finger does not confirm
 page/trial.c: a dark screen counts

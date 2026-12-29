@@ -327,6 +327,68 @@ static void clear_luns(void) {
         detach_attr(lun_attr(lun));
 }
 
+#ifdef MUSICOS_DEVICE_A55
+/* The same question as usb_on() in /init: may a computer still write?  Whatever
+ * cannot be read means yes. */
+static int usb_is_off(void) {
+    char now[256];
+    if (read_attr("enable", now, sizeof now) != 0 || strcmp(now, "0") != 0) return 0;
+    for (int lun = 0; lun < LUN_MAX; lun++) {
+        if (read_attr(lun_attr(lun), now, sizeof now) != 0) {
+            if (errno == ENOENT) continue;
+            return 0;
+        }
+        if (now[0]) return 0;
+    }
+    return 1;
+}
+
+/* Until the kernel says so: it refuses to let go of a medium the host has
+ * locked, for a moment also after the disconnect. */
+static int usb_off(void) {
+    for (int i = 0; i < 5; i++) {
+        if (i) usleep(500 * 1000);
+        write_attr("enable", "0");
+        usleep(300 * 1000);
+        clear_luns();
+        usleep(200 * 1000);
+        if (usb_is_off()) return 0;
+    }
+    return -1;
+}
+
+/* Mounting now would destroy the partition: only another ums_stop() may. */
+static int still_on(char *err, size_t errlen) {
+    g_active = 1;
+    set_err(err, errlen, "USB does not switch off: press Stop again");
+    ulog("USB is still on, nothing mounted");
+    return -1;
+}
+
+/* Nobody uses p29.  The table tells where it is mounted; a mount that no table
+ * shows still owns the partition, and the kernel answers EBUSY.  A LUN does not
+ * claim it.  Whatever cannot be read means it is in use. */
+static int p29_released(const char *dev) {
+    FILE *f = fopen("/proc/mounts", "re");
+    if (!f) return 0;
+    char line[4096], src[sizeof line], tgt[sizeof line];
+    int lines = 0, gone = 1;
+    while (gone && fgets(line, sizeof line, f)) {
+        lines++;
+        if (!strchr(line, '\n') || sscanf(line, "%4095s %4095s", src, tgt) != 2 ||
+            strcmp(src, UMS_DEV_INTERNAL) == 0 || strcmp(tgt, SYS_CONTENTS) == 0)
+            gone = 0;
+    }
+    if (ferror(f)) gone = 0;
+    fclose(f);
+    if (!gone || !lines) return 0;
+    int fd = open(dev, O_RDONLY | O_EXCL | O_CLOEXEC);
+    if (fd < 0) return 0;
+    close(fd);
+    return 1;
+}
+#endif
+
 static int restore_mounts(char *err, size_t errlen) {
     int rc = 0;
     if (g_dropped_contents) {
@@ -454,9 +516,14 @@ int ums_start(int internal, int emmc, int sd, char *err, size_t errlen) {
      * the LUN count from GET_MAX_LUN at that moment, so "nluns" must be set
      * before this final enable.  "nluns" lives on the mass_storage function
      * device, i.e. f_mass_storage/nluns - not on android0/nluns. */
+#ifdef MUSICOS_DEVICE_A55
+    /* A gadget that stays on would show p29 before the last look below. */
+    if (usb_off() != 0) return still_on(err, errlen);
+#else
     write_attr("enable", "0");
     clear_luns();
     usleep(100 * 1000);
+#endif
 
     write_attr("idVendor", "054C");
     write_attr("idProduct", "0B8B");
@@ -489,6 +556,13 @@ int ums_start(int internal, int emmc, int sd, char *err, size_t errlen) {
     }
 
     write_attr("functions", "mass_storage");
+#ifdef MUSICOS_DEVICE_A55
+    if (internal && !p29_released(dev_internal)) {
+        set_err(err, errlen, "internal storage is still in use");
+        ulog("p29 is still in use");
+        goto fail;
+    }
+#endif
     write_attr("enable", "1");
     usleep(300 * 1000);
 
@@ -508,8 +582,12 @@ int ums_start(int internal, int emmc, int sd, char *err, size_t errlen) {
     return 0;
 
 fail:
+#ifdef MUSICOS_DEVICE_A55
+    if (usb_off() != 0) return still_on(err, errlen);
+#else
     write_attr("enable", "0");
     clear_luns();
+#endif
     restore_mounts(NULL, 0);
     if (err && errlen && err[0] == 0) set_err(err, errlen, "UMS start failed");
     return -1;
@@ -521,11 +599,16 @@ int ums_stop(char *err, size_t errlen) {
         return 0;
     }
     ulog("stopping");
+#ifdef MUSICOS_DEVICE_A55
+    if (usb_off() != 0) return still_on(err, errlen);
+    if (!skip_mount()) sync();
+#else
     write_attr("enable", "0");
     usleep(300 * 1000);
     clear_luns();
     if (!skip_mount()) sync();
     usleep(200 * 1000);
+#endif
     g_active = 0;
     return restore_mounts(err, errlen);
 }

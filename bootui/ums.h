@@ -38,11 +38,17 @@ int ums_probe(int *has_internal, int *has_emmc, int *has_sd);
  * through ums_warning(); /contents and /opt3 must go or the start fails.
  *
  * NW-A55 (MUSICOS_DEVICE_A55): emmc is refused before anything is touched, and
- * ums_probe() never reports it. */
+ * ums_probe() never reports it.  p29 is shared only if nothing has it mounted,
+ * visible or not.  If the gadget does not switch off again after a failure,
+ * nothing is mounted and ums_active() says 1: call ums_stop(). */
 int ums_start(int internal, int emmc, int sd, char *err, size_t errlen);
 
 /* Detach all LUNs, flush and restore the mounts dropped by ums_start().  Safe
- * to call when nothing is active; idempotent on a half-started gadget. */
+ * to call when nothing is active; idempotent on a half-started gadget.
+ *
+ * NW-A55: nothing is mounted until the kernel confirms that the gadget is off
+ * and the LUNs are empty.  Otherwise it fails, ums_active() stays 1 and it can
+ * be called again. */
 int ums_stop(char *err, size_t errlen);
 
 /* 1 while LUNs are attached. */

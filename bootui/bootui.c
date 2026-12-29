@@ -626,6 +626,12 @@ static void ums_action(void) {
         ums_status("%s", err[0] ? err : "UMS start failed");
         blog("ums start failed: %s", err);
 #ifdef MUSICOS_DEVICE_A55
+        /* A host may still have the storage: as if stopping had failed. */
+        if (ums_active()) {
+            write_tmp(UMS_FLAG, "stopping\n");
+            ums_ui.active = 1;
+            return;
+        }
         unlink(UMS_FLAG);
 #endif
         return;
