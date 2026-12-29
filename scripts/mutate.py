@@ -52,7 +52,7 @@ MAC = sys.platform == "darwin"
 MAKE = "gmake" if shutil.which("gmake") else "make"
 # Seconds for one run of the tests.  Reaching it is a result of its own, not
 # "noticed": a test must say what is wrong.
-LIMIT = {"sh": 600, "trial": 600, "build": 450, "profile": 240, "menu": 120, "ums": 120,
+LIMIT = {"sh": 1200, "trial": 1200, "build": 450, "profile": 240, "menu": 300, "ums": 120,
          "state": 120, "ui": 300, "daemon": 300, "launcher": 300}
 PLAYER = ("state", "ui", "daemon", "launcher")
 # A run without this line did not get as far as testing.
@@ -357,7 +357,8 @@ def main():
         say("%d of %d already noticed, not repeated" % (before - len(todo), before))
     if not todo:
         return 0
-    work = tempfile.mkdtemp(prefix="mutate.", dir=os.path.join(ROOT, ".tmp"))
+    # The ending keeps Spotlight away, which otherwise takes two processors.
+    work = tempfile.mkdtemp(prefix="mutate.", suffix=".noindex", dir=os.path.join(ROOT, ".tmp"))
     with open(os.path.join(work, "pid"), "w") as f:
         f.write(str(os.getpid()))
     os.chmod(work, 0o755)  # as root the start tests run as another user

@@ -204,6 +204,7 @@ c_choose_sony() {
 c_choose_music() {
 	world a55; echo a >"$W/disk/p29/musicOS/boot.default"; bootui frames 3 choose a; power_on
 	check "musicOS chosen: started" went switch_root || return
+	check "musicOS chosen: asked only once" [ "$(grep -c "^$FIRST bootui start" "$W/events")" = 1 ]
 	check "musicOS chosen: marker still on disk" marker
 	check "musicOS chosen: started by PID 1" grep -qx pid1=yes "$W/state"
 	check "musicOS chosen: none of our processes left" grep -qx processes=0 "$W/state"
