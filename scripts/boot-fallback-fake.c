@@ -26,6 +26,9 @@
  *   no-dd, no-dd-fsync    busybox without dd, or without its conv=fsync
  *   last_kmsg   what /proc/last_kmsg says, if there is one
  *   run/dmesg   more lines of the kernel log; with run/wrapped only these are left
+ *   busy        /contents behaves as on the player while a process has a file open
+ *               there: no umount, and with one open for writing no remount,ro
+ *   run/calls   "MS NAME PARENT" for every program started, MS simulated
  *   usb/        what the kernel shares over USB: enable, lun, lun2
  *   usb-fault   refuse: it cannot be switched off, hang: looking at it hangs,
  *               late: the host keeps the medium for a moment after that
@@ -49,6 +52,7 @@
 #include <time.h>
 #include <unistd.h>
 #ifdef __APPLE__
+#include <libproc.h>
 #include <sys/sysctl.h>
 #endif
 
@@ -245,7 +249,32 @@ static int in_file(const char *path, int pid) {
     return hit;
 }
 
-/* Rewrite /proc/N/stat.  Called by the applets after which a script may look
+/* The words a process was started with, each with its NUL, as in /proc/N/cmdline. */
+static size_t command_line(int pid, char *out, size_t n) {
+#ifdef __APPLE__
+    int mib[3] = {CTL_KERN, KERN_PROCARGS2, pid}, words;
+    static char b[1 << 20]; /* ARG_MAX, or sysctl leaves out the beginning */
+    size_t len = sizeof b, at = sizeof words, used = 0;
+    if (sysctl(mib, 3, b, &len, NULL, 0) != 0 || len <= at) return 0;
+    memcpy(&words, b, sizeof words);
+    while (at < len && b[at]) at++; /* the program itself, then padding */
+    while (at < len && !b[at]) at++;
+    while (words > 0 && at < len && used < n) {
+        if (!b[at]) words--;
+        out[used++] = b[at++];
+    }
+    return used;
+#else
+    char p[64];
+    snprintf(p, sizeof p, "/proc/%d/cmdline", pid);
+    FILE *f = fopen(p, "r");
+    size_t used = f ? fread(out, 1, n, f) : 0;
+    if (f) fclose(f);
+    return used;
+#endif
+}
+
+/* Rewrite /proc/N/stat and cmdline.  Called by the applets after which a script may look
  * at the process list: kill, sleep, usleep, umount.  Orphans belong to PID 1,
  * kernel threads to 2, as on the player. */
 static void refresh_proc(void) {
@@ -261,6 +290,8 @@ static void refresh_proc(void) {
         for (int i = 0; i < n; i++) keep |= p[i].pid == pid && pid != me;
         if (keep) continue;
         snprintf(path, sizeof path, "%s/proc/%d/stat", R, pid);
+        unlink(path);
+        snprintf(path, sizeof path, "%s/proc/%d/cmdline", R, pid);
         unlink(path);
         snprintf(path, sizeof path, "%s/proc/%d", R, pid);
         rmdir(path);
@@ -279,8 +310,17 @@ static void refresh_proc(void) {
         }
         snprintf(path, sizeof path, "%s/proc/%d", R, pid);
         mkdir(path, 0755);
-        snprintf(path, sizeof path, "%s/proc/%d/stat", R, pid);
         snprintf(tmp, sizeof tmp, "%s/proc/.stat.%d", R, me);
+        char words[4096];
+        size_t len = i < 0 ? 0 : command_line(pid, words, sizeof words);
+        FILE *f = fopen(tmp, "w");
+        if (f) {
+            fwrite(words, 1, len, f);
+            fclose(f);
+            snprintf(path, sizeof path, "%s/proc/%d/cmdline", R, pid);
+            rename(tmp, path);
+        }
+        snprintf(path, sizeof path, "%s/proc/%d/stat", R, pid);
         put(tmp, "w", "%d (%s) %c %d 0 0 0 -1 0 0\n", pid, i < 0 ? "kthreadd" : "sh", st, ppid);
         rename(tmp, path);
     }
@@ -363,8 +403,59 @@ static void writeback(void) {
     close(lock);
 }
 
-static void add_mount(const char *src, const char *dst, const char *type) {
-    put(wpath("mounts"), "a", "%s %s %s rw 0 0\n", src, dst, type);
+static void add_mount(const char *src, const char *dst, const char *type, const char *opts) {
+    put(wpath("mounts"), "a", "%s %s %s %s 0 0\n", src, dst, type, *opts ? opts : "rw");
+}
+
+/* Does one of our processes have a file open in /contents, for writing if WRITE,
+ * or its current folder there?  Only asked in the worlds with "busy". */
+static int in_contents(const char *path, const char *top) {
+    size_t n = strlen(top);
+    return !strncmp(path, top, n) && (!path[n] || path[n] == '/');
+}
+static int contents_busy(int write) {
+    struct proc p[MAXP];
+    char top[PATH_MAX], c[700];
+    snprintf(c, sizeof c, "%s/contents", R);
+    if (access(wpath("busy"), F_OK) != 0 || !realpath(c, top)) return 0;
+    int n = session(p, MAXP);
+    for (int i = 0; i < n; i++) {
+        if (p[i].pid == getpid() || p[i].st == 'Z') continue;
+#ifdef __APPLE__
+        struct proc_fdinfo fd[256];
+        struct proc_vnodepathinfo cwd;
+        struct vnode_fdinfowithpath v;
+        if (!write && proc_pidinfo(p[i].pid, PROC_PIDVNODEPATHINFO, 0, &cwd, sizeof cwd) > 0 &&
+            in_contents(cwd.pvi_cdir.vip_path, top)) return 1;
+        int m = proc_pidinfo(p[i].pid, PROC_PIDLISTFDS, 0, fd, sizeof fd) / (int)sizeof fd[0];
+        for (int k = 0; k < m; k++)
+            if (fd[k].proc_fdtype == PROX_FDTYPE_VNODE &&
+                proc_pidfdinfo(p[i].pid, fd[k].proc_fd, PROC_PIDFDVNODEPATHINFO, &v, sizeof v) > 0 &&
+                in_contents(v.pvip.vip_path, top) && (!write || (v.pfi.fi_openflags & 2 /* FWRITE */))) return 1;
+#else
+        char d[64], l[900], to[PATH_MAX], info[400];
+        snprintf(d, sizeof d, "/proc/%d/cwd", p[i].pid);
+        ssize_t len = readlink(d, to, sizeof to - 1);
+        if (len > 0) { to[len] = 0; if (!write && in_contents(to, top)) return 1; }
+        snprintf(d, sizeof d, "/proc/%d/fd", p[i].pid);
+        DIR *fds = opendir(d);
+        struct dirent *e;
+        int hit = 0;
+        while (fds && !hit && (e = readdir(fds))) {
+            snprintf(l, sizeof l, "%s/%s", d, e->d_name);
+            if ((len = readlink(l, to, sizeof to - 1)) <= 0) continue;
+            to[len] = 0;
+            if (!in_contents(to, top)) continue;
+            snprintf(l, sizeof l, "/proc/%d/fdinfo/%s", p[i].pid, e->d_name);
+            get(l, info, sizeof info);
+            char *f = strstr(info, "flags:");
+            hit = !write || (f && (strtol(f + 6, NULL, 8) & (O_WRONLY | O_RDWR)));
+        }
+        if (fds) closedir(fds);
+        if (hit) return 1;
+#endif
+    }
+    return 0;
 }
 
 static int do_mount(int argc, char **argv) {
@@ -376,7 +467,12 @@ static int do_mount(int argc, char **argv) {
         else if (!src) src = argv[i];
         else dst = argv[i];
     }
-    if (!strncmp(opts, "remount", 7)) return 0; /* not errors=remount-ro */
+    if (!strncmp(opts, "remount", 7)) { /* not errors=remount-ro */
+        const char *last = vis(argv[argc - 1]);
+        if (strcmp(opts, "remount,ro") || strcmp(last, "/contents") || !contents_busy(1)) return 0;
+        event("BUSY remount,ro /contents");
+        return 1;
+    }
     if (!src || !dst) return 1;
     struct stat sb;
     if (stat(dst, &sb) != 0) return 1;
@@ -420,7 +516,7 @@ static int do_mount(int argc, char **argv) {
         /* Whatever was there before is out of sight now. */
         sh("chmod u+w '%s'; cd '%s' && find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +", dst, dst);
     }
-    add_mount(src, dst, type);
+    add_mount(src, dst, type, opts);
     return 0;
 }
 
@@ -449,11 +545,12 @@ static void write_through(int fd) {
 }
 
 static int do_dd(int argc, char **argv) {
-    const char *in = NULL;
+    const char *in = NULL, *of = NULL;
     long bs = 512, count = -1, skip = 0;
     int save = 0;
     for (int i = 1; i < argc; i++) {
         if (!strncmp(argv[i], "if=", 3)) in = argv[i] + 3;
+        else if (!strncmp(argv[i], "of=", 3)) of = argv[i] + 3;
         else if (!strncmp(argv[i], "bs=", 3)) bs = atol(argv[i] + 3);
         else if (!strncmp(argv[i], "count=", 6)) count = atol(argv[i] + 6);
         else if (!strncmp(argv[i], "skip=", 5)) skip = atol(argv[i] + 5);
@@ -461,11 +558,11 @@ static int do_dd(int argc, char **argv) {
         else return 1;
     }
     char *b = malloc((size_t)bs);
-    int fd = in ? open(in, O_RDONLY) : -1;
-    if (!b || fd < 0 || lseek(fd, skip * bs, SEEK_SET) < 0) return 1;
+    int fd = in ? open(in, O_RDONLY) : -1, out = of ? open(of, O_WRONLY | O_CREAT | O_TRUNC, 0644) : 1;
+    if (!b || out < 0 || fd < 0 || lseek(fd, skip * bs, SEEK_SET) < 0) return 1;
     for (ssize_t n; count != 0 && (n = read(fd, b, (size_t)bs)) > 0; count--)
-        if (write(1, b, (size_t)n) != n) return 1;
-    if (save) write_through(1);
+        if (write(out, b, (size_t)n) != n) return 1;
+    if (save) write_through(out);
     return 0;
 }
 
@@ -508,6 +605,7 @@ static int open_files(const char *dir) {
 static int umount_one(const char *dst) {
     if (!mounted(dst)) return 1;
     const char *v = vis(dst);
+    if (!strcmp(v, "/contents") && contents_busy(0)) { event("BUSY umount /contents"); return 1; }
     if (!strcmp(v, "/contents")) { no_log_job("umount /contents"); writeback(); }
     /* Drop the last matching line, the most recent mount. */
     sh("awk -v d='%s' '{l[NR]=$0; if ($2==d) k=NR} END {for(i=1;i<=NR;i++) if(i!=k) print l[i]}' "
@@ -656,7 +754,7 @@ static int play_bootui(void) {
             put(wpath("usb/lun"), "w", "\n");
             put(wpath("usb/lun2"), "w", "\n");
             sh("cp -R '%s/disk/p29/.' '%s/'", W, contents);
-            add_mount("/dev/block/mmcblk0p29", contents, "vfat");
+            add_mount("/dev/block/mmcblk0p29", contents, "vfat", "");
             unlink(wpath("r/tmp/bootui.ums"));
         } else if (!strcmp(w, "usb-left-on")) { /* bootui took it for switched off */
             usb_share();
@@ -797,6 +895,10 @@ static int host_tool(char **argv) {
 static int applet(int argc, char **argv) {
     const char *a = argv[0], *act;
     char tgt[300];
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    put(wpath("run/calls"), "a", "%.0f %s %d\n", ((double)(now.tv_sec % 1000000) * 1000 + now.tv_nsec / 1e6) /
+        atof(getenv("FAKE_SECOND") ? getenv("FAKE_SECOND") : "0.04"), a, (int)getppid());
     snprintf(tgt, sizeof tgt, "%s", last_arg(argc, argv));
     if (!strcmp(a, "sh") || !strcmp(a, "ash")) {
         if (argc > 2 && strstr(argv[1], "/bootlog.sh")) {
@@ -868,6 +970,7 @@ static int applet(int argc, char **argv) {
     }
     if (!strcmp(a, "mount")) return do_mount(argc, argv);
     if (!strcmp(a, "mountpoint")) return !mounted(argv[argc - 1]);
+    if (!strcmp(a, "note")) return 0; /* a mark in events, for the test */
     if (!strcmp(a, "openfiles")) return open_files(argv[argc - 1]);
     if (!strcmp(a, "ls")) reread();
     /* From S00musicos.  The image for /data stays small, it gets copied a lot. */
@@ -943,6 +1046,8 @@ static int applet(int argc, char **argv) {
         return 0;
     }
     if (!strcmp(a, "lsmod")) return 0;
+    if (!strcmp(a, "killall")) return 0; /* from musicos-shutdown, which finds nothing */
+    if (!strcmp(a, "pgrep")) return 1;
     if (!strcmp(a, "chown") || !strcmp(a, "chgrp")) return 0;
     return host_tool(argv);
 }

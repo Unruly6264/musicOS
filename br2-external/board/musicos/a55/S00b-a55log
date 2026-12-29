@@ -1,0 +1,358 @@
+#!/bin/sh
+#
+# Goes on with the log of a start in /contents/musicOS/logs/NNNN on NW-A55,
+# which bootlog.sh in the initramfs has begun: how far musicOS got, and why not
+# further.  A computer can read it through the USB mode.
+#
+# Installed by post-build.sh, for this player only, between S00a55-trial and
+# S00musicos.  Returns at once and works in the background.  Nothing knows about
+# it or waits for it: neither rcS nor the counter, the player or musicos-shutdown.
+#
+# One process looks around once a second.  It only uses commands built into ash
+# and never touches /contents.  What reads and writes files is a job in the
+# background, one at a time; if a dead storage blocks it, there is no other.
+# From the confirmation on a job runs once in 60 s, and nothing else is started.
+#
+# A job looks right before each file whether /contents may be used:
+#   - S00musicos mounts it anew, and one open file would keep the old mount
+#   - the player unmounts it for USB, 0.5 s after /run/musicos/ums.active
+#   - musicos-shutdown makes it read-only, 1 s after the phase "stopped"; with
+#     --force it has no such phase and is over in a moment, so nothing is written
+# So no file there stays open between two of them.
+#
+# In /dev/musicos-log, which is memory:
+#   folder, last  from bootlog.sh.  last is a line of dmesg as it is, perhaps
+#                 with the serial number: only to compare, never for /contents
+#   NAME.txt      cleaned, not written yet    at.NAME   bytes of NAME already taken
+#   state         stage of the last state.txt opt3      sizes on p27 are known
+#   shown         the trial screen was drawn  done      number of the last job
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+BB= # the functions from bootlog.sh call every command through it
+L=/dev/musicos-log
+LOGS=/contents/musicOS/logs
+UMS=/run/musicos/ums.active
+DOWN=/run/musicos/shutdown
+PHASE=/run/musicos/shutdown-phase
+LEFT=/run/trial-boot.left
+OK=/run/trial-boot.ok
+ROOM=51200  # KiB that have to stay free
+MOST=262144 # bytes of one file at a time
+# Seconds
+EVERY=10 CONFIRMED_EVERY=60 HANGS=20 LAST_WORDS=5
+
+say() { [ ! -e /dev/kmsg ] || echo "musicos-log: $*" > /dev/kmsg; }
+
+# --- the same as in bootlog.sh, compared by boot-fallback-test.sh ------------------
+mounted() { # mounted DIR
+    local src dir rest
+    while read -r src dir rest; do [ "$dir" != "$1" ] || return 0; done < /proc/mounts
+    return 1
+}
+room() {
+    local w before= free=
+    for w in $($BB df -k /contents 2>/dev/null); do
+        case $w in [0-9]*%) free=$before ;; esac
+        before=$w
+    done
+    case $free in ''|*[!0-9]*) return 1 ;; esac
+    [ $free -ge $ROOM ]
+}
+clean() {
+    local w serial=
+    for w in $($BB cat /proc/cmdline 2>/dev/null); do
+        case $w in androidboot.serialno=*) serial=${w#*=} ;; esac
+    done
+    $BB grep -viE 'command line|serial' | $BB grep -vF "${serial:-androidboot.serialno}" | $BB sed \
+        -e 's/[0-9A-Fa-f]\{2\}\([:-][0-9A-Fa-f]\{2\}\)\{5\}/[mac]/g' \
+        -e 's/[0-9]\{1,3\}\(\.[0-9]\{1,3\}\)\{3\}/[ip]/g' \
+        -e 's/[0-9A-Fa-f]\{1,4\}\(:[0-9A-Fa-f]\{1,4\}\)\{7\}/[ip]/g' \
+        -e 's/[0-9A-Fa-f]\{1,4\}\(:[0-9A-Fa-f]\{1,4\}\)*::[0-9A-Fa-f:]*/[ip]/g'
+}
+kernel_part() {
+    local from=2 last= n gap= # the first line may begin inside the serial number
+    $BB dmesg > $L/dmesg 2>/dev/null
+    [ -s $L/dmesg ] || return 0
+    [ ! -s $L/last ] || IFS= read -r last < $L/last
+    if [ -n "$last" ]; then
+        n=$($BB grep -nF "$last" $L/dmesg | $BB tail -n 1)
+        n=${n%%:*}
+        case $n in
+        ''|*[!0-9]*) gap="== gap: the kernel has dropped lines" ;;
+        *) from=$((n + 1)) ;;
+        esac
+    fi
+    {
+        [ -z "$gap" ] || echo "$gap"
+        $BB tail -n +$from $L/dmesg | clean
+    } > $L/kernel.txt
+    $BB tail -n 1 $L/dmesg > $L/last
+}
+state_part() { # once for each stage
+    local f v before=
+    [ ! -s $L/state ] || read -r before < $L/state
+    [ "$before" != "$STAGE" ] || return 0
+    echo "$STAGE" > $L/state
+    {
+        echo "== $UP $STAGE"
+        $BB cat /proc/mounts /proc/modules 2>/dev/null
+        $BB head -n 4 /proc/meminfo 2>/dev/null
+        for f in /sys/class/power_supply/*/online /sys/class/power_supply/battery/status \
+            /sys/class/power_supply/battery/capacity /sys/class/power_supply/battery/voltage_now \
+            /sys/class/switch/*/state /sys/class/leds/lcd-backlight/brightness; do
+            v=
+            [ ! -r "$f" ] || read -r v 2>/dev/null < "$f"
+            [ -z "$v" ] || echo "$f=$v"
+        done
+    } | clean > $L/state.txt
+}
+size() { $BB wc -c < "$1"; }
+# The beginning and the newest end stay.  Without dd only the beginning.
+cut_middle() { # cut_middle FILE KIB
+    local bytes
+    bytes=$(size "$1")
+    [ $bytes -gt $(($2 * 1024)) ] || return 0
+    SYNC=1
+    {
+        $BB dd if="$1" bs=1024 count=$(($2 / 2)) && echo && echo "== cut ==" &&
+            $BB dd if="$1" bs=1024 skip=$((bytes / 1024 - $2 / 4))
+    } 2>/dev/null > "$1.new" && $BB mv "$1.new" "$1" && return
+    $BB rm -f "$1.new"
+    echo full > "$L/full.${1##*/}"
+}
+
+# --- may /contents be used? Only commands built in ---------------------------------
+contents() { # sets MOUNT, its line in /proc/mounts
+	local src dir rest
+	MOUNT=
+	while read -r src dir rest; do
+		[ "$dir" != /contents ] || MOUNT="$src $dir $rest"
+	done < /proc/mounts
+	[ -n "$MOUNT" ]
+}
+is_service() { # is process $1 a child of rcS, and not only its remains?
+	local line=
+	read -r line < "/proc/$1/stat" || return 1
+	set -- ${line##*) }
+	[ "${2:-}" = "$RCS" ] && [ "$1" != Z ]
+}
+may_write() {
+	local phase=
+	if [ -e $DOWN ]; then
+		# Only the last words, and only while the services are being stopped.
+		read -r phase < $PHASE
+		[ "$STAGE" = "END shutdown" ] && [ "$phase" != stopped ] || return 1
+	fi
+	contents || return 1
+	# Begun because S00musicos hangs: it must not have gone on meanwhile.
+	if [ -n "$HUNG" ]; then
+		is_service "$HUNG" && [ "$MOUNT" = "$HUNG_MOUNT" ] || return 1
+	fi
+	[ ! -e $UMS ]
+}
+
+# --- a job -------------------------------------------------------------------------
+fail() { # does not return
+	say "$*, no log from here on"
+	echo "$JOB failed" > $L/done
+	exit 1
+}
+closed_or() { may_write && fail "$*"; return 1; } # an error is none if USB came first
+append() { # append NAME KIB: /dev/musicos-log/NAME to the file of that name
+	[ -s "$L/$1" ] || return 0
+	may_write || return 1
+	[ -n "$ROOMY" ] || room || closed_or "less than 50 MiB free" || return 1
+	ROOMY=1
+	may_write || return 1
+	[ -d "$DIR" ] || closed_or "folder is gone" || return 1
+	dd if="$L/$1" conv=fsync >> "$DIR/$1" || closed_or "cannot write" || return 1
+	rm -f "${L:?}/${1:?}"
+	cut_middle "$1" $2
+}
+# The beginning and the newest end stay.  Put together in memory and written over
+# the old file: the name of a new one would need a sync of everything.
+cut_middle() { # cut_middle NAME KIB
+	local bytes f=$DIR/$1
+	may_write || return 1
+	set -- "$1" $2 $(ls -ln "$f")
+	bytes=${7:-0}
+	[ $bytes -gt $(($2 * 1024)) ] || return 0
+	may_write || return 1
+	{
+		dd if="$f" bs=1024 count=$(($2 / 2)) && echo && echo "== cut ==" &&
+			dd if="$f" bs=1024 skip=$((bytes / 1024 - $2 / 4))
+	} > $L/cut || closed_or "cannot read" || return 1
+	may_write || return 1
+	dd if=$L/cut of="$f" conv=fsync || closed_or "cannot write" || return 1
+}
+newest() { # newest NAME: not more than MOST at a time
+	[ -s "$L/$1" ] && [ $(size "$L/$1") -gt $MOST ] || return 0
+	{ echo "== cut =="; tail -c $MOST "$L/$1" | tail -n +2; } > $L/cut
+	mv $L/cut "$L/$1"
+}
+take() { # take FILE BYTES: what FILE has got since the last time
+	local name=${1##*/} at= from most=$MOST cut=
+	[ ! -s "$L/at.$name" ] || read -r at < "$L/at.$name"
+	case $1 in
+	/opt3/*) # begun long before this start
+		[ -e $L/opt3 ] || { echo $2 > "$L/at.$name"; return; }
+		;;
+	*/rootfs.log) [ -n "$at" ] || most=16384 ;;
+	esac
+	from=${at:-0}
+	[ $from -le $2 ] || from=0 # begun anew
+	[ $from -lt $2 ] || return 0
+	[ $(($2 - from)) -le $most ] || from=$(($2 - most)) cut=1
+	case $1 in */rootfs.log) may_write || return 0 ;; esac
+	tail -c +$((from + 1)) "$1" > $L/new || return 0
+	# Half a line may end inside the serial number, and clean would not see it.
+	if [ -n "$(tail -c 1 $L/new)" ]; then
+		sed '$d' $L/new > $L/whole
+		mv $L/whole $L/new
+	fi
+	[ -s $L/new ] || return 0
+	echo $((from + $(size $L/new))) > "$L/at.$name"
+	[ "$name" != shell.log ] || ! grep -q 'screen shown' $L/new || echo shown > $L/shown
+	echo "== $name, $UP"
+	[ -z "$cut" ] || echo "== cut =="
+	if [ "$name" = rootfs.log ] && [ -z "$at" ]; then
+		awk '/S00 start/ {t = ""} {t = t $0 "\n"} END {printf "%s", t}' $L/new
+	else
+		tail -n +$((${cut:-0} + 1)) $L/new
+	fi
+}
+services_part() {
+	local files="/var/log/nvp.log /var/log/carddet.log /var/log/dac.log" known= mode links uid gid bytes rest
+	if mounted /opt3; then
+		known=1
+		files="$files /opt3/musicOS/data/musicosd.log /opt3/musicOS/data/shell.log /opt3/musicOS/data/power.log"
+	fi
+	! may_write || files="$files /contents/musicOS/rootfs.log"
+	ls -ln $files > $L/sizes
+	while read -r mode links uid gid bytes rest; do
+		take "${rest##* }" $bytes
+	done < $L/sizes | clean > $L/services.txt
+	[ -z "$known" ] || echo known > $L/opt3
+}
+forced() { # an empty battery does not wait for services
+	case $(cat /proc/[0-9]*/cmdline | tr '\0' ' ') in *"musicos-shutdown "*" --force "*) return 0 ;; esac
+	return 1
+}
+job() {
+	if [ "$STAGE" = "END shutdown" ]; then
+		! forced || { echo $JOB > $L/done; return; }
+		ROOMY=1 # no time to look
+	fi
+	read -r UP REST < /proc/uptime
+	# Where it stands goes first: whatever comes next may be too late.
+	if [ -n "$NEWS" ]; then echo "$NEWS" >> $L/stage.txt
+	elif [ -z "$CONFIRMED" ]; then echo "$UP alive, $STAGE" >> $L/stage.txt; fi
+	append stage.txt 64
+	if [ ! -e $DOWN ]; then
+		# What could not be written last time comes first.
+		[ -s $L/kernel.txt ] || { kernel_part; newest kernel.txt; }
+		[ -s $L/services.txt ] || { services_part; newest services.txt; }
+		[ -s $L/state.txt ] || state_part
+		append kernel.txt 1024 && append services.txt 512 && append state.txt 64
+		rm -f "${L:?}/dmesg" "${L:?}/new" "${L:?}/sizes" "${L:?}/cut"
+	fi
+	echo $JOB > $L/done
+}
+
+# --- once a second: only commands built in, except in find_service --------------------
+stage() {
+	STAGE=$*
+	read -r UP REST < /proc/uptime
+	NEWS="${NEWS:+$NEWS
+}$UP $STAGE"
+}
+find_service() { # which one does rcS wait for? Not asked any more once confirmed
+	local d name
+	[ -n "$RCS" ] || return 0
+	if [ -n "$CHILD" ] && is_service "$CHILD"; then WAITED=$((WAITED + 1)); return; fi
+	CHILD= SERVICE= WAITED=0
+	if [ ! -e "/proc/$RCS/stat" ]; then
+		RCS= SETTLED=1
+		stage "musicos: services done"
+		return
+	fi
+	for d in /proc/[0-9]*; do
+		is_service "${d##*/}" || continue
+		name=$(tr '\0' ' ' < "$d/cmdline")
+		case $name in *"/etc/init.d/S"*) name=${name##*/etc/init.d/} ;; *) continue ;; esac
+		name=${name%% *}
+		case $name in S00[ab]*) continue ;; esac # over in a moment
+		CHILD=${d##*/} SERVICE=$name
+		[ "$name" = S00musicos ] || SETTLED=1
+		stage "musicos: $name"
+		return
+	done
+}
+ready() { # may a job begin?
+	contents && [ ! -e $UMS ] || return 1
+	HUNG= HUNG_MOUNT=
+	[ -z "$SETTLED" ] || return 0
+	case $MOUNT in *gid=3010*) SETTLED=1; return 0 ;; esac
+	# S00musicos has yet to mount it anew, unless it never gets there.
+	[ "$SERVICE" = S00musicos ] && [ $WAITED -ge $HANGS ] || return 1
+	HUNG=$CHILD HUNG_MOUNT=$MOUNT
+}
+look() {
+	local left= result=
+	read -r DONE result < $L/done
+	[ "$result" != failed ] || exit 0
+	SINCE=$((SINCE + 1))
+	if [ -e $DOWN ]; then
+		[ "$STAGE" = "END shutdown" ] || stage "END shutdown"
+	else
+		[ "$STAGE" != "END shutdown" ] || stage "musicos: not switched off, goes on"
+		if [ -n "$CONFIRMED" ]; then :
+		elif [ -e $OK ]; then
+			CONFIRMED=1 SETTLED=1 EVERY=$CONFIRMED_EVERY
+			stage "musicos: confirmed"
+		else
+			[ ! -e $LEFT ] || read -r left < $LEFT
+			if [ "${left:-99}" -le $LAST_WORDS ]; then
+				[ "$STAGE" = "END trial timeout" ] || stage "END trial timeout"
+			else
+				find_service
+				if [ -z "$SHOWN" ] && [ -e $L/shown ]; then
+					SHOWN=1
+					stage "musicos: screen shown"
+				fi
+			fi
+		fi
+	fi
+	[ "$DONE" = $JOB ] || return 0 # still at it, or stuck for good
+	if [ -z "$NEWS" ]; then
+		case $STAGE in END*) return 0 ;; esac
+		[ -n "$SETTLED" ] && [ $SINCE -ge $EVERY ] || return 0
+	fi
+	ready || return 0
+	JOB=$((JOB + 1)) SINCE=0
+	( job & ) # not our child, so that nothing of it is left for us to clear away
+	NEWS=
+}
+run() {
+	trap '' HUP INT QUIT TERM
+	cd /
+	[ ! -c /dev/null ] || exec < /dev/null > /dev/null 2>&1
+	umask 077
+	FOLDER=
+	read -r FOLDER < $L/folder
+	case $FOLDER in [0-9][0-9][0-9][0-9]) ;; *) exit 0 ;; esac
+	DIR=$LOGS/$FOLDER
+	RCS=$PPID CHILD= SERVICE= WAITED=0 SETTLED= HUNG= HUNG_MOUNT=
+	STAGE= NEWS= SHOWN= CONFIRMED= ROOMY= JOB=0 DONE= SINCE=0
+	echo 0 > $L/done
+	while :; do
+		look
+		sleep 1 || exit 0
+	done
+}
+
+case ${1:-} in
+start) run & ;;
+stop) ;;
+*) echo "usage: $0 start|stop" >&2; exit 2 ;;
+esac
