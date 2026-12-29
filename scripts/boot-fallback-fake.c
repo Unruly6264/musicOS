@@ -29,6 +29,8 @@
  *   busy        /contents behaves as on the player while a process has a file open
  *               there: no umount, and with one open for writing no remount,ro
  *   run/calls   "MS NAME PARENT" for every program started, MS simulated
+ *   run/sleeps  "PARENT SECONDS SERVICE", SERVICE as in /etc/init.d/SERVICE, or -
+ *   open        "open PID PATH", from openfiles: open there for a second at least
  *   usb/        what the kernel shares over USB: enable, lun, lun2
  *   usb-fault   refuse: it cannot be switched off, hang: looking at it hangs,
  *               late: the host keeps the medium for a moment after that
@@ -584,21 +586,31 @@ static void no_log_job(const char *when) {
 }
 
 /* Files that our processes have open below DIR, their current folder included. */
-static int open_files(const char *dir) {
+static int look_open(const char *dir, const char *to) {
     struct proc p[MAXP];
     int n = session(p, MAXP);
 #ifdef __APPLE__
     char pids[8 * MAXP] = "";
     for (int i = 0; i < n; i++)
         if (p[i].pid != getpid()) snprintf(pids + strlen(pids), sizeof pids - strlen(pids), "%s%d", *pids ? "," : "", p[i].pid);
-    sh("lsof -n -P -w -F n -p %s | sed -n 's/^n//p' | grep -F '%s/' | sed 's/^/open /' >> '%s/open'", pids, dir, W);
+    sh("lsof -n -P -w -F pn -p %s | awk '/^p/ {p = substr($0, 2)} /^n/ {print \"open\", p, substr($0, 2)}' |"
+       " grep -F '%s/' | sort -u > '%s/%s'", pids, dir, W, to);
 #else
+    put(wpath(to), "w", "%s", "");
     for (int i = 0; i < n; i++)
         if (p[i].pid != getpid())
-            sh("for f in /proc/%d/fd/* /proc/%d/cwd; do readlink \"$f\"; done | grep -F '%s/' | sed 's/^/open /' >> '%s/open'",
-               p[i].pid, p[i].pid, dir, W);
+            sh("for f in /proc/%d/fd/* /proc/%d/cwd; do readlink \"$f\"; done | grep -F '%s/' | sort -u | sed 's/^/open %d /' >> '%s/%s'",
+               p[i].pid, p[i].pid, dir, p[i].pid, W, to);
 #endif
-    put(wpath("open"), "a", "looked at %d\n", n);
+    return n;
+}
+
+/* Two looks: a job of S00b-a55log has a file open for a moment, which is fine. */
+static int open_files(const char *dir) {
+    look_open(dir, "open.1");
+    fsleep(1);
+    put(wpath("open"), "a", "looked at %d\n", look_open(dir, "open.2"));
+    sh("grep -xFf '%s/open.1' '%s/open.2' >> '%s/open'", W, W, W);
     return 0;
 }
 
@@ -917,8 +929,14 @@ static int applet(int argc, char **argv) {
     }
     if (!strcmp(a, "sleep") || !strcmp(a, "usleep")) {
         double s = argc > 1 ? atof(argv[1]) : 0;
+        if ((act = fault(a, tgt)) && !strcmp(act, "fail")) return 1;
         if (*a == 'u') s /= 1e6;
-        put(wpath("run/sleeps"), "a", "%d %.3f\n", (int)getppid(), s);
+        char words[4096], *who = NULL;
+        size_t len = command_line((int)getppid(), words, sizeof words - 1);
+        for (size_t i = 0; i < len; i++) if (!words[i]) words[i] = ' ';
+        words[len] = 0;
+        if ((who = strstr(words, "/etc/init.d/"))) who = strtok(who + 12, " ");
+        put(wpath("run/sleeps"), "a", "%d %.3f %s\n", (int)getppid(), s, who ? who : "-");
         fsleep(s);
         usb_let_go();
         refresh_proc();
@@ -1042,7 +1060,7 @@ static int applet(int argc, char **argv) {
         get(wpath("p29mode"), mode, sizeof mode);
         printf("Filesystem           1K-blocks      Used Available Use%% Mounted on\n"
                "/dev/block/mmcblk0p29\n                      15000000   5000000 %9d  34%% %s\n",
-               !strcmp(mode, "full") ? 0 : get_int(wpath("free"), 1000000), vis(argv[argc - 1]));
+               !strcmp(mode, "full") || !mounted(argv[argc - 1]) ? 0 : get_int(wpath("free"), 1000000), vis(argv[argc - 1]));
         return 0;
     }
     if (!strcmp(a, "lsmod")) return 0;

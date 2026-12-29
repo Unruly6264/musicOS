@@ -26,6 +26,7 @@ struct TrialUI {
     lv_obj_t *overlay, *clock, *msg, *sub, *track, *fill, *hold, *check;
     TrialMode drawn;
     int drawn_progress;
+    int logged;
     char bar[64];
 };
 
@@ -189,6 +190,10 @@ void trial_ui_tick(TrialUI *t, const MfTrialView *v, int online, int panel_on,
     if (open) draw(t, now);
     draw_bar(t);
     if (todo & TRIAL_DO_REDRAW) lv_obj_invalidate(t->clock);
+    if ((todo & TRIAL_DO_SHOWN) && !t->logged) {
+        t->logged = 1;
+        LOG_I("trial", "screen shown\n");  /* a55/S00b-a55log looks for it */
+    }
     if (todo & (TRIAL_DO_SHOWN | TRIAL_DO_HIDDEN))
         t->hooks.shown(t->hooks.ctx, (todo & TRIAL_DO_SHOWN) != 0);
     if (todo & TRIAL_DO_CONFIRM) t->hooks.confirm(t->hooks.ctx);

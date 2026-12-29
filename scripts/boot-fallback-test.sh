@@ -452,8 +452,9 @@ c_switch_root() {
 }
 
 # --- A55: musicOS runs, trial start -----------------------------------------------------------------------
-# The services are those of the finished image, see image().  S00a55-trial and
-# S00musicos are the real ones, the others only report that they were started.
+# The services are those of the finished image, see image().  S00a55-trial,
+# S00b-a55log and S00musicos are the real ones, the others only report that they
+# were started.  The log goes on in the folder that the menu has made.
 COMMANDS="awk cat chmod chown cp date dd df dmesg grep head hostname ip killall ln losetup ls mkdir mkfs.ext4
 	mknod mount mountpoint mv pgrep poweroff reboot rm sed sleep sync tail tr truncate umount wc"
 musicos_root() { # what the second system needs; / is read-only there
@@ -462,11 +463,15 @@ musicos_root() { # what the second system needs; / is read-only there
 	: >"$W/busy"
 }
 run_musicos() { # run_musicos [LINE...]: the menu chooses musicOS, then LINEs run after its services
-	world a55; bootui frames 2 choose a; power_on
+	# Slower as long as bootlog.sh has a time limit, see logs_world().
+	fast=$SECOND; world a55; SECOND=1; bootui frames 2 choose a; power_on; SECOND=$fast
 	went switch_root && marker || { check "trial start: musicOS chosen" false; return 1; }
+	[ -s "$R/newroot/dev/musicos-log/folder" ] || { check "trial start: the menu has begun a log" false; return 1; }
 	CAP=${LIMIT:-1200}
 	mv "$R/init" "$W/init.a55"
-	musicos_root
+	musicos_root; LD=$W/disk/p29/musicOS/logs
+	# From the /dev of the menu, which is the one of musicOS.
+	rm -rf "${R:?}/dev/musicos-log"; mv "$R/newroot/dev/musicos-log" "$R/dev/musicos-log"
 	for f in "$T"/image/etc/init.d/S??*; do
 		s=${f##*/}
 		case $s in
@@ -474,12 +479,18 @@ run_musicos() { # run_musicos [LINE...]: the menu chooses musicOS, then LINEs ru
 		*) printf '#!/bin/sh\n[ "$1" != start ] || /sbin/busybox insmod %s.ko\n' "$s" >"$W/stub"; place "$W/stub" "etc/init.d/$s" ;;
 		esac
 	done
+	case ${A55LOG:-} in
+	missing) rm "$R/etc/init.d/S00b-a55log" ;;
+	syntax) { echo ')'; cat "$SVC"; } >"$W/stub"; cat "$W/stub" >"$R/etc/init.d/S00b-a55log" ;; # at its end it would come too late
+	hangs) fault "2 dd conv=fsync * hang" ;;
+	esac
 	[ -z "${EDIT:-}" ] || { sed "$EDIT" "$R/etc/init.d/S00a55-trial" >"$W/stub"; cat "$W/stub" >"$R/etc/init.d/S00a55-trial"; }
+	rcs
 	{
 		echo 'BB=/sbin/busybox'
 		echo '$BB mount -t tmpfs tmpfs /dev; $BB mount -t proc proc /proc; $BB mount -t sysfs sysfs /sys'
 		echo '$BB mount -t vfat /dev/block/mmcblk0p29 /contents'
-		echo 'for i in /etc/init.d/S??*; do $BB sh $i start; done'"${RCS:-}" # as rcS does it
+		echo '$BB sh /etc/init.d/rcS'"${RCS:-}"
 		[ $# -eq 0 ] || printf '%s\n' "$@"
 		echo 'while :; do $BB sleep 5; done'
 	} >"$W/init.src"
@@ -491,10 +502,17 @@ run_musicos() { # run_musicos [LINE...]: the menu chooses musicOS, then LINEs ru
 	mv "$W/init.a55" "$R/init"; CAP=260
 	check "trial start: no unknown program" not grep -i "not found" "$W/console"
 }
+# A process of its own, as on the player: what loses its parent goes to PID 1
+# and would look like a service otherwise.  The stand-in for /proc is only made
+# anew by some commands, sleep among them.
+rcs() {
+	echo 'BB=/sbin/busybox; $BB sleep 0; for i in /etc/init.d/S??*; do $BB sh $i start; done' >"$W/stub"; place "$W/stub" etc/init.d/rcS
+}
 TRIAL_SH='$BB sh /etc/init.d/S00a55-trial'
 started() { grep -q "^2 insmod $1.ko" "$W/events"; }
 counted() { # seconds that the counter let pass, without the waiting for the restart
-	n=$(awk '$2 == "1.000" {n[$1]++} END {for (p in n) if (n[p] > m) m = n[p]; print m + 0}' "$W/run/sleeps")
+	n=$(awk '$3 == "S00a55-trial" {ours[$1] = 1} $2 == "1.000" {n[$1]++}
+		END {for (p in n) if ((p in ours) && n[p] > m) m = n[p]; print m + 0}' "$W/run/sleeps")
 	[ "$n" -ge "$1" ] && [ "$n" -le "$2" ]
 }
 then_sony() { # then_sony <label> [how it restarted]: after 5 minutes, and Sony is next
@@ -513,22 +531,35 @@ c_trial() {
 	check "trial start: all services started" [ "$(grep -c '^2 insmod S' "$W/events")" = "$(ls "$T"/image/etc/init.d | grep -vc S00)" ]
 	check "trial start: counter runs before S00musicos" [ "$(grep -n 'musicos-trial\|musicos: ' "$W/kmsg" | head -n 1 | grep -c trial)" = 1 ]
 	check "trial start: test looked at the open files" [ "$(grep -c '^looked at [1-9]' "$W/open")" = 4 ]
+	check "trial start: S00musicos could mount /contents anew" not grep -q BUSY "$W/events"
+	# A write that hangs keeps its own file open, of course.
+	[ "${A55LOG:-}" != hangs ] || { grep -v '/contents/musicOS/logs/0001/stage.txt$' "$W/open" >"$W/open.3"; mv "$W/open.3" "$W/open"; }
 	check "trial start: no file open on /contents, /tmp, /run or where the services write" not grep '^open' "$W/open"
 	check "trial start: seconds left can be read" [ "$(cat "$R/run/trial-boot.left")" = 1 ]
 	check "trial start: player kept awake" grep -qx musicos_trial "$R/sys/power/wake_lock"
 	check "trial start: spared when memory runs out" grep -qx -e -1000 "$R/proc/self/oom_score_adj"
 	then_sony "trial start not confirmed" && menu_returns "trial start not confirmed"
 }
+c_trial_log() { # c_trial_log missing|syntax|hangs: the same as with a log that works
+	A55LOG=$1; begun=0; [ "$1" != hangs ] || begun=1
+	{ c_trial; check "trial start: writes begun: $begun" [ "$(writes)" = $begun ]; } | sed "s/: trial start/: trial start, log $1/"
+}
+in_log() { # in_log <label> <stage>: there is time enough to notice it
+	check "$1: is in the log" [ "$(stages | tr '|' '\n' | grep -cxF "$2")" = 1 ] || cat "$LD/0001/stage.txt"
+}
 c_trial_hang() { # c_trial_hang <service>: it never comes back
 	next=$(ls "$T/image/etc/init.d" | sed -n "/^$1\$/{n;p;}")
 	FAULTS="insmod $1.ko * hang" run_musicos || return
 	check "trial start, $1 hangs: it had been started" started "$1"
 	[ -z "$next" ] || check "trial start, $1 hangs: $next not started" not started "$next"
+	in_log "trial start, $1 hangs" "musicos: $1"
 	then_sony "trial start, $1 hangs"
 }
 c_trial_hang_s00() { # c_trial_hang_s00 <applet> <target> <nth>: S00musicos never comes back
 	FAULTS="$1 $2 $3 hang" run_musicos || return
 	check "trial start, S00musicos hangs, $1 $2: next service not started" not started S15nvp
+	# Unless /contents is not mounted by then.
+	[ "$1 $2" = "mount /contents" ] || in_log "trial start, S00musicos hangs, $1 $2" "musicos: S00musicos"
 	then_sony "trial start, S00musicos hangs, $1 $2"
 }
 c_trial_sync_hangs() { FAULTS="sync - * hang" run_musicos && then_sony "trial start, sync hangs"; }
@@ -1093,9 +1124,8 @@ logs_cases() {
 	echo "c_logs_late last a"; for i in missing syntax; do echo "c_logs_broken $i"; done
 }
 # --- A55: S00b-a55log on its own (PLAN-LOGI, step 4) ----------------------------------------------------------
-# musicOS starts after bootlog.sh has made a folder.  rcS is a process of its
-# own, as on the player: what loses its parent goes to PID 1 and would look like
-# a service otherwise.  S00musicos is the real one, the others are made up here.
+# musicOS starts after bootlog.sh has made a folder.  S00musicos is the real one,
+# the others are made up here.
 SVC=$BOARD/a55/S00b-a55log
 SETGID='$BB mount -t vfat -o rw,gid=3010 /dev/block/mmcblk0p29 /contents'
 svc_world() {
@@ -1111,8 +1141,7 @@ service() { # service NAME START [STOP]: lines for a made-up service
 }
 svc() { # svc SECONDS [LINE...]: LINEs run after rcS
 	CAP=$1; shift
-	# The stand-in for /proc is only made anew by some commands, sleep among them.
-	echo 'BB=/sbin/busybox; $BB sleep 0; for i in /etc/init.d/S??*; do $BB sh $i start; done' >"$W/stub"; place "$W/stub" etc/init.d/rcS
+	rcs
 	{
 		echo 'BB=/sbin/busybox; $BB mount -t tmpfs tmpfs /dev; $BB mount -t proc proc /proc; $BB mount -t sysfs sysfs /sys'
 		echo '$BB mount -t vfat /dev/block/mmcblk0p29 /contents; $BB sh /etc/init.d/rcS'
@@ -1123,8 +1152,10 @@ svc() { # svc SECONDS [LINE...]: LINEs run after rcS
 	! grep -i "not found\|syntax" "$W/console" || check "S00b-a55log: no unknown program" false
 }
 stages() { grep -v ' alive, ' "$LD/0001/stage.txt" | sed -En 's/^12.34 (musicos: |END )/\1/p' | tr '\n' '|'; }
+# A service may be over between two looks, so a short one can have a stage or none.
+stages_but() { stages | tr '|' '\n' | grep -vxE "musicos: ($1)" | tr '\n' '|'; } # stages_but SHORT|SHORT...
 writes() { grep -c '^2 dd conv=fsync' "$W/events"; }
-gave_up() { [ "$(grep -c ' 1.000$' "$W/run/sleeps")" -le "$1" ]; } # stopped looking after so many seconds
+gave_up() { [ "$(grep -c ' 1.000 S00b-a55log$' "$W/run/sleeps")" -le "$1" ]; } # stopped looking after so many seconds
 c_svc_file() {
 	check "S00b-a55log: valid syntax" sh -n "$SVC"
 	for f in mounted room clean kernel_part state_part size; do
@@ -1136,6 +1167,8 @@ c_svc_file() {
 		check "S00b-a55log: $f starts no program" [ -z "$(body $f "$SVC" | sed 's/( job & )//; s/#.*//' |
 			grep -E '`|\$\([^(]|[^|]\|[^|]|[^&]&([^&]|$)|(^|[;&|({!]|then|do|else)[[:space:]]*(cat|cp|date|dd|df|dmesg|grep|head|ls|mv|rm|sed|tail|tr|wc|awk)[[:space:]]')" ]
 	done
+	check "S00b-a55log: looks for what trial.c writes" grep -qF "LOG_I(\"trial\", \"$(sed -n "s/.*grep -q '\([^']*\)' .*/\1/p" "$SVC")\\n\")" \
+		"$ROOT/player/frontends/lvgl/page/trial.c"
 	check "S00b-a55log: asked for nothing: refused" not sh "$SVC" 2>/dev/null
 }
 c_svc_stages() {
@@ -1143,23 +1176,25 @@ c_svc_stages() {
 	service S15nvp '$BB sleep 4; echo "<6>[    5.0] nvp: probe" >> /dmesg.more; echo "<6>[    5.1] TESTUNIT0123 last" >> /dmesg.more'
 	service S90musicosd '$BB sleep 14'
 	svc 60
-	# S00musicos may be over between two looks: then it has no stage, which is fine.
-	seen=$(stages); check "S00b-a55log: every service has its stage" \
-		[ "${seen#musicos: S00musicos|}" = "musicos: S15nvp|musicos: S90musicosd|musicos: services done|" ] || cat "$LD/0001/stage.txt"
+	check "S00b-a55log: every service has its stage" [ "$(stages_but S00musicos)" = \
+		"musicos: S15nvp|musicos: S90musicosd|musicos: services done|" ] || cat "$LD/0001/stage.txt"
 	check "S00b-a55log: signs of life" grep -q '^12.34 alive, musicos: S90musicosd' "$LD/0001/stage.txt"
 	check "S00b-a55log: goes on in the folder of the menu" [ "$(folders "0001 " && head -n 1 "$LD/0001/stage.txt")" = "12.00 menu: starting" ]
 	check "S00b-a55log: kernel, each line once" [ "$(grep -c 'wm_key: probe' "$LD/0001/kernel.txt") $(grep -c 'nvp: probe' "$LD/0001/kernel.txt")" = "1 1" ]
 	check "S00b-a55log: kernel, nothing missing noted" not has 0001/kernel.txt gap
 	check "S00b-a55log: state of the services" has 0001/state.txt "musicos: S15nvp"
 	check "S00b-a55log: last line of dmesg had the serial number" grep -q TESTUNIT0123 "$R/dev/musicos-log/last"
+	check "S00b-a55log: nobody else can read what it keeps in memory" [ "$(ls -l "$R/dev/musicos-log/done" | cut -c1-10)" = "-rw-------" ]
 	check "S00b-a55log: no serial number on the disk" no_serial
 	check "S00b-a55log: S00musicos could mount /contents anew" not grep -q BUSY "$W/events"
 	check "S00b-a55log: rcS has not waited for it" [ "$(grep -n '^2 dd\|^2 mount /contents rw,gid' "$W/events" | head -n 1 | grep -c mount)" = 1 ]
 }
 c_svc_hang() { # a service hangs: that is the last stage, and on the disk without a sync
-	svc_world; service S15nvp :; service S17dac '$BB insmod S17dac.ko'; service S90musicosd :; fault "2 insmod S17dac.ko * hang"; svc 40
+	svc_world; service S00b-other '$BB sleep 4'; service S15nvp :; service S17dac '$BB insmod S17dac.ko'; service S90musicosd :; fault "2 insmod S17dac.ko * hang"; svc 40
 	check "S00b-a55log, S17dac hangs: last stage" [ "$(stages | sed 's/|$//; s/.*|//')" = "musicos: S17dac" ]
 	check "S00b-a55log, S17dac hangs: alive" [ "$(tail -n 1 "$LD/0001/stage.txt")" = "12.34 alive, musicos: S17dac" ]
+	check "S00b-a55log, S17dac hangs: a service before S00musicos is none to wait for" not has 0001/stage.txt S00b
+	check "S00b-a55log, S17dac hangs: S00musicos could mount /contents anew" not grep -q BUSY "$W/events"
 	check "S00b-a55log, S17dac hangs: every 10 s, not more" [ "$(grep -c alive "$LD/0001/stage.txt")" -le 5 ]
 }
 c_svc_s00_hangs() {
@@ -1168,6 +1203,47 @@ c_svc_s00_hangs() {
 	svc_world; fault "2 mount /tmp 1 hang"; svc 70
 	check "S00b-a55log, S00musicos hangs: is in the log" [ "$(tail -n 1 "$LD/0001/stage.txt")" = "12.34 musicos: S00musicos" ]
 	check "S00b-a55log, S00musicos hangs: written once" [ "$(grep -c '^2 df' "$W/events")" = 1 ]
+	# With /contents mounted anew there is no need to wait.  Nothing else sleeps here.
+	svc_world; fault "2 mount /data 1 hang"; svc 40
+	check "S00b-a55log, S00musicos hangs later: is in the log" [ "$(stages)" = "musicos: S00musicos|" ]
+	check "S00b-a55log, S00musicos hangs later: at once" [ "$(awk '$2 == "mount" {n = 0} $2 == "sleep" {n++} $2 == "dd" {print n; exit}' "$W/run/calls")" -le 12 ]
+}
+c_svc_no_gid() { # S00musicos could only mount it in another way: the next service tells that it is over
+	svc_world; fault "2 mount /contents 2 fail"; fault "2 mount /contents 3 fail"; service S15nvp '$BB sleep 9999'; svc 40
+	check "S00b-a55log, /contents without the group: mounted" grep -q '^2 mount /contents rw,umask=0000' "$W/events"
+	check "S00b-a55log, /contents without the group: is in the log" grep -q 'musicos: S15nvp$' "$LD/0001/stage.txt"
+}
+c_svc_slow_write() { # what happens meanwhile is noted all the same
+	svc_world; fault "2 dd conv=fsync 1 slow15"; for i in S15nvp S17dac S90musicosd; do service $i '$BB sleep 4'; done; svc 50
+	check "S00b-a55log, slow write: every service has its stage" [ "$(stages_but S00musicos)" = \
+		"musicos: S15nvp|musicos: S17dac|musicos: S90musicosd|musicos: services done|" ] || cat "$LD/0001/stage.txt"
+}
+c_svc_dmesg_hangs() { # the stage goes first
+	svc_world; fault "2 dmesg - * hang"; service S15nvp '$BB sleep 9999'; svc 30
+	check "S00b-a55log, dmesg hangs: the stage is in the log" [ -n "$(stages)" ]
+}
+c_svc_signals() {
+	svc_world; svc 60 '$BB sleep 3; $BB kill -HUP -1; $BB kill -INT -1; $BB kill -TERM -1; $BB note sent'
+	check "S00b-a55log, signals to everyone: goes on" [ "$(sed -n '/^2 note sent/,$p' "$W/events" | grep -c '^2 dd conv=fsync')" -ge 2 ]
+}
+c_svc_flood() { # of the kernel
+	svc_world; service S15nvp '$BB awk "BEGIN {for (i = 0; i < 9000; i++) printf \"<6>[%8d.0] flood %d, %40s\\n\", i, i, i}" >> /dmesg.more; $BB sleep 25'; svc 45
+	f=$LD/0001/kernel.txt
+	check "S00b-a55log, flood of the kernel: only its end" [ "$(grep -c 'flood 8999,' "$f") $(grep -c 'flood 0,' "$f")" = "1 0" ]
+	check "S00b-a55log, flood of the kernel: says so" [ "$(grep -c '^== cut ==$' "$f")" = 1 ]
+	check "S00b-a55log, flood of the kernel: whole lines" whole_after_cut "$f" '^<6>\[ *[0-9]*\.0\] flood [0-9]*, '
+}
+whole_after_cut() { grep -A 1 '^== cut ==$' "$1" | tail -n 1 | grep -q "$2"; } # whole_after_cut FILE REGEX
+c_svc_opt3_late() { # first jobs before /opt3 is mounted: what is old stays old
+	svc_world; p27=$W/disk/p27/musicOS/data; mkdir -p "$p27"; echo "old daemon" >"$p27/musicosd.log"; fault "2 mount /opt3 1 slow15"
+	service S90musicosd '$BB sleep 15; echo "new daemon" >> /opt3/musicOS/data/musicosd.log; $BB sleep 15'; svc 75 '$BB sync'
+	check "S00b-a55log, /opt3 mounted late: had begun before" [ "$(sed '/^2 mkdir \/opt3\/musicOS/q' "$W/events" | grep -c '^2 dd conv=fsync')" -ge 1 ]
+	check "S00b-a55log, /opt3 mounted late: only what is new" [ "$(grep -c 'new daemon' "$LD/0001/services.txt") $(grep -c 'old daemon' "$LD/0001/services.txt")" = "1 0" ]
+}
+c_svc_unmounted() { # by something that leaves no mark
+	svc_world; service S15nvp '( $BB sleep 12; until $BB umount /contents; do $BB sleep 0.2; done; $BB note off; $BB sleep 20; '"$SETGID"'; $BB note on ) &'
+	svc 70; check "S00b-a55log, /contents away for a while: nothing written" [ "$(sed -n '/^2 note off/,/^2 note on/p' "$W/events" | grep -c '^2 dd conv=fsync')" = 0 ]
+	check "S00b-a55log, /contents away for a while: goes on afterwards" [ "$(sed -n '/^2 note on/,$p' "$W/events" | grep -c '^2 dd conv=fsync')" -ge 1 ]
 }
 c_svc_s00_slow() { # goes on just when a job had been allowed, but had not written yet
 	svc_world; fault "2 mount /tmp 1 slow22"; fault "2 df /contents 1 slow6"; service S15nvp '$BB sleep 60'; svc 60
@@ -1182,21 +1258,33 @@ USB='echo on > /run/musicos/ums.active; $BB sleep 0.5; $BB note ums on
 	n=0; until $BB umount /contents; do n=$((n + 1)); [ $n -lt 7 ] || break; $BB sleep 0.1; done
 	[ $n -lt 7 ] || $BB note ums refused; $BB sleep 25; $BB note ums off
 	'"$SETGID"'; $BB rm /run/musicos/ums.active'
-c_svc_usb() { # c_svc_usb during|after: USB while a file is being written, and right after that
+numbered() { # numbered FILE WORD: "[   10.0] WORD" or "10 WORD", then 11 and so on, none missing or twice
+	grep -oE "[0-9][0-9](\\.0\\])? $2\$" "$1" | awk '$1 + 0 != NR + 9 {bad = 1} END {exit bad || NR < 3}'
+}
+c_svc_usb() { # c_svc_usb during|after|before: USB while a file is being written, right after that, and before the first one
 	l="S00b-a55log and USB, $1 a write"; svc_world
 	[ "$1" != during ] || fault "2 dd conv=fsync * slow0.8"
 	wait='until [ "$($BB grep -c "^2 dd conv=fsync" /events)" -ge 5 ]; do $BB sleep 0.1; done'
 	[ "$1" = during ] || wait="$wait; \$BB sleep 1"
+	if [ "$1" = before ]; then # the job is still looking at the space
+		fault "2 df /contents 1 slow6"; wait='until $BB grep -q "^2 df" /events; do $BB sleep 0.1; done'
+		service S17dac '$BB sleep 12'; service S18usb '$BB sleep 25'
+	fi
 	service S15nvp "( $wait
 		$USB ) &"
-	service S16carddet '( n=10; while :; do $BB sleep 7; n=$((n + 1)); echo "<6>[   $n.0] during" >> /dmesg.more; done ) &'
-	svc 90
+	service S16carddet '( n=10; while :; do echo "<6>[   $n.0] during" >> /dmesg.more; echo "$n card" >> /var/log/carddet.log; n=$((n + 1)); $BB sleep 7; done ) &'
+	svc 115 '$BB sleep 60; $BB sync'
 	check "$l: was tried" grep -q '^2 note on' "$W/events" || return
 	check "$l: USB gets /contents" not grep -q 'note refused' "$W/events"
 	check "$l: nothing touches it meanwhile" [ -z "$(sed -n '/^2 note on/,/^2 note off/p' "$W/events" |
 		grep -v 'umount\|rm /run\|^2 mount' | grep '^2 d[df] \|/contents')" ]
 	check "$l: goes on afterwards" [ "$(sed -n '/^2 note off/,$p' "$W/events" | grep -c '^2 dd conv=fsync')" -ge 2 ]
-	check "$l: nothing lost" [ "$(stages)" = "musicos: S00musicos|musicos: services done|" -o "$(stages)" = "musicos: services done|" ]
+	check "$l: no job meanwhile" [ "$(sed -n '/^2 note on/,/^2 note off/p' "$W/events" | grep -c '^2 rm /dev/musicos-log/cut')" -le 1 ]
+	services=; [ "$1" != before ] || services="musicos: S17dac|musicos: S18usb|"
+	check "$l: no stage lost" [ "$(stages_but 'S00musicos|S15nvp|S16carddet')" = "${services}musicos: services done|" ] || cat "$LD/0001/stage.txt"
+	check "$l: no line of the kernel lost" numbered "$LD/0001/kernel.txt" during || cat "$LD/0001/kernel.txt"
+	check "$l: no line of a service lost" numbered "$LD/0001/services.txt" card || cat "$LD/0001/services.txt"
+	[ "$1" != before ] || check "$l: first state not lost" grep -qE '^== 12.34 musicos: (S00musicos|S15nvp|S16carddet|S17dac)$' "$LD/0001/state.txt"
 }
 calls() { awk '$2 == "note" {on = 1; next} on && $2 != "sleep" && $2 != "sync" {print}' "$W/run/calls"; } # since `note`
 c_svc_confirmed() { # c_svc_confirmed new|quiet: with new lines in the kernel log, or without
@@ -1220,8 +1308,8 @@ c_svc_logs() { # the logs of the services
 	printf '2026-01-01 S00 start\nold rootfs\n' >"$W/disk/p29/musicOS/rootfs.log"
 	service S17dac 'printf "dac one\nunit TESTUN" > /var/log/dac.log; $BB sleep 13; printf "IT0123 two\nMAC 02:00:5e:10:0a:ff\ndac three" >> /var/log/dac.log'
 	service S90musicosd 'cd /opt3/musicOS/data; echo "new daemon" >> musicosd.log; echo "after rotation" > power.log; echo "early" > shell.log
-		$BB sleep 12; echo "I (1) trial: screen shown" >> shell.log; $BB sleep 13
-		$BB awk "BEGIN {for (i = 0; i < 9000; i++) print \"flood\", i, \"................................\"}" >> shell.log'
+		$BB sleep 12; echo "[trial] screen shown" >> shell.log; $BB sleep 13
+		$BB awk "BEGIN {m = \"02:00:5e:10:0a:ff\"; for (i = 0; i < 6500; i++) print \"flood\", i, m, m, m, m}" >> shell.log' # half as long once cleaned
 	svc 75 '$BB sleep 15; $BB sync'; f=$LD/0001/services.txt # a new file: fsync does not save its name
 	check "S00b-a55log, logs: whole lines" grep -qx 'dac one' "$f"
 	check "S00b-a55log, logs: no unfinished one" not grep -q 'dac three' "$f"
@@ -1230,7 +1318,8 @@ c_svc_logs() { # the logs of the services
 	check "S00b-a55log, logs: nothing from earlier starts" not grep -q 'old daemon\|oldpower\|old rootfs' "$f"
 	check "S00b-a55log, logs: what is new" [ "$(grep -cE '^(new daemon|after rotation|early)$' "$f")" = 3 ]
 	check "S00b-a55log, logs: rootfs.log of this start" [ "$(grep -c 'S00 start$' "$f") $(grep -c 'rootfs ready' "$f")" = "1 1" ]
-	check "S00b-a55log, logs: a flood is cut, its end stays" [ "$(grep -c '^== cut ==$' "$f") $(grep -c '^flood 8999 ' "$f") $(grep -c '^flood 0 ' "$f")" = "1 1 0" ]
+	check "S00b-a55log, logs: a flood is cut, its end stays" [ "$(grep -c '^== cut ==$' "$f") $(grep -c '^flood 6499 ' "$f") $(grep -c '^flood 0 ' "$f")" = "1 1 0" ]
+	check "S00b-a55log, logs: whole lines after the cut" whole_after_cut "$f" '^flood [0-9]* \[mac\]'
 	check "S00b-a55log, logs: the screen was shown" grep -q 'musicos: screen shown$' "$LD/0001/stage.txt"
 	check "S00b-a55log, logs: shown once" [ "$(grep -v alive "$LD/0001/stage.txt" | grep -c 'screen shown')" = 1 ]
 }
@@ -1253,10 +1342,12 @@ c_svc_ends() { # c_svc_ends <why>: no log, and no further tries
 	"folder deleted") rm -r "${LD:?}/0001"; n=6 ;;
 	"no space") echo 51199 >"$W/free"; n=6 ;;
 	"read-only") echo ro >"$W/p29mode"; n=6 ;;
+	"sleep fails") fault "2 sleep 1 * fail" ;;
 	esac
 	cp -R "$W/disk/p29/musicOS/logs" "$W/before"; service S15nvp '$BB sleep 12'; service S90musicosd '$BB note reached'; svc 40
 	check "$l: nothing written" diff -r "$W/before" "$LD"
-	check "$l: gives up" gave_up $n
+	case $1 in "sleep fails") check "$l: gives up" [ "$(grep -c ' sleep ' "$W/run/calls")" -le 40 ] ;; *) check "$l: gives up" gave_up $n ;; esac
+	case $1 in folder*|"no space"|read-only) check "$l: says so" grep -q 'musicos-log: .*, no log from here on' "$W/kmsg" ;; esac
 	check "$l: the start goes on" grep -q '^2 note reached' "$W/events"
 }
 c_svc_dd_hangs() {
@@ -1269,6 +1360,7 @@ c_svc_trial_end() {
 	svc_world; service S15nvp '( $BB sleep 12; echo 6 > /run/trial-boot.left; $BB sleep 3; $BB note end; echo 5 > /run/trial-boot.left; $BB sleep 2; echo 1 > /run/trial-boot.left; $BB sleep 25; $BB note ok; echo ok > /run/trial-boot.ok ) &'
 	service S90musicosd '$BB sleep 9999'; svc 35
 	check "S00b-a55log, 5 minutes over: last line" [ "$(tail -n 1 "$LD/0001/stage.txt")" = "12.34 END trial timeout" ]
+	check "S00b-a55log, 5 minutes over: nothing big left in memory" [ -z "$(cd "$R/dev/musicos-log" && ls | grep -E '^(dmesg|new|whole|sizes|cut)$')" ]
 	check "S00b-a55log, 5 minutes over: silence" [ "$(sed -n '/^2 note end/,$p' "$W/events" | grep -c '^2 df')" = 1 ]
 	BOOTS=1; CAP=60; no_faults; rm -rf "${LD:?}/0001"; mkdir "$LD/0001"; : >"$LD/0001/stage.txt"; boot
 	check "S00b-a55log, confirmed at the last moment" [ "$(stages | sed 's/|$//; s/.*|END/END/')" = "END trial timeout|musicos: confirmed" ] || cat "$LD/0001/stage.txt"
@@ -1279,11 +1371,11 @@ shut() { # shut <with|without> <poweroff|reboot> <what a write does> [--force]
 	sed 's/kill "/$BB &/; s/killall/$BB &/; s/^PATH=/BB=\/sbin\/busybox\n&/' "$BOARD/rootfs-overlay/usr/bin/musicos-shutdown" >"$W/stub"
 	mkdir -p "$R/usr/bin"; { sed -n 1p "$W/stub"; cat "$T/functions"; sed 1d "$W/stub"; } >"$W/stub2"; place "$W/stub2" usr/bin/musicos-shutdown
 	[ -z "$3" ] || fault "2 dd conv=fsync $3"
-	service S90musicosd : '$BB sleep 2'; service S91musicos-ui :
+	service S90musicosd : '$BB sleep 2'; service S91musicos-ui : 'echo "<6>[   99.0] stopping" >> /dmesg.more; $BB note down'
 	service S92usb '( '"$WHEN"'; $BB note begin; $BB sh /usr/bin/musicos-shutdown '"$2 ${4:-}"' ) &'
 	svc 90; mv "$W/run/calls" "$T/w/$ID.calls.$1"
 	sed -n '/^2 note begin/,$p' "$W/events" | grep -E '^2 (mount|umount|sync|poweroff|reboot|losetup|outcome|BUSY)' >"$T/w/$ID.steps.$1"
-	WENT=$SEQ TOOK=$(awk '$2 == "note" {b = $1} b && ($2 == "poweroff" || $2 == "reboot") {print int(($1 - b) / 100); exit}' "$T/w/$ID.calls.$1") # 0.1 s
+	WENT=$SEQ TOOK=$(awk '$2 == "note" && !b {b = $1} b && ($2 == "poweroff" || $2 == "reboot") {print int(($1 - b) / 100); exit}' "$T/w/$ID.calls.$1") # 0.1 s
 }
 c_svc_shutdown() { # c_svc_shutdown <poweroff|reboot> <idle|write|hang> [--force]
 	l="S00b-a55log, $*"; how=; WHEN='$BB sleep 16'
@@ -1300,6 +1392,7 @@ c_svc_shutdown() { # c_svc_shutdown <poweroff|reboot> <idle|write|hang> [--force
 	[ "$2" != hang ] || return
 	if [ -n "${3:-}" ]; then check "$l: no write is begun" [ "$(sed -n '/^2 note begin/,$p' "$W/events" | grep -c '^2 dd')" = 0 ]; return; fi
 	check "$l: last line" [ "$(tail -n 1 "$LD/0001/stage.txt")" = "12.34 END shutdown" ]
+	check "$l: only that, without a look at the space" [ "$(sed -n '/^2 note down/,$p' "$W/events" | grep -c '^2 df') $(grep -c stopping "$LD/0001/kernel.txt")" = "0 0" ]
 }
 c_svc_not_down() { # musicos-shutdown gives up when a service cannot be stopped
 	svc_world; service S15nvp '( $BB sleep 15; echo stopping > /run/musicos/shutdown-phase; $BB note begin; echo > /run/musicos/shutdown
@@ -1308,11 +1401,17 @@ c_svc_not_down() { # musicos-shutdown gives up when a service cannot be stopped
 	check "S00b-a55log, not switched off: goes on" [ "$(stages | sed 's/|$//; s/.*|END/END/')" = "END shutdown|musicos: not switched off, goes on" ]
 	check "S00b-a55log, not switched off: signs of life" [ "$(tail -n 1 "$LD/0001/stage.txt")" = "12.34 alive, musicos: not switched off, goes on" ]
 }
+c_svc_stopped() { # a slow write ends only after musicos-shutdown has stopped the services
+	svc_world; fault "2 dd conv=fsync 3 slow8"; service S15nvp '( until [ "$($BB grep -c "^2 dd conv=fsync" /events)" -ge 3 ]; do $BB sleep 0.1; done
+		echo stopping > /run/musicos/shutdown-phase; echo > /run/musicos/shutdown; $BB sleep 3; echo stopped > /run/musicos/shutdown-phase; $BB note stopped ) &'; svc 60
+	check "S00b-a55log, services stopped: was tried" grep -q '^2 note stopped' "$W/events"
+	check "S00b-a55log, services stopped: no write is begun" [ "$(sed -n '/^2 note stopped/,$p' "$W/events" | grep -c '^2 dd')" = 0 ]
+}
 svc_cases() {
-	for i in file stages hang s00_hangs s00_slow "usb during" "usb after" "confirmed new" "confirmed quiet" logs limits \
-		"ends 'no folder known'" "ends 'junk for a folder'" "ends 'folder deleted'" "ends 'no space'" "ends read-only" dd_hangs trial_end \
+	for i in file stages hang s00_hangs s00_slow no_gid slow_write dmesg_hangs signals flood opt3_late unmounted "usb during" "usb after" "usb before" "confirmed new" "confirmed quiet" logs limits \
+		"ends 'no folder known'" "ends 'junk for a folder'" "ends 'folder deleted'" "ends 'no space'" "ends read-only" "ends 'sleep fails'" dd_hangs trial_end \
 		"shutdown poweroff idle" "shutdown poweroff write" "shutdown poweroff hang" "shutdown reboot write" "shutdown reboot hang" \
-		"shutdown poweroff idle --force" "shutdown poweroff write --force" not_down; do echo "c_svc_$i"; done
+		"shutdown poweroff idle --force" "shutdown poweroff write --force" not_down stopped; do echo "c_svc_$i"; done
 }
 # --- ZX300A and WM1A: the authors' files, as they behave today -------------------------------------------------
 # Also proves that the stand-ins can tell these endings apart.
@@ -1390,6 +1489,7 @@ a55_cases() {
 	echo "c_slot a contents/musicOS/rootfs-a.ext4 a p29/rootfs-a.ext4"
 	echo "c_slot a opt3/musicOS/rootfs-a.ext4 a p27/rootfs-a.ext4 p29/rootfs-a.ext4"
 	for i in $(ls "$T/image/etc/init.d" | grep -v S00); do echo "c_trial_hang $i"; done
+	for i in missing syntax hangs; do echo "c_trial_log $i"; done
 	for i in "mount /mnt 1" "mount /run 1" "mount /tmp 1" "umount /contents 1" "mount /contents 2" "mount /data 1" "mount /opt3 1"; do
 		echo "c_trial_hang_s00 $i"
 	done

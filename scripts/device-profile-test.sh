@@ -95,6 +95,11 @@ post_build() { # post_build <device>
 	fake_target
 	DEVICE=$1 "$ROOT/br2-external/board/musicos/post-build.sh" "$T/target" >"$T/log" 2>&1
 }
+runs_before() { # runs_before SERVICE SERVICE: likewise
+	for l in C en_US.UTF-8; do
+		[ "$(cd "$T/target/etc/init.d" && export LC_ALL=$l && printf '%s\n' S??* | grep -xA 1 "$1" | tail -n 1)" = "$2" ] || return 1
+	done
+}
 release() { grep -qx "$1" "$T/target/etc/musicos-release"; }
 first_service() { # as rcS sorts them, whatever the language
 	for l in C en_US.UTF-8; do
@@ -109,13 +114,17 @@ for d in zx300a wm1a; do
 	check "$d: device recorded"        release "device=$d"
 	check "$d: radio services kept"    all_radio
 	check "$d: no trial start"         not test -e "$T/target/etc/init.d/S00a55-trial"
+	check "$d: no log of the start"    not test -e "$T/target/etc/init.d/S00b-a55log"
 done
-stale_trial() { # a target tree that an a55 build has used
-	fake_target; echo stale >"$T/target/etc/init.d/S00a55-trial"
-	DEVICE=zx300a "$ROOT/br2-external/board/musicos/post-build.sh" "$T/target" >"$T/log" 2>&1 &&
-		[ ! -e "$T/target/etc/init.d/S00a55-trial" ]
+stale() { # stale DEVICE SERVICE: a target tree that an a55 build has used
+	fake_target; echo stale >"$T/target/etc/init.d/$2"
+	DEVICE=$1 "$ROOT/br2-external/board/musicos/post-build.sh" "$T/target" >"$T/log" 2>&1 &&
+		[ ! -e "$T/target/etc/init.d/$2" ]
 }
-check "zx300a: leftover trial start removed" stale_trial
+for d in zx300a wm1a; do
+	check "$d: leftover trial start removed" stale $d S00a55-trial
+	check "$d: leftover log of the start removed" stale $d S00b-a55log
+done
 check "unknown device: post-build fails" not post_build a-55
 
 check "a55: image blocked until the volume table is safe" not post_build a55
@@ -126,6 +135,9 @@ check "a55: radio and EQ services gone" no_radio
 check "a55: other services kept"       test -x "$T/target/etc/init.d/S90musicosd"
 check "a55: trial start is the first service" first_service S00a55-trial
 check "a55: trial start is executable" test -x "$T/target/etc/init.d/S00a55-trial"
+check "a55: log of the start comes right after it" runs_before S00a55-trial S00b-a55log
+check "a55: log of the start before S00musicos" runs_before S00b-a55log S00musicos
+check "a55: log of the start is executable" test -x "$T/target/etc/init.d/S00b-a55log"
 check "a55: no leftover Wi-Fi modules" not test -e "$T/target/usr/lib/musicos/wifi"
 check "a55: no leftover EQ module"     not test -e "$T/target/usr/lib/musicos/cxd3778gf_tone_apply.ko"
 check "a55: no leftover EQ tool"       not test -e "$T/target/usr/bin/musicos-eq-stock"

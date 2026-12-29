@@ -251,8 +251,10 @@ if [ "$DEVICE" = "a55" ]; then
 	echo "post-build: a55: radio and hardware EQ services removed"
 	# Restarts into Sony's system unless the user confirms that musicOS works.
 	install -m 0755 "$BOARD_DIR/a55/S00a55-trial" "$TARGET_DIR/etc/init.d/S00a55-trial"
+	# Writes down how far the start got; nothing waits for it.
+	install -m 0755 "$BOARD_DIR/a55/S00b-a55log" "$TARGET_DIR/etc/init.d/S00b-a55log"
 else
-	rm -f "$TARGET_DIR/etc/init.d/S00a55-trial"
+	rm -f "$TARGET_DIR/etc/init.d/S00a55-trial" "$TARGET_DIR/etc/init.d/S00b-a55log"
 fi
 chmod 0755 "$TARGET_DIR/usr/bin/player-watchdog" \
 	"$TARGET_DIR/usr/bin/musicos-ssh" \

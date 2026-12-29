@@ -468,12 +468,138 @@ in_file("br2-external/board/musicos/a55/S00a55-trial", "trial", cases="c_trial$"
     mistake("too late is not noticed", "too_late() { [ -h $END ] && [ ! -e $END ]; }", "too_late() { false; }", cases="c_trial_last"),
 ])
 
+in_file("br2-external/board/musicos/a55/S00b-a55log", "sh", cases="^c_svc_", mistakes=[
+    # Copied from bootlog.sh, whose own mistakes are above
+    mistake("a function not as in bootlog.sh", "-e 's/[0-9]\\{1,3\\}\\(\\.[0-9]\\{1,3\\}\\)\\{3\\}/[ip]/g' \\\n", "\\\n", cases="c_svc_file"),
+    # When /contents may be used
+    mistake("/contents always counts as mounted", "\t[ -n \"$MOUNT\" ]\n", "\t:\n", cases="c_svc_unmounted"),
+    mistake("any process is a service", "[ \"${2:-}\" = \"$RCS\" ] && ", "", cases="c_svc_(usb|stages)"),
+    mistake("what is left of a service still runs", " && [ \"$1\" != Z ]", "", cases="c_svc_(stages|hang)", same="rcS clears it away at once"),
+    mistake("writes while musicos-shutdown makes it read-only", "&& [ \"$phase\" != stopped ] || return 1", "|| return 1", cases="c_svc_(shutdown|stopped)"),
+    mistake("writes everything during the shutdown", "\t\t[ \"$STAGE\" = \"END shutdown\" ] && [ \"$phase\" != stopped ] || return 1\n", "", cases="c_svc_(shutdown|stopped|not_down)"),
+    mistake("S00musicos goes on, not noticed", "\t\tis_service \"$HUNG\" && [ \"$MOUNT\" = \"$HUNG_MOUNT\" ] || return 1\n", "\t\t:\n", cases="c_svc_s00_slow"),
+    mistake("S00musicos goes on, mount not compared", "is_service \"$HUNG\" && [ \"$MOUNT\" = \"$HUNG_MOUNT\" ]", "is_service \"$HUNG\"", cases="c_svc_s00_slow", same="mounted anew it may be used as well"),
+    mistake("S00musicos goes on, only the mount compared", "is_service \"$HUNG\" && [ \"$MOUNT\" = \"$HUNG_MOUNT\" ]", "[ \"$MOUNT\" = \"$HUNG_MOUNT\" ]", cases="c_svc_s00_slow", same="once it is over the mount is another one or gone"),
+    mistake("writes during USB", "\t[ ! -e $UMS ]\n}", "\t:\n}", cases="c_svc_usb"),
+    mistake("no look before asking for the space", "\t[ -s \"$L/$1\" ] || return 0\n\tmay_write || return 1\n", "\t[ -s \"$L/$1\" ] || return 0\n", cases="c_svc_(usb|shutdown|not_down)"),
+    mistake("no look between the space and the write", "\tROOMY=1\n\tmay_write || return 1\n", "\tROOMY=1\n", cases="c_svc_(s00_slow|usb)"),
+    mistake("no look before the size", "\tlocal bytes f=$DIR/$1\n\tmay_write || return 1\n", "\tlocal bytes f=$DIR/$1\n", cases="c_svc_usb"),
+    mistake("no look before reading a full file", "|| return 0\n\tmay_write || return 1\n\t{\n", "|| return 0\n\t{\n", cases="c_svc_(usb|limits)", same="only for the moment since the last look"),
+    mistake("no look before writing a full file", "\tmay_write || return 1\n\tdd if=$L/cut", "\tdd if=$L/cut", cases="c_svc_(usb|limits)", same="only for the moment since the last look"),
+    mistake("no look before rootfs.log", "\tcase $1 in */rootfs.log) may_write || return 0 ;; esac\n", "", cases="c_svc_usb", same="only for the moment since the last look"),
+    mistake("rootfs.log during USB", "\t! may_write || files=", "\tfiles=", cases="c_svc_usb"),
+    # Errors
+    mistake("silent about an error", "\tsay \"$*, no log from here on\"\n", "", cases="c_svc_ends"),
+    mistake("tries again after an error", "\techo \"$JOB failed\" > $L/done\n", "\techo $JOB > $L/done\n", cases="c_svc_ends"),
+    mistake("the loop does not see an error", "\t[ \"$result\" != failed ] || exit 0\n", "", cases="c_svc_ends"),
+    mistake("USB counts as an error", "closed_or() { may_write && fail \"$*\"; return 1; }", "closed_or() { fail \"$*\"; }", cases="c_svc_usb"),
+    mistake("space not looked at", "[ -n \"$ROOMY\" ] || room || closed_or \"less than 50 MiB free\" || return 1", ":", cases="c_svc_ends"),
+    mistake("less space is enough", "ROOM=51200 ", "ROOM=10240 ", cases="c_svc_ends"),
+    mistake("folder not looked at", "\t[ -d \"$DIR\" ] || closed_or \"folder is gone\" || return 1\n", "", cases="c_svc_ends", same="writing into a missing folder is an error anyway"),
+    mistake("makes a folder", "\t[ -d \"$DIR\" ] || closed_or \"folder is gone\" || return 1\n", "\tmkdir -p \"$DIR\"\n", cases="c_svc_(file|ends)"),
+    # A write
+    mistake("no fsync", "dd if=\"$L/$1\" conv=fsync >>", "dd if=\"$L/$1\" >>", cases="c_svc_(hang|stages)"),
+    mistake("overwrites the file", "conv=fsync >> \"$DIR/$1\"", "conv=fsync > \"$DIR/$1\"", cases="c_svc_stages"),
+    mistake("written again and again", "\trm -f \"${L:?}/${1:?}\"\n", "", cases="c_svc_stages"),
+    mistake("no limit for a file", "\tcut_middle \"$1\" $2\n}\n# The beginning and the newest end stay.  Put", "}\n# The beginning and the newest end stay.  Put", cases="c_svc_limits"),
+    mistake("cut without need", "\tset -- \"$1\" $2 $(ls -ln \"$f\")\n\tbytes=${7:-0}\n\t[ $bytes -gt $(($2 * 1024)) ] || return 0\n", "\tset -- \"$1\" $2 $(ls -ln \"$f\")\n\tbytes=${7:-0}\n", cases="c_svc_(stages|limits)"),
+    mistake("cut file not on the disk", "dd if=$L/cut of=\"$f\" conv=fsync", "dd if=$L/cut of=\"$f\"", cases="c_svc_limits"),
+    mistake("cut file loses its end", "\t\t\tdd if=\"$f\" bs=1024 skip=$((bytes / 1024 - $2 / 4))\n", "\t\t\t:\n", cases="c_svc_limits"),
+    mistake("cut file loses its beginning", "dd if=\"$f\" bs=1024 count=$(($2 / 2)) && echo && echo \"== cut ==\" &&", "echo \"== cut ==\" &&", cases="c_svc_limits"),
+    # What is taken from the logs
+    mistake("a flood of the kernel is taken whole", "\t[ -s \"$L/$1\" ] && [ $(size \"$L/$1\") -gt $MOST ] || return 0\n", "\treturn 0\n", cases="c_svc_flood"),
+    mistake("half a line after a flood of the kernel", "tail -c $MOST \"$L/$1\" | tail -n +2;", "tail -c $MOST \"$L/$1\";", cases="c_svc_flood"),
+    mistake("earlier starts", "\t\t[ -e $L/opt3 ] || { echo $2 > \"$L/at.$name\"; return; }\n", "\t\t:\n", cases="c_svc_(logs|opt3_late)"),
+    mistake("never knows /opt3", "\t[ -z \"$known\" ] || echo known > $L/opt3\n", "", cases="c_svc_(logs|opt3_late)"),
+    mistake("/opt3 known before it is mounted", "\tif mounted /opt3; then\n", "\tif :; then\n", cases="c_svc_opt3_late"),
+    mistake("all of rootfs.log read", "\t*/rootfs.log) [ -n \"$at\" ] || most=16384 ;;\n", "", cases="c_svc_logs", same="only more to read, awk leaves out the rest"),
+    mistake("earlier starts from rootfs.log", "\t\tawk '/S00 start/ {t = \"\"} {t = t $0 \"\\n\"} END {printf \"%s\", t}' $L/new\n", "\t\tcat $L/new\n", cases="c_svc_logs"),
+    mistake("nothing after a log was begun anew", "\t[ $from -le $2 ] || from=0 # begun anew\n", "", cases="c_svc_logs"),
+    mistake("a log without anything new is noted", "\t[ $from -lt $2 ] || return 0\n", "", cases="c_svc_(confirmed|logs)", same="tail finds nothing then"),
+    mistake("a flood is taken whole", "\t[ $(($2 - from)) -le $most ] || from=$(($2 - most)) cut=1\n", "", cases="c_svc_logs"),
+    mistake("half a line after a flood", "\t\ttail -n +$((${cut:-0} + 1)) $L/new\n", "\t\tcat $L/new\n", cases="c_svc_logs"),
+    mistake("a cut is not marked", "\t[ -z \"$cut\" ] || echo \"== cut ==\"\n", "", cases="c_svc_logs"),
+    mistake("half a line", "\tif [ -n \"$(tail -c 1 $L/new)\" ]; then\n", "\tif false; then\n", cases="c_svc_logs"),
+    mistake("a log is taken again and again", "\techo $((from + $(size $L/new))) > \"$L/at.$name\"\n", "", cases="c_svc_logs"),
+    mistake("half a line is lost", "\techo $((from + $(size $L/new))) > \"$L/at.$name\"\n", "\techo $2 > \"$L/at.$name\"\n", cases="c_svc_logs"),
+    mistake("logs of the services not cleaned", "\tdone < $L/sizes | clean > $L/services.txt\n", "\tdone < $L/sizes > $L/services.txt\n", cases="c_svc_logs"),
+    mistake("screen shown not noticed", "|| ! grep -q 'screen shown' $L/new || echo shown > $L/shown", "|| :", cases="c_svc_logs"),
+    mistake("looks for other words", "grep -q 'screen shown'", "grep -q 'screen was shown'", cases="c_svc_(file|logs)"),
+    # A job
+    mistake("writes although forced", "\t\t! forced || { echo $JOB > $L/done; return; }\n", "", cases="c_svc_shutdown.*force"),
+    mistake("always takes it for forced", "\tcase $(cat /proc/[0-9]*/cmdline | tr '\\0' ' ') in *\"musicos-shutdown \"*\" --force \"*) return 0 ;; esac\n\treturn 1\n", "\treturn 0\n", cases="c_svc_shutdown"),
+    mistake("last words wait for the space", "\t\tROOMY=1 # no time to look\n", "", cases="c_svc_shutdown"),
+    mistake("last words not the only ones", "\tif [ ! -e $DOWN ]; then\n\t\t# What", "\tif :; then\n\t\t# What", cases="c_svc_shutdown"),
+    mistake("stage after everything else", "\tappend stage.txt 64\n\tif [ ! -e $DOWN ]; then\n", "\tif [ ! -e $DOWN ]; then\n", cases="c_svc_(dmesg_hangs|stages)"),
+    mistake("stage waits for dmesg", "\t# Where it stands goes first: whatever comes next may be too late.\n", "\tkernel_part\n", cases="c_svc_dmesg_hangs"),
+    mistake("no signs of life", "\telif [ -z \"$CONFIRMED\" ]; then echo \"$UP alive, $STAGE\" >> $L/stage.txt; fi\n", "\tfi\n", cases="c_svc_(stages|hang)"),
+    mistake("signs of life after confirming", "\telif [ -z \"$CONFIRMED\" ]; then echo", "\telse echo", cases="c_svc_confirmed"),
+    mistake("kernel lines lost during USB", "[ -s $L/kernel.txt ] || { kernel_part; newest kernel.txt; }", "kernel_part; newest kernel.txt", cases="c_svc_usb"),
+    mistake("lines of services lost during USB", "[ -s $L/services.txt ] || { services_part; newest services.txt; }", "services_part; newest services.txt", cases="c_svc_usb"),
+    mistake("state lost during USB", "[ -s $L/state.txt ] || state_part", "state_part", cases="c_svc_usb"),
+    mistake("logs of the services not written", "append kernel.txt 1024 && append services.txt 512 && ", "append kernel.txt 1024 && ", cases="c_svc_logs"),
+    mistake("state not written", " && append state.txt 64\n", "\n", cases="c_svc_stages"),
+    mistake("memory not given back", "\t\trm -f \"${L:?}/dmesg\" \"${L:?}/new\" \"${L:?}/sizes\" \"${L:?}/cut\"\n", "", cases="c_svc_trial_end"),
+    # Stages
+    mistake("only the last stage", "\tNEWS=\"${NEWS:+$NEWS\n}$UP $STAGE\"\n", "\tNEWS=\"$UP $STAGE\"\n", cases="c_svc_(slow_write|s00_slow|usb)"),
+    mistake("end of the services not noticed", "\t\tstage \"musicos: services done\"\n", "", cases="c_svc_stages"),
+    mistake("end of the services again and again", "\t\tRCS= SETTLED=1\n", "\t\tSETTLED=1\n", cases="c_svc_stages"),
+    mistake("a service again and again", "is_service \"$CHILD\"; then WAITED=$((WAITED + 1)); return; fi", "is_service \"$CHILD\"; then WAITED=$((WAITED + 1)); fi", cases="c_svc_(stages|s00_hangs)"),
+    mistake("S00musicos hangs, not in the log", "then WAITED=$((WAITED + 1)); return; fi", "then return; fi", cases="c_svc_s00_hangs"),
+    mistake("does not wait long enough for S00musicos", "HANGS=20 ", "HANGS=5 ", cases="c_svc_s00_hangs"),
+    mistake("counter and log are services", "\t\tcase $name in S00[ab]*) continue ;; esac # over in a moment\n", "", cases="c_svc_hang"),
+    mistake("does not wait for S00musicos", "\t\t[ \"$name\" = S00musicos ] || SETTLED=1\n", "\t\tSETTLED=1\n", cases="c_svc_(s00_hangs|stages)"),
+    mistake("only the new mount counts", "\t\t[ \"$name\" = S00musicos ] || SETTLED=1\n", "", cases="c_svc_no_gid"),
+    mistake("the new mount does not count", "\tcase $MOUNT in *gid=3010*) SETTLED=1; return 0 ;; esac\n", "", cases="c_svc_s00_hangs"),
+    mistake("jobs during USB", "\tcontents && [ ! -e $UMS ] || return 1\n", "\tcontents || return 1\n", cases="c_svc_usb", same="the player unmounts it half a second later, and the job looks again"),
+    mistake("jobs whatever happens to /contents", "\tcontents && [ ! -e $UMS ] || return 1\n", "\tcontents\n", cases="c_svc_usb"),
+    mistake("jobs without /contents", "\tcontents && [ ! -e $UMS ] || return 1\n", "\tcontents; [ ! -e $UMS ] || return 1\n", cases="c_svc_(unmounted|usb)", same="the job looks again and writes nothing"),
+    mistake("shutdown not in the log", "\t\t[ \"$STAGE\" = \"END shutdown\" ] || stage \"END shutdown\"\n", "\t\t:\n", cases="c_svc_(shutdown|not_down)"),
+    mistake("shutdown again and again", "\t\t[ \"$STAGE\" = \"END shutdown\" ] || stage \"END shutdown\"\n", "\t\tstage \"END shutdown\"\n", cases="c_svc_(shutdown|not_down)"),
+    mistake("silent after a shutdown that failed", "\t\t[ \"$STAGE\" != \"END shutdown\" ] || stage \"musicos: not switched off, goes on\"\n", "", cases="c_svc_not_down"),
+    mistake("confirmation not noticed", "\t\telif [ -e $OK ]; then\n", "\t\telif false; then\n", cases="c_svc_(confirmed|trial_end)"),
+    mistake("confirmation again and again", "\t\tif [ -n \"$CONFIRMED\" ]; then :\n\t\telif", "\t\tif", cases="c_svc_confirmed"),
+    mistake("as often after confirming", " EVERY=$CONFIRMED_EVERY\n", "\n", cases="c_svc_confirmed"),
+    mistake("end of the 5 minutes not in the log", "if [ \"${left:-99}\" -le $LAST_WORDS ]; then", "if false; then", cases="c_svc_trial_end"),
+    mistake("end of the 5 minutes too late", "LAST_WORDS=5\n", "LAST_WORDS=0\n", cases="c_svc_trial_end"),
+    mistake("end of the 5 minutes too early", "LAST_WORDS=5\n", "LAST_WORDS=6\n", cases="c_svc_trial_end"),
+    mistake("end of the 5 minutes again and again", "\t\t\t\t[ \"$STAGE\" = \"END trial timeout\" ] || stage", "\t\t\t\tstage", cases="c_svc_trial_end"),
+    mistake("goes on after the end", "\t\tcase $STAGE in END*) return 0 ;; esac\n", "", cases="c_svc_(trial_end|not_down)"),
+    mistake("screen shown again and again", "\t\t\t\t\tSHOWN=1\n", "", cases="c_svc_logs"),
+    # One job at a time
+    mistake("a second job while one hangs", "\t[ \"$DONE\" = $JOB ] || return 0 # still at it, or stuck for good\n", "", cases="c_svc_dd_hangs"),
+    mistake("a job every second", "[ -n \"$SETTLED\" ] && [ $SINCE -ge $EVERY ] || return 0", "[ -n \"$SETTLED\" ] || return 0", cases="c_svc_hang$"),
+    mistake("only new stages are written", "\t\t[ -n \"$SETTLED\" ] && [ $SINCE -ge $EVERY ] || return 0\n", "\t\treturn 0\n", cases="c_svc_(hang|stages)"),
+    mistake("asks for a job before S00musicos", "[ -n \"$SETTLED\" ] && [ $SINCE -ge $EVERY ]", "[ $SINCE -ge $EVERY ]", cases="c_svc_s00_hangs"),
+    mistake("the loop waits for a job", "\t( job & ) # not our child", "\t( job ) # not our child", cases="c_svc_slow_write"),
+    mistake("a job is our child", "\t( job & ) # not our child", "\tjob & # not our child", cases="c_svc_(stages|dd_hangs)", same="only its remains stay a little longer"),
+    mistake("a stage again and again", "for us to clear away\n\tNEWS=\n", "for us to clear away\n", cases="c_svc_stages"),
+    # The loop
+    mistake("ended by a signal", "\ttrap '' HUP INT QUIT TERM\n", "", cases="c_svc_signals"),
+    mistake("current folder of rcS kept", "\tcd /\n", "", cases="c_svc_usb", same="rcS works in / as well"),
+    mistake("input and output of rcS kept", "\t[ ! -c /dev/null ] || exec < /dev/null > /dev/null 2>&1\n", "", cases="c_trial$"),
+    mistake("others can read the serial number", "\tumask 077\n", "", cases="c_svc_stages"),
+    mistake("junk for a folder accepted", "in [0-9][0-9][0-9][0-9]) ;; *) exit 0 ;; esac", "in ?*) ;; *) exit 0 ;; esac", cases="c_svc_ends"),
+    mistake("goes on without a folder", "in [0-9][0-9][0-9][0-9]) ;; *) exit 0 ;; esac", "in '') ;; [0-9][0-9][0-9][0-9]) ;; *) exit 0 ;; esac", cases="c_svc_ends"),
+    mistake("does not know rcS", "\tRCS=$PPID CHILD=", "\tRCS= CHILD=", cases="c_svc_stages"),
+    mistake("no first job", "\techo 0 > $L/done\n", "", cases="c_svc_stages"),
+    mistake("runs hot when sleep fails", "sleep 1 || exit 0", "sleep 1", cases="c_svc_ends .sleep"),
+    mistake("rcS waits for it", "start) run & ;;", "start) run ;;", cases="c_svc_stages"),
+    mistake("never starts", "start) run & ;;", "start) ;;", cases="c_svc_stages"),
+])
+
 in_file("br2-external/board/musicos/post-build.sh", "profile", mistakes=[
     mistake("no counter in the image", "\tinstall -m 0755 \"$BOARD_DIR/a55/S00a55-trial\" \"$TARGET_DIR/etc/init.d/S00a55-trial\"\n", "\t:\n"),
-    mistake("counter as S99", "\"$TARGET_DIR/etc/init.d/S00a55-trial\"\nelse", "\"$TARGET_DIR/etc/init.d/S99a55-trial\"\nelse"),
-    mistake("counter not executable", "install -m 0755 \"$BOARD_DIR/a55", "install -m 0644 \"$BOARD_DIR/a55"),
-    mistake("counter stays for ZX300A", "\trm -f \"$TARGET_DIR/etc/init.d/S00a55-trial\"\n", "\t:\n"),
-    mistake("counter for ZX300A too", "\trm -f \"$TARGET_DIR/etc/init.d/S00a55-trial\"\n", "\tinstall -m 0755 \"$BOARD_DIR/a55/S00a55-trial\" \"$TARGET_DIR/etc/init.d/S00a55-trial\"\n"),
+    mistake("counter as S99", "\"$TARGET_DIR/etc/init.d/S00a55-trial\"\n\t#", "\"$TARGET_DIR/etc/init.d/S99a55-trial\"\n\t#"),
+    mistake("counter not executable", "install -m 0755 \"$BOARD_DIR/a55/S00a55", "install -m 0644 \"$BOARD_DIR/a55/S00a55"),
+    mistake("counter stays for ZX300A", "\trm -f \"$TARGET_DIR/etc/init.d/S00a55-trial\" ", "\trm -f "),
+    mistake("counter for ZX300A too", "\trm -f \"$TARGET_DIR/etc/init.d/S00a55-trial\" ", "\tinstall -m 0755 \"$BOARD_DIR/a55/S00a55-trial\" \"$TARGET_DIR/etc/init.d/S00a55-trial\"\n\trm -f "),
+    mistake("no log in the image", "\tinstall -m 0755 \"$BOARD_DIR/a55/S00b-a55log\" \"$TARGET_DIR/etc/init.d/S00b-a55log\"\n", ""),
+    mistake("log before the counter", "\"$TARGET_DIR/etc/init.d/S00b-a55log\"\nelse", "\"$TARGET_DIR/etc/init.d/S00-a55log\"\nelse"),
+    mistake("log after S00musicos", "\"$TARGET_DIR/etc/init.d/S00b-a55log\"\nelse", "\"$TARGET_DIR/etc/init.d/S01-a55log\"\nelse"),
+    mistake("log not executable", "install -m 0755 \"$BOARD_DIR/a55/S00b", "install -m 0644 \"$BOARD_DIR/a55/S00b"),
+    mistake("log stays for ZX300A", " \"$TARGET_DIR/etc/init.d/S00b-a55log\"\nfi", "\nfi"),
+    mistake("log for ZX300A too", " \"$TARGET_DIR/etc/init.d/S00b-a55log\"\nfi", "\n\tinstall -m 0755 \"$BOARD_DIR/a55/S00b-a55log\" \"$TARGET_DIR/etc/init.d/S00b-a55log\"\nfi"),
 ])
 
 in_file("player/frontends/lvgl/page/trial_state.c", "state", mistakes=[
@@ -589,6 +715,9 @@ in_file("player/frontends/lvgl/page/trial.c", "ui", mistakes=[
     mistake("bar stays with the full screen", "if (t->st.mode == TRIAL_BAR) {\n        char time", "if (t->st.mode != TRIAL_NONE) {\n        char time"),
     mistake("daemon not told to confirm", "    if (todo & TRIAL_DO_CONFIRM) t->hooks.confirm(t->hooks.ctx);\n", ""),
     mistake("always reported as visible", "(todo & TRIAL_DO_SHOWN) != 0);", "1);"),
+    mistake("screen shown not in the log", "        LOG_I(\"trial\", \"screen shown\\n\");  /* a55/S00b-a55log looks for it */\n", ""),
+    mistake("screen shown in the log again and again", "        t->logged = 1;\n", ""),
+    mistake("screen in the log before it is visible", "if ((todo & TRIAL_DO_SHOWN) && !t->logged) {", "if (open && !t->logged) {"),
     mistake("a tap on the bar does nothing", "if (t && t->st.mode == TRIAL_BAR) trial_state_tap(&t->st);", "(void)t;"),
     mistake("frame not redrawn", "    if (todo & TRIAL_DO_REDRAW) lv_obj_invalidate(t->clock);\n", ""),
     mistake("button visible with the result", "    show(t->hold, full);\n", "    show(t->hold, 1);\n"),
@@ -757,7 +886,10 @@ initramfs/root-a55/init: watchdog not stopped for musicOS
 initramfs/root-a55/init: kernel.panic not set
 initramfs/root-a55/init: shutdown leaves the marker
 br2-external/board/musicos/a55/S00a55-trial: does not count
+br2-external/board/musicos/a55/S00b-a55log: writes during USB
+br2-external/board/musicos/a55/S00b-a55log: the loop waits for a job
 br2-external/board/musicos/post-build.sh: no counter in the image
+br2-external/board/musicos/post-build.sh: no log in the image
 initramfs/mkboot.py: kernel not compared
 bootui/bootui.c: no 10 s limit
 bootui/bootui.c: the end of the time takes the selected entry
@@ -768,6 +900,7 @@ bootui/ums.c: USB: Stop mounts anyway
 page/trial_state.c: confirms while covered
 page/trial_state.c: finger does not confirm
 page/trial.c: a dark screen counts
+page/trial.c: screen shown not in the log
 app/shell_trial.c: release of a key lost
 settings/page_storage.c: USB mode not refused
 shared/hold.h: a newer time is 49 days

@@ -198,6 +198,39 @@ static void screen_and_bar(void) {
     CHECK(!seen(TR(STR_TRIAL_TITLE)));
 }
 
+/* How often the log says that the screen was drawn. */
+static int logged(FILE *log) {
+    char line[256];
+    int n = 0;
+    rewind(log);
+    while (fgets(line, sizeof(line), log)) n += !strcmp(line, "[trial] screen shown\n");
+    return n;
+}
+
+/* One line for a55/S00b-a55log, and only when the panel really shows it. */
+static void shown_in_log(void) {
+    FILE *log = tmpfile();
+    int old = dup(2);
+    if (!log || old < 0) { CHECK(!"no file for the log"); return; }
+    dup2(fileno(log), 2);
+    g_screen_off = 1;
+    fresh(277);
+    int dark = logged(log);
+    g_screen_off = 0; run(1000);
+    int first = logged(log);
+    run(5000);
+    g_screen_off = 1; run(500);
+    g_screen_off = 0; run(2000);
+    int later = logged(log);
+    dup2(old, 2);
+    close(old);
+    fclose(log);
+    CHECK(shown_on >= 5 && shown_off == 1);
+    CHECK(dark == 0);
+    CHECK(first == 1);
+    CHECK(later == 1);
+}
+
 static void hold(void) {
     fresh(277);
     CHECK(bar_percent() == 0);
@@ -365,6 +398,7 @@ int main(void) {
     g_ui_ready = 1;
     none();
     screen_and_bar();
+    shown_in_log();
     hold();
     keys();
     panel_off();
