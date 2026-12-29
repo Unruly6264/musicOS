@@ -5,6 +5,7 @@
 
 #include "daemon/audio/audio.h"
 #include "daemon/audio/audio_settings.h"
+#include "daemon/audio/internal.h"
 #include "daemon/audio/jack.h"
 #include "daemon/audio/mix.h"
 #include "daemon/audio/output.h"
@@ -265,6 +266,12 @@ static void *idle_pump_main(void *arg) {
     OutputSpec spec = { MUSICOS_SFX_RATE, MUSICOS_SFX_CHANNELS, 32 };
     if (audio_out_ops.open(&spec) != 0) {
         LOG_I("sfx", "idle pump: output open failed\n");
+#if MUSICOS_FEATURE_DAC_GUARD
+        /* Once for each sound: what stays in the ring would open the output
+         * again at every tick.  Who preempts plays it itself. */
+        if (g_sfx && !atomic_load_explicit(&g_idle_stop, memory_order_acquire))
+            sfx_shm_discard(g_sfx);
+#endif
         pthread_mutex_lock(&g_idle_mu);
         g_idle_done = 1;
         pthread_mutex_unlock(&g_idle_mu);
@@ -360,7 +367,7 @@ void audio_sfx_idle_preempt(void) {
         join_it = 1;
     }
     pthread_mutex_unlock(&g_idle_mu);
-    if (join_it) pthread_join(th, NULL);
+    if (join_it) output_thread_join(th);
     atomic_store_explicit(&g_idle_active, 0, memory_order_release);
 #endif
 }

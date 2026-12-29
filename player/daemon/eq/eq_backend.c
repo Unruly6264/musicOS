@@ -6,6 +6,7 @@
 #include "shared/eq_profile.h"
 
 #include "shared/pathcfg.h"
+#include "shared/platform.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -137,7 +138,7 @@ EqBackend *eq_backend_create(const char *workdir) {
     b->available = 1;
     snprintf(b->tct_path, sizeof(b->tct_path), "%s/sim_tct_sg", b->dir);
     snprintf(b->apply_path, sizeof(b->apply_path), "%s/sim_tone_apply", b->dir);
-#else
+#elif !MUSICOS_FEATURE_DAC_GUARD   /* otherwise only dac_guard.c writes there */
     b->simulated = 0;
     snprintf(b->tct_path, sizeof(b->tct_path), "%s", EQ_PROC_TCT);
     snprintf(b->apply_path, sizeof(b->apply_path), "%s", EQ_PROC_APPLY);

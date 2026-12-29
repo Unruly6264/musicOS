@@ -60,7 +60,7 @@ static snd_ctl_t *g_ctl;
 static int g_out_on;            /* output "headphone" and verified */
 static int g_step;              /* "master volume" of the driver */
 static atomic_int g_want;       /* the volume asked for */
-static atomic_int g_cancel;
+static atomic_int g_cancel;     /* how many wait for the thread that opens */
 static _Atomic(const char *) g_reason = "";
 
 /* Who may ask the codec: nobody while a table is on its way. */
@@ -508,5 +508,17 @@ void dac_guard_set_volume(int step) {
 
 int dac_guard_armed(void) { return atomic_load(&g_state) == ARMED; }
 int dac_guard_ok(void) { return atomic_load(&g_state) == OPEN; }
-void dac_guard_cancel(int on) { atomic_store(&g_cancel, on); }
 const char *dac_guard_reason(void) { return atomic_load(&g_reason); }
+
+/* Never below 0: one cancel(0) too many would make the next cancel(1) useless. */
+void dac_guard_cancel(int on) {
+    int n = atomic_load(&g_cancel);
+    while ((on || n > 0) && !atomic_compare_exchange_weak(&g_cancel, &n, on ? n + 1 : n - 1)) {}
+}
+
+const char *dac_guard_message(void) {
+    const char *why = dac_guard_reason();
+    if (!why[0]) return "@i18n:PLAY_OUT_INTERRUPTED";
+    if (strstr(why, "stuck")) return "@i18n:DAC_STUCK";
+    return strstr(why, "no verified") ? "@i18n:DAC_NO_TABLE" : "@i18n:DAC_REFUSED";
+}

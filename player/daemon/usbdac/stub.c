@@ -1,4 +1,5 @@
-/* usbdac_stub.c - the desktop build's USB DAC backend.
+/* usbdac_stub.c - the USB DAC backend of the desktop build and of NW-A55, where
+ * the real one would open the codec's PCM past daemon/audio/dac_guard.h.
  *
  * The real backend (uac_gadget.c / uac_guard.c / uac_stream.c / uac_events.c
  * and usbdac_backend.c) talks to the Android USB gadget, netlink and ALSA.
@@ -16,6 +17,7 @@ int usbdac_backend_available(void) { return 0; }
 int usbdac_backend_activate(void) { return -1; }
 int usbdac_backend_deactivate(void) { return 0; }
 int usbdac_backend_wait_stopped(int timeout_ms) { (void)timeout_ms; return 0; }
+int usbdac_backend_idle(void) { return 1; }
 int usbdac_backend_reconnect(void) { return -1; }
 void usbdac_backend_shutdown(void) {}
 

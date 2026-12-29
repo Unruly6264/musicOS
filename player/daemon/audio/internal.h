@@ -15,6 +15,27 @@
 #ifndef PLAYER_AUDIO_INTERNAL_H
 #define PLAYER_AUDIO_INTERNAL_H
 
+#include "shared/platform.h"
+
+#include <pthread.h>
+
+#if MUSICOS_FEATURE_DAC_GUARD
+#include "daemon/audio/dac_guard.h"
+#endif
+
+/* Joins a thread that may be opening the output, which on NW-A55 can take
+ * seconds: it is told to give up.  Always both calls, whatever the caller does
+ * before and after. */
+static inline void output_thread_join(pthread_t t) {
+#if MUSICOS_FEATURE_DAC_GUARD
+    dac_guard_cancel(1);
+    pthread_join(t, NULL);
+    dac_guard_cancel(0);
+#else
+    pthread_join(t, NULL);
+#endif
+}
+
 /* User volume on the 0..120 DAC axis.  Written by audio_set_volume() under the
  * volume mutex, read by the engine when it programs the table. */
 extern int g_volume;

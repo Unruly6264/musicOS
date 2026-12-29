@@ -102,6 +102,11 @@ static int host_ports_read(JackPorts *out) {
  * control API.  The combined switch value only carries the last event, so both
  * jacks are queried separately.  The control device is independent of the PCM
  * and the read is a cheap ioctl; amixer would fork twice per poll. */
+#include "shared/platform.h"
+#if MUSICOS_FEATURE_DAC_GUARD
+#include "daemon/audio/dac_guard.h"
+#endif
+
 #include <alsa/asoundlib.h>
 #include <pthread.h>
 
@@ -135,6 +140,18 @@ static int ctl_read_enum(const char *name, int *out) {
     pthread_mutex_unlock(&g_ctl_mu);
     return 0;
 }
+
+#if MUSICOS_FEATURE_DAC_GUARD
+/* NW-A55: never while a table is on its way or the codec is stuck.  Then -1,
+ * and jack_route_read() goes on with /sys, which does not ask the codec. */
+static int ctl_read_enum_guarded(const char *name, int *out) {
+    if (!dac_guard_codec_enter()) return -1;
+    int rc = ctl_read_enum(name, out);
+    dac_guard_codec_leave();
+    return rc;
+}
+#define ctl_read_enum ctl_read_enum_guarded
+#endif
 
 static int device_ports_read(JackPorts *out) {
     int se = -1;

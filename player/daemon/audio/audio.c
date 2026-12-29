@@ -508,7 +508,7 @@ static int handover_wait_writer(void) {
 }
 
 int audio_mix_enter(const OutputSpec *spec) {
-    if (!spec) return -1;
+    if (!spec || MUSICOS_FEATURE_DAC_GUARD) return -1;  /* no sources there */
     audio_sfx_idle_preempt();
     pthread_mutex_lock(&g_eng.mu);
     if (g_eng.mix_output) { pthread_mutex_unlock(&g_eng.mu); return 0; }
@@ -745,7 +745,7 @@ void audio_stop(void) {
      * g_pcm/g_stream.  Setting run=0 makes both backends leave their write
      * loops within one 10 ms wait, and the writer performs the final
      * drop/close itself. */
-    if (g_eng.wr_started) pthread_join(g_eng.wr_thread, NULL);
+    if (g_eng.wr_started) output_thread_join(g_eng.wr_thread);
     if (g_eng.dec_started) pthread_join(g_eng.dec_thread, NULL);
     g_eng.wr_started = g_eng.dec_started = 0;
 

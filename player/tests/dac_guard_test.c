@@ -290,6 +290,37 @@ static void c_cancel(void) {
     PLAYS();
 }
 
+/* Two may wait at a time, and one cancel(0) too many must not count later. */
+static void c_cancel_counts(void) {
+    dac_guard_cancel(0);
+    dac_guard_cancel(0);
+    put(MARK, "", 0);
+    dac_guard_cancel(1);
+    QUICK(CHECK(dac_guard_prepare() == -1));
+    CHECK(because("cancelled"));
+    dac_guard_cancel(1);
+    dac_guard_cancel(0);
+    QUICK(CHECK(dac_guard_prepare() == -1));
+    CHECK(because("cancelled"));
+    dac_guard_cancel(0);
+    unlink(MARK);
+    CHECK(dac_guard_prepare() == 0 && dac_guard_armed());
+    dac_guard_close();
+}
+
+static void c_message(void) {
+    CHECK(!strcmp(dac_guard_message(), "@i18n:PLAY_OUT_INTERRUPTED"));
+    unlink(TCT);
+    CHECK(dac_guard_prepare() == -1 && !strcmp(dac_guard_message(), "@i18n:DAC_NO_TABLE"));
+    put(TCT, tct, TCT_SIZE);
+    fake_control("sound effect")->deaf = 1;
+    CHECK(dac_guard_prepare() == -1 && !strcmp(dac_guard_message(), "@i18n:DAC_REFUSED"));
+    put(MARK, "", 0);
+    WAITS(CHECK(dac_guard_prepare() == -1));
+    CHECK(!strcmp(dac_guard_message(), "@i18n:DAC_STUCK"));
+    unlink(MARK);
+}
+
 static void c_mark_goes_away(void) {
     put(MARK, "", 0);
     dac_guard_cancel(1);
@@ -690,6 +721,8 @@ int main(int argc, char **argv) {
     pipe_instead(PROC_OVT);
     run("cancel", c_cancel, KEEP);
     close(g_reader);
+    run("cancel counts", c_cancel_counts, FRESH);
+    run("message", c_message, FRESH);
     run("mark goes away", c_mark_goes_away, FRESH);
     run("codec in use", c_codec_users, FRESH);
     run("broken control", c_broken_control, FRESH);

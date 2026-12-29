@@ -80,6 +80,8 @@ void mix_set_sfx_sink(MixSfxSink fn, void *ctx) {
 
 static void *thread_main(void *arg);
 
+#include "daemon/audio/mix_guard.h"
+
 static MixSourceRing *ring_of(MixSource src) {
     if (src < 0 || src >= MIX_SRC_COUNT) return NULL;
     return &g_src[src];
@@ -133,10 +135,10 @@ static void ring_push(MixSourceRing *r, const int32_t *pcm, size_t frames) {
 int mix_open(const OutputSpec *spec) {
     if (!spec || spec->channels < 1 || spec->rate == 0) return -1;
     pthread_mutex_lock(&g_mu);
-    if (g_running) { pthread_mutex_unlock(&g_mu); return -1; }
+    if (g_running || SESSION_OPENING()) { pthread_mutex_unlock(&g_mu); return -1; }
 
     OutputSpec opened = *spec;
-    if (audio_out_ops.open(&opened) != 0) {
+    if (session_output_open(&opened) != 0) {
         pthread_mutex_unlock(&g_mu);
         LOG_I("mix", "output open failed (%u Hz/%d ch/%d)\n",
               spec->rate, spec->channels, spec->bits);
@@ -202,6 +204,7 @@ int mix_open(const OutputSpec *spec) {
 
 void mix_close(void) {
     pthread_mutex_lock(&g_mu);
+    if (SESSION_OPENING()) session_open_stop();
     if (!g_running) { pthread_mutex_unlock(&g_mu); return; }
     g_running = 0;
     pthread_cond_broadcast(&g_cv);

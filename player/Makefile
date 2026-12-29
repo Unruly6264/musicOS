@@ -189,9 +189,13 @@ CORESRCS := \
 	daemon/storage/ums_policy.c \
 	shared/log.c shared/fsutil.c shared/pathcfg.c \
 	shared/display_config.c shared/region_config.c shared/power_config.c shared/eq_profile.c shared/i18n.c
-# Only in the player of NW-A55 (MUSICOS_FEATURE_DAC_GUARD).
-A55_CORESRCS := daemon/audio/dac_guard.c daemon/audio/sha256.c
-CORESRCS += $(if $(filter a55,$(DEVICE)),$(A55_CORESRCS))
+# Only in the player of NW-A55 (MUSICOS_FEATURE_DAC_GUARD).  What opens the
+# codec past that guard is not in it: USB DAC and Bluetooth receiver.
+A55_CORESRCS := daemon/audio/dac_guard.c daemon/audio/sha256.c daemon/usbdac/stub.c daemon/btsink/stub.c
+NOT_IN_A55   := daemon/btsink/% daemon/usbdac/%
+ifeq ($(DEVICE),a55)
+  CORESRCS := $(filter-out $(NOT_IN_A55),$(CORESRCS)) $(A55_CORESRCS)
+endif
 
 CORE_BUILD := $(BUILD)/core
 LIBCORE    := $(BUILD)/libmusicos_core.a
@@ -788,7 +792,7 @@ DAC_GUARD_TEST_DIR  := $(CURDIR)/$(HOST_BUILD)/dac-guard
 DAC_GUARD_TEST_SRCS := tests/fake_alsa/fake_alsa.c daemon/audio/dac_guard.c daemon/audio/sha256.c shared/log.c
 DAC_GUARD_TEST_HDRS := daemon/audio/dac_guard.h daemon/audio/sha256.h tests/dac_rule.h tests/dac_guard_test_config.h \
                        tests/fake_alsa/fake_alsa.h tests/fake_alsa/alsa/asoundlib.h
-DAC_GUARD_TEST_CC    = $(HOST_CC) -O1 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST $(PROFILE_FLAGS) \
+DAC_GUARD_TEST_CC    = $(HOST_CC) -O1 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_DEVICE $(PROFILE_FLAGS) \
                        -DDAC_GUARD_TEST -DDAC_GUARD_TEST_DIR='"$(DAC_GUARD_TEST_DIR)"' \
                        -Itests/fake_alsa -I.
 # $(1): the test and what else it needs, $(2): its name.

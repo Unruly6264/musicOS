@@ -16,7 +16,15 @@
 #include "daemon/core/session.h"
 #include "daemon/library/library.h"
 #include "shared/log.h"
+#include "shared/platform.h"
 #include "web_media.h"
+
+#if MUSICOS_FEATURE_DAC_GUARD
+#include "daemon/audio/dac_guard.h"
+#define OUTPUT_ERROR_TEXT dac_guard_message()
+#else
+#define OUTPUT_ERROR_TEXT "@i18n:PLAY_OUT_INTERRUPTED"
+#endif
 
 static void notify(PlayerCore *core, unsigned dirty) {
     if (core && core->hooks.changed) core->hooks.changed(core->hooks.ctx, dirty);
@@ -382,7 +390,7 @@ void core_tick_audio(PlayerCore *core) {
             LOG_I("audio", "output error: paused at %ds\n",
                   core->playback.elapsed);
             notify(core, CORE_DIRTY_PLAY | CORE_DIRTY_PROGRESS);
-            toast(core, "@i18n:PLAY_OUT_INTERRUPTED");
+            toast(core, OUTPUT_ERROR_TEXT);
         }
         return;
     }

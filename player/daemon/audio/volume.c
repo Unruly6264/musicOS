@@ -403,7 +403,7 @@ static VolumeCalRoute cal_route_for(int high, int btl) {
 }
 
 static VolumeCalRoute current_cal_route(void) {
-    return cal_route_for(audio_high_gain(), jack_route_read() == JACK_ROUTE_BTL);
+    return cal_route_for(audio_high_gain(), MUSICOS_FEATURE_BALANCED && jack_route_read() == JACK_ROUTE_BTL);
 }
 
 int audio_high_gain_changes_level(void) {
@@ -411,7 +411,7 @@ int audio_high_gain_changes_level(void) {
      * follows any future route change.  Today: 4.4 mm switches
      * btl_50/btl_100, 3.5 mm switches se_lg/se_hg, no jack follows 3.5 mm -
      * all of them change the level, so the safety step always applies. */
-    int btl = jack_route_read() == JACK_ROUTE_BTL;
+    int btl = MUSICOS_FEATURE_BALANCED && jack_route_read() == JACK_ROUTE_BTL;
     return cal_route_for(0, btl) != cal_route_for(1, btl);
 }
 

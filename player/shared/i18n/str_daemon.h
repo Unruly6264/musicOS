@@ -23,6 +23,11 @@ I18N_TOKEN(STR_DM_PLAY_START_ERR, "PLAY_START_ERR", "音频启动失败", "Faile
 I18N_TOKEN(STR_DM_PLAY_BUFFERING, "PLAY_BUFFERING", "正在缓冲曲目...", "Buffering track...")
 I18N_TOKEN(STR_DM_PLAY_LOAD_ERR, "PLAY_LOAD_ERR", "曲目加载失败", "Failed to load track")
 I18N_TOKEN(STR_DM_PLAY_OUT_INTERRUPTED, "PLAY_OUT_INTERRUPTED", "音频输出中断，已暂停", "Audio interrupted, paused")
+#if MUSICOS_FEATURE_DAC_GUARD   /* daemon/audio/dac_guard.h */
+I18N_TOKEN(STR_DM_DAC_NO_TABLE, "DAC_NO_TABLE", "无声音：音量表缺失或未验证", "No sound: no verified volume table")
+I18N_TOKEN(STR_DM_DAC_STUCK, "DAC_STUCK", "音频硬件无响应，请重启设备", "Sound chip not responding, restart the player")
+I18N_TOKEN(STR_DM_DAC_REFUSED, "DAC_REFUSED", "无声音：音频硬件设置失败", "No sound: the sound chip refused its settings")
+#endif
 I18N_TOKEN(STR_DM_MODE_PAUSE, "MODE_PAUSE", "播完暂停", "Stop After Track")
 I18N_TOKEN(STR_DM_MODE_SEQ, "MODE_SEQ", "顺序播放", "Sequential")
 I18N_TOKEN(STR_DM_MODE_SHUFFLE, "MODE_SHUFFLE", "随机播放", "Shuffle")

@@ -36,6 +36,7 @@ static inline const char *classic_tr(const char *zh, const char *en) {
 const char *classic_localize_unknown(const char *s);
 
 #ifdef CLASSIC_I18N_IMPL
+#include "shared/platform.h"
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -125,6 +126,11 @@ const char *classic_localize_unknown(const char *s) {
         { "PLAY_EXT_BUSY",           "外部音频模式占用输出",     "Output busy (USB DAC or BT receiver)" },
         { "PLAY_START_ERR",          "音频启动失败",             "Failed to start audio" },
         { "PLAY_OUT_INTERRUPTED",    "音频输出中断，已暂停",     "Audio interrupted, paused" },
+#if MUSICOS_FEATURE_DAC_GUARD
+        { "DAC_NO_TABLE",            "无声音：音量表缺失或未验证", "No sound: no verified volume table" },
+        { "DAC_STUCK",               "音频硬件无响应，请重启设备", "Sound chip not responding, restart the player" },
+        { "DAC_REFUSED",             "无声音：音频硬件设置失败", "No sound: the sound chip refused its settings" },
+#endif
         { "MODE_PAUSE",              "播完暂停",                 "Stop After Track" },
         { "MODE_SEQ",                "顺序播放",                 "Sequential" },
         { "MODE_SHUFFLE",            "随机播放",                 "Shuffle" },

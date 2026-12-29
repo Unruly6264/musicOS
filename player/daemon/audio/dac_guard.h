@@ -21,7 +21,7 @@
  * any more.  The mark in /run tells that to a restarted daemon.
  *
  * Threads: every call may come from any thread.  dac_guard_set_volume(), _ok(),
- * _armed(), _cancel(), _reason() and _codec_enter() do not wait for a table. */
+ * _armed(), _cancel(), _reason(), _message() and _codec_enter() do not wait for a table. */
 #ifndef PLAYER_AUDIO_DAC_GUARD_H
 #define PLAYER_AUDIO_DAC_GUARD_H
 
@@ -40,7 +40,10 @@ void dac_guard_close(void);
 /* Step 0..120 of the table.  Remembered if nothing is open. */
 void dac_guard_set_volume(int step);
 
-/* 1 while somebody waits for the thread that may be inside prepare(). */
+/* 1 before and 0 after waiting for a thread that may be inside prepare(), which
+ * then gives up at once.  Counted, because two may wait at a time.  Use
+ * output_thread_join() of internal.h where there is a thread to join.  A table
+ * that is on its way stays so: the next prepare() waits for its end. */
 void dac_guard_cancel(int on);
 
 /* Around any other question to the codec (jack.c).  0: it would not answer,
@@ -50,5 +53,7 @@ void dac_guard_codec_leave(void);
 
 /* Why the last output was refused, "" if it was not. */
 const char *dac_guard_reason(void);
+/* The same for the screen, a token of shared/i18n/str_daemon.h. */
+const char *dac_guard_message(void);
 
 #endif /* PLAYER_AUDIO_DAC_GUARD_H */

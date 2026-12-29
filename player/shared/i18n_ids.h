@@ -2,6 +2,8 @@
 #ifndef PLAYER_SHARED_I18N_IDS_H
 #define PLAYER_SHARED_I18N_IDS_H
 
+#include "shared/platform.h"   /* some strings only on NW-A55 */
+
 typedef enum {
     STR_NONE = 0,
 #define I18N_ENTRY(id, zh, en) id,
