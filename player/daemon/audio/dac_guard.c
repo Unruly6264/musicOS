@@ -1,4 +1,5 @@
 /* dac_guard.c - see dac_guard.h. */
+#define _GNU_SOURCE
 #include "daemon/audio/dac_guard.h"
 #include "daemon/audio/sha256.h"
 #include "shared/log.h"
@@ -74,9 +75,18 @@ static int64_t now_ms(void) {
     return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
+static int stuck(void) {
+    pthread_mutex_lock(&g_codec_mu);
+    int yes = g_stuck;
+    pthread_mutex_unlock(&g_codec_mu);
+    return yes;
+}
+
+/* Whatever fails while the codec is stuck is only a consequence of that. */
 static int refuse(const char *why) {
-    atomic_store(&g_reason, why);
-    LOG_W("audio", "dac guard: silent, %s\n", why);
+    if (stuck()) why = "the codec is stuck, restart the player";
+    if (atomic_exchange(&g_reason, why) != why)
+        LOG_W("audio", "dac guard: silent, %s\n", why);
     return -1;
 }
 
@@ -168,13 +178,25 @@ static int table_wait(void) {
     }
 }
 
+/* No other process may inherit an end: the pipe would outlive the writer. */
+static int pipe_cloexec(int p[2]) {
+#ifdef __linux__
+    return pipe2(p, O_CLOEXEC);
+#else
+    if (pipe(p) != 0) return -1;
+    (void)fcntl(p[0], F_SETFD, FD_CLOEXEC);
+    (void)fcntl(p[1], F_SETFD, FD_CLOEXEC);
+    return 0;
+#endif
+}
+
 static int table_start(uint8_t *const buf[TABLES]) {
     int p[2], mark;
     (void)mkdir(DAC_GUARD_RUN, 0755);
     mark = open(DAC_GUARD_MARK, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0644);
     if (mark < 0) return -1;
     close(mark);
-    if (pipe(p) != 0) { unlink(DAC_GUARD_MARK); return -1; }
+    if (pipe_cloexec(p) != 0) { unlink(DAC_GUARD_MARK); return -1; }
     int max_fd = (int)sysconf(_SC_OPEN_MAX);
     if (max_fd < 0 || max_fd > 4096) max_fd = 4096;
     /* Twice, so that init and not the daemon gets the process that writes. */
@@ -194,7 +216,6 @@ static int table_start(uint8_t *const buf[TABLES]) {
         return -1;
     }
     (void)fcntl(p[0], F_SETFL, O_NONBLOCK);
-    (void)fcntl(p[0], F_SETFD, FD_CLOEXEC);
     pthread_mutex_lock(&g_codec_mu);
     g_pipe = p[0];
     g_deadline = now_ms() + DAC_GUARD_TIMEOUT_MS;
@@ -204,17 +225,19 @@ static int table_start(uint8_t *const buf[TABLES]) {
 
 static int marked(void) { return access(DAC_GUARD_MARK, F_OK) == 0; }
 
-/* Nothing on its way, neither ours nor of a daemon that is gone. */
+/* Nothing on its way, neither ours nor of a daemon that is gone.  A codec that
+ * is known to be stuck is not waited for again. */
 static int tables_idle(void) {
     if (table_wait() == -2) return refuse("cancelled");
-    for (int64_t end = now_ms() + DAC_GUARD_TIMEOUT_MS; marked(); usleep(5000)) {
+    for (int64_t end = now_ms() + DAC_GUARD_TIMEOUT_MS; !stuck() && marked(); usleep(5000)) {
         if (atomic_load(&g_cancel)) return refuse("cancelled");
         if (now_ms() < end) continue;
         pthread_mutex_lock(&g_codec_mu);
         g_stuck = 1;
         pthread_mutex_unlock(&g_codec_mu);
+        break;
     }
-    return 0;
+    return stuck() ? refuse("the codec is stuck") : 0;
 }
 
 static int tables_write(uint8_t *const buf[TABLES]) {
@@ -297,6 +320,8 @@ static int control_find(const struct control *c, snd_ctl_elem_value_t *v,
     snd_ctl_elem_info_set_id(info, id);
     if (snd_ctl_elem_info(g_ctl, info) < 0) return -1;
     snd_ctl_elem_value_set_id(v, id);
+    /* Only the first value is written and read back. */
+    if (snd_ctl_elem_info_get_count(info) != 1) return -1;
     *list = snd_ctl_elem_info_get_type(info) == SND_CTL_ELEM_TYPE_ENUMERATED;
     *num = c->num;
     if (*list != (c->item != NULL)) return -1;
@@ -398,9 +423,7 @@ static int prepare_locked(void) {
     int rc = -1;
     if (atomic_load(&g_state) != SILENT) return refuse("output already open");
     if (tables_idle() != 0) return -1;
-    if (output_off() != 0)
-        return refuse(g_stuck ? "the codec is stuck, restart the player"
-                              : "cannot turn the output off");
+    if (output_off() != 0) return refuse("cannot turn the output off");
     for (int i = 0; i < TABLES; i++) buf[i] = table_load(&k_tables[i]);
     if (!buf[0]) (void)refuse("no verified volume table");
     else if (!buf[1]) (void)refuse("no verified tone table");

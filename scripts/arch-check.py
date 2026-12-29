@@ -129,10 +129,11 @@ def makefile_core_sources(player: str) -> list[str]:
     if not os.path.exists(makefile):
         return []
     text = read(makefile)
-    m = re.search(r"^CORESRCS\s*:=(.*?)(?=^\w|\Z)", text, re.M | re.S)
-    if not m:
+    # A55_CORESRCS: service code that only the player of NW-A55 has.
+    parts = re.findall(r"^(?:A55_)?CORESRCS\s*:=(.*?)(?=^\w|\Z)", text, re.M | re.S)
+    if not parts:
         return []
-    body = m.group(1)
+    body = "\n".join(parts)
     body = body.replace("\\\n", " ")
     files = []
     for tok in body.split():
@@ -988,6 +989,10 @@ PROC_CALL_RE = re.compile(
 
 def check_a7_process_calls(player: str, report: Report) -> None:
     """No bare system()/fork(): MNT-01 moved every spawn onto fsutil.c."""
+    # dac_guard.c: the child writes the bytes the parent has checked, straight
+    # from memory, and nothing may wait for it.  No program to run, so no
+    # proc_spawn(); system(), popen() and vfork() stay forbidden there too.
+    fork_allowed = ("daemon/audio/dac_guard.c",)
     for dirpath, _dirs, files in os.walk(player):
         if "/build" in dirpath or "third_party" in dirpath or "/dist" in dirpath:
             continue
@@ -1004,6 +1009,8 @@ def check_a7_process_calls(player: str, report: Report) -> None:
                 code = line.split("//", 1)[0]
                 if code.lstrip().startswith("*"):
                     continue
+                if rel in fork_allowed:
+                    code = re.sub(r"(?<![\w.])fork\s*\(", "(", code)
                 if PROC_CALL_RE.search(code):
                     report.fail(
                         "A7",

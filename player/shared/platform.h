@@ -50,6 +50,12 @@
 #define MUSICOS_FEATURE_UMS_STRICT  0
 #endif
 
+/* No sound without a verified volume table: every output goes through
+ * daemon/audio/dac_guard.h.  Only for DEVICE=a55. */
+#ifndef MUSICOS_FEATURE_DAC_GUARD
+#define MUSICOS_FEATURE_DAC_GUARD   0
+#endif
+
 #if defined(MUSICOS_SIM)
 /* Virtual device (ADR-0059): the capability exists, the backend is a state
  * machine in sim/ instead of a kernel interface.  Host and wasm both use this

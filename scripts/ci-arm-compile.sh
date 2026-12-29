@@ -42,3 +42,11 @@ for f in musicosd musicos-airplayd musicos-launcher.arm musicos-shell.arm \
   $arm-readelf -A "$f" | grep 'Tag_ABI_VFP_args: VFP registers' > /dev/null
   echo "ok $f"
 done
+
+if [ "$device" = a55 ]; then
+  # The sums of the made-up tables of dac_guard_test.c must not be in a player.
+  $cc -march=armv7-a -mfpu=neon-vfpv4 -mfloat-abi=hard -O3 -DMUSICOS_DEVICE \
+    -DDAC_GUARD_TEST -DDAC_GUARD_TEST_DIR='"/nowhere"' -I.. \
+    -c ../daemon/audio/dac_guard.c -o dac_guard_test.o
+  python3 "$here/dac-sums-check.py" musicosd dac_guard_test.o
+fi

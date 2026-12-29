@@ -24,7 +24,7 @@ PANEL_H    ?= 800
 endif
 # Hardware differences every target needs (device, desktop and wasm), so the
 # simulator shows the same UI as the player.  Defaults: shared/platform.h.
-PROFILE_FLAGS := $(if $(filter a55,$(DEVICE)),-DMUSICOS_FEATURE_BALANCED=0 -DMUSICOS_FEATURE_WIRELESS=0 -DMUSICOS_FEATURE_EQ=0 -DMUSICOS_FEATURE_TRIAL=1 -DMUSICOS_FEATURE_UMS_STRICT=1)
+PROFILE_FLAGS := $(if $(filter a55,$(DEVICE)),-DMUSICOS_FEATURE_BALANCED=0 -DMUSICOS_FEATURE_WIRELESS=0 -DMUSICOS_FEATURE_EQ=0 -DMUSICOS_FEATURE_TRIAL=1 -DMUSICOS_FEATURE_UMS_STRICT=1 -DMUSICOS_FEATURE_DAC_GUARD=1)
 # Suffix of the per-device build directories; zx300a keeps the plain names.
 DEVICE_SUFFIX := $(if $(filter zx300a,$(DEVICE)),,-$(DEVICE))
 
@@ -189,6 +189,9 @@ CORESRCS := \
 	daemon/storage/ums_policy.c \
 	shared/log.c shared/fsutil.c shared/pathcfg.c \
 	shared/display_config.c shared/region_config.c shared/power_config.c shared/eq_profile.c shared/i18n.c
+# Only in the player of NW-A55 (MUSICOS_FEATURE_DAC_GUARD).
+A55_CORESRCS := daemon/audio/dac_guard.c daemon/audio/sha256.c
+CORESRCS += $(if $(filter a55,$(DEVICE)),$(A55_CORESRCS))
 
 CORE_BUILD := $(BUILD)/core
 LIBCORE    := $(BUILD)/libmusicos_core.a
@@ -333,7 +336,8 @@ DEVICE_ONLY_CORE_SRCS := daemon/bt/backend.c daemon/bt/ops.c daemon/bt/snapshot.
                          daemon/btsink/backend.c \
                          daemon/usbdac/backend.c daemon/usbdac/uac_gadget.c daemon/usbdac/uac_guard.c \
                          daemon/usbdac/uac_stream.c daemon/usbdac/uac_events.c \
-                         daemon/audio/out_alsa.c daemon/power/power_sysfs.c
+                         daemon/audio/out_alsa.c daemon/power/power_sysfs.c \
+                         $(A55_CORESRCS)
 HOST_CORE_SRCS   := $(filter-out $(DEVICE_ONLY_CORE_SRCS),$(CORESRCS))
 HOST_CORE_CFLAGS := $(filter-out -I$(LVGL_DIR) -I$(LVGL_DIR)/include -I$(LVGL_DIR)/src -DLV_CONF_INCLUDE_SIMPLE,$(HOST_CFLAGS))
 HOST_CORE_OBJS   := $(addprefix $(HOST_BUILD)/hcore/,$(HOST_CORE_SRCS:.c=.o))
@@ -777,6 +781,24 @@ jack-test: tests/jack_test.c daemon/audio/jack.c daemon/audio/jack.h
 	$(HOST_CC) -O2 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST \
 	  -I. -o $(JACK_TEST_BIN) tests/jack_test.c daemon/audio/jack.c
 	./$(JACK_TEST_BIN)
+
+# dac_guard.c of NW-A55 with a made-up ALSA library, codec and /proc.  The second
+# run has ThreadSanitizer; it cannot be combined with SANITIZE=1.
+DAC_GUARD_TEST_DIR  := $(CURDIR)/$(HOST_BUILD)/dac-guard
+DAC_GUARD_TEST_SRCS := tests/dac_guard_test.c tests/fake_alsa/fake_alsa.c \
+                       daemon/audio/dac_guard.c daemon/audio/sha256.c shared/log.c
+DAC_GUARD_TEST_CC    = $(HOST_CC) -O1 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST \
+                       -DDAC_GUARD_TEST -DDAC_GUARD_TEST_DIR='"$(DAC_GUARD_TEST_DIR)"' \
+                       -Itests/fake_alsa -I.
+dac-guard-test: $(DAC_GUARD_TEST_SRCS) daemon/audio/dac_guard.h daemon/audio/sha256.h \
+                tests/fake_alsa/fake_alsa.h tests/fake_alsa/alsa/asoundlib.h tests/dac_guard_test_config.h
+	@mkdir -p $(DAC_GUARD_TEST_DIR)
+	$(DAC_GUARD_TEST_CC) $(SAN_FLAGS) -o $(DAC_GUARD_TEST_DIR)/test $(DAC_GUARD_TEST_SRCS) -lpthread
+	$(DAC_GUARD_TEST_DIR)/test
+ifndef SANITIZE
+	$(DAC_GUARD_TEST_CC) -fsanitize=thread -o $(DAC_GUARD_TEST_DIR)/test-tsan $(DAC_GUARD_TEST_SRCS) -lpthread
+	$(DAC_GUARD_TEST_DIR)/test-tsan
+endif
 
 # Host integration test for the audio engine (SDL disk driver, no sound card).
 #   make audio-test && ./audio_test
