@@ -155,6 +155,7 @@ typedef struct {
     int usb_present;
     int ums_supported;
     int ums_active;
+    int ums_in_menu;    /* NW-A55: only the boot menu can share the storage */
     int adbd_running;
     int trial_active;   /* NW-A55 trial start: no USB storage, no other UI */
     unsigned long long internal_used;

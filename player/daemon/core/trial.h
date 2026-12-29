@@ -10,7 +10,7 @@
  *   /run/trial-boot.left   seconds left
  *   /run/trial-boot.end    leads nowhere: the restart has begun
  *
- * Threading: daemon main loop only, except trial_blocks_ums(), which reads
+ * Threading: daemon main loop only, except trial_active(), which reads
  * just the files and is also called by the --storage-helper process.
  * Without MUSICOS_FEATURE_TRIAL (ZX300A, WM1A) there is no trial start: every
  * function answers "confirmed" and does nothing. */
@@ -75,8 +75,6 @@ int trial_play_key(int down, uint32_t now);
 int trial_busy(void);       /* poll faster: key held or confirmation running */
 
 int trial_active(void);
-/* USB mode gives the partition with the marker to a computer. */
-int trial_blocks_ums(void);
 
 void trial_write_json(JsonWriter *w, const char *key);
 

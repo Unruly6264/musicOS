@@ -128,6 +128,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: make -C player trial-test DEVICE="$DEVICE"
 
+      # NW-A55: the internal storage whole or not at all.  The others as before.
+      - name: USB storage of the running player
+        if: ${{ !cancelled() }}
+        run: make -C player ums-storage-test DEVICE="$DEVICE"
+
       - name: Trial start screen among the real pages
         if: ${{ !cancelled() && matrix.device == 'a55' }}
         run: make -C player -j"$(nproc)" trial-ui-test DEVICE="$DEVICE"

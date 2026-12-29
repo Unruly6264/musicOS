@@ -310,6 +310,7 @@ static void refused(void) {
     player_ui_open_settings(&g_ui, "usb");
     click(TR(STR_SET_STOR_UMS));
     CHECK(seen(first) && !settings_ui_ums_modal_active(g_ui.settings));
+    CHECK(!lv_obj_has_state(button(TR(STR_SET_STOR_UMS)), LV_STATE_DISABLED));
     ui_show_toast(&g_ui, "-");
     player_ui_open_settings(&g_ui, "display");
     click(TR(STR_SET_DISP_CLASSIC));
@@ -320,6 +321,30 @@ static void refused(void) {
     client.view.trial.active = false;
     click(TR(STR_SET_STOR_UMS));
     CHECK(seen(TR(STR_SET_STOR_UMS_NO_USB)));
+
+    /* musicOS runs from the internal storage: a reason instead of a dead row. */
+    lv_obj_t *row = button(TR(STR_SET_STOR_UMS));
+    ui_runtime_bind(&client);
+    settings_ui_tick(g_ui.settings);
+    CHECK(lv_obj_has_state(row, LV_STATE_DISABLED));
+    client.view.storage.present = client.view.storage.ums_in_menu = true;
+    settings_ui_tick(g_ui.settings);
+    CHECK(!lv_obj_has_state(row, LV_STATE_DISABLED));
+    ui_show_toast(&g_ui, "-");
+    click(TR(STR_SET_STOR_UMS));
+    CHECK(seen(TR(STR_DM_STOR_UMS_IN_MENU)) && !settings_ui_ums_modal_active(g_ui.settings));
+    /* Also with a cable and a card in it. */
+    client.view.storage.usb_present = client.view.storage.sd_present = client.view.storage.ums_supported = true;
+    ui_show_toast(&g_ui, "-");
+    settings_ui_tick(g_ui.settings);
+    click(TR(STR_SET_STOR_UMS));
+    CHECK(seen(TR(STR_DM_STOR_UMS_IN_MENU)) && !settings_ui_ums_modal_active(g_ui.settings));
+    CHECK(!seen(TR(STR_SET_STOR_UMS_READY)));
+    client.view.storage.ums_in_menu = false;
+    settings_ui_tick(g_ui.settings);
+    CHECK(seen(TR(STR_SET_STOR_UMS_READY)) && !lv_obj_has_state(row, LV_STATE_DISABLED));
+    memset(&client.view.storage, 0, sizeof(client.view.storage));
+    ui_runtime_bind(NULL);
     player_ui_open_settings(&g_ui, "display");
     click(TR(STR_SET_DISP_CLASSIC));
     CHECK(seen(TR(STR_SET_TOAST_CLASSIC_ERR)));

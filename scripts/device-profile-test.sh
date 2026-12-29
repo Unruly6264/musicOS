@@ -44,7 +44,9 @@ done
 for v in CFLAGS HOST_CFLAGS WASM_FLAGS CLASSIC_CFLAGS CLASSIC_DEV_CFLAGS; do
 	check "a55: no wireless UI in $v"  has a55 $v -DMUSICOS_FEATURE_WIRELESS=0
 	check "a55: no EQ UI in $v"        has a55 $v -DMUSICOS_FEATURE_EQ=0
+	check "a55: strict USB storage in $v" has a55 $v -DMUSICOS_FEATURE_UMS_STRICT=1
 	for d in zx300a wm1a; do
+		check "$d: USB storage as before in $v" not has $d $v -DMUSICOS_FEATURE_UMS_STRICT=1
 		check "$d: wireless UI kept in $v" not has $d $v -DMUSICOS_FEATURE_WIRELESS=0
 		check "$d: EQ UI kept in $v"   not has $d $v -DMUSICOS_FEATURE_EQ=0
 	done

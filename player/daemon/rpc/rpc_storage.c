@@ -11,11 +11,11 @@
 #include "daemon/audio/audio.h"
 #include "daemon/core/playback.h"
 #include "daemon/core/queue.h"
-#include "daemon/core/trial.h"
 #include "daemon/rpc/rpc_internal.h"
 #include "daemon/library/library.h"
 #include "shared/pathcfg.h"
 #include "daemon/storage/storage.h"
+#include "daemon/storage/ums_policy.h"
 #include "daemon/web/backend.h"
 
 /* Mounting/unmounting changes what the library can see; the daemon owns both
@@ -50,6 +50,7 @@ int rpc_m_storage_get(RpcServer *srv, RpcClient *c, const JsonVal *params,
     json_bool(out, "usb_present", storage_usb_present() != 0);
     json_bool(out, "ums_supported", storage_ums_supported() != 0);
     json_bool(out, "ums_active", storage_ums_active() != 0);
+    if (storage_ums_in_menu()) json_bool(out, "ums_in_menu", 1);
     json_obj_open(out, "internal");
     json_num(out, "used", (double)iused);
     json_num(out, "total", (double)itotal);
@@ -158,8 +159,9 @@ int rpc_m_storage_ums(RpcServer *srv, RpcClient *c, const JsonVal *params,
         return -1;
     }
     int want_on = onv->type == JSON_BOOL ? onv->bval : onv->num != 0;
-    if (want_on && trial_blocks_ums()) {
-        fail(code, msg, "BUSY", "@i18n:TRIAL_CONFIRM_FIRST");
+    const char *why = want_on ? storage_ums_refusal() : NULL;
+    if (why) {
+        fail(code, msg, "BUSY", why);
         return -1;
     }
     if (!storage_ums_supported()) {

@@ -50,6 +50,7 @@ rpc_test
 trial_test
 mf_trial_test
 trial_state_test
+ums_storage_test
 musicosd-host
 musicos-ctl
 musicosd

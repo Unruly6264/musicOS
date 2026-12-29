@@ -413,7 +413,6 @@ in_file("player/daemon/core/trial.c", "daemon", mistakes=[
     mistake("a newer report of the screen is 49 days", "ms_since(now, g_shown_ms)", "(uint32_t)(now - g_shown_ms)"),
     mistake("a newer save is 49 days", "ms_since(now, g_saving_ms)", "(uint32_t)(now - g_saving_ms)"),
     mistake("no ok file means confirmed", "file_path(p, sizeof(p), \"ok\") && stat(p, &st) != 0;", "file_path(p, sizeof(p), \"ok\") && stat(p, &st) == 0;"),
-    mistake("USB allowed", "int trial_blocks_ums(void) { return trial_active(); }", "int trial_blocks_ums(void) { return 0; }"),
     mistake("an empty time file is 0", "return end == b || v < 0 || v > 86400 ? last : (int)v;", "return v < 0 || v > 86400 ? last : (int)v;"),
     mistake("negative time", "end == b || v < 0 || v > 86400", "end == b || v > 86400"),
     mistake("time without an upper limit", "end == b || v < 0 || v > 86400", "end == b || v < 0"),
@@ -499,6 +498,11 @@ in_file("player/frontends/lvgl/settings/page_storage.c", "ui", mistakes=[
     mistake("USB mode not refused", "    if (settings_trial_refuses(s)) return;\n", ""),
     mistake("refused although confirmed", "    if (s->hooks.get_status) s->hooks.get_status(s->hooks.ctx, &s->status);\n    if (!s->status.trial_active) return 0;\n    show_toast(s, TR(STR_DM_TRIAL", "    show_toast(s, TR(STR_DM_TRIAL"),
     mistake("refused without a message", "    show_toast(s, TR(STR_DM_TRIAL_CONFIRM_FIRST));\n", ""),
+    mistake("system on p29 not refused", "if (st->ums_in_menu && !st->ums_active) {", "if (0) {"),
+    mistake("system on p29: the row looks ready", "!st->ums_supported || st->ums_in_menu)\n            value", "!st->ums_supported)\n            value"),
+    mistake("system on p29: dead row", "disabled && !st->ums_in_menu && !st->trial_active", "disabled && !st->trial_active"),
+    mistake("trial start: dead row", "disabled && !st->ums_in_menu && !st->trial_active", "disabled && !st->ums_in_menu"),
+    mistake("row never disabled", "disabled && !st->ums_in_menu && !st->trial_active", "0"),
 ])
 
 in_file("player/frontends/lvgl/settings/page_system.c", "ui", mistakes=[
@@ -507,6 +511,7 @@ in_file("player/frontends/lvgl/settings/page_system.c", "ui", mistakes=[
 
 in_file("player/frontends/lvgl/app/app_settings_wiring.c", "ui", mistakes=[
     mistake("settings do not know about the trial start", "    st->trial_active = shell_trial_active();\n", ""),
+    mistake("settings do not know where the system is", "    st->ums_in_menu = ui_storage_ums_in_menu();\n", ""),
 ])
 
 in_file("player/frontends/lvgl/visualizer/ui.c", "ui", mistakes=[
@@ -531,20 +536,75 @@ in_file("player/daemon/rpc/rpc_trial.c", "daemon", mistakes=[
 ])
 
 in_file("player/daemon/rpc/rpc_media_async.c", "daemon", mistakes=[
-    mistake("USB: refused only after the music stopped", "if (ums_on && trial_blocks_ums()) {", "if (0) {"),
-    mistake("USB: switching off refused too", "if (ums_on && trial_blocks_ums()) {", "if (trial_blocks_ums()) {"),
+    mistake("USB: refused only after the music stopped", "ums_on ? storage_ums_refusal() : NULL", "NULL"),
+    mistake("USB: switching off refused too", "ums_on ? storage_ums_refusal() : NULL", "storage_ums_refusal()"),
 ])
 
 in_file("player/daemon/rpc/rpc_storage.c", "daemon", mistakes=[
-    mistake("USB: older way open", "if (want_on && trial_blocks_ums()) {", "if (0) {"),
+    mistake("USB: older way open", "want_on ? storage_ums_refusal() : NULL", "NULL"),
+    mistake("USB: nobody told where the system is", "    if (storage_ums_in_menu()) json_bool(out, \"ums_in_menu\", 1);\n", ""),
+    mistake("USB: field also where it is not needed", "if (storage_ums_in_menu()) json_bool(out, \"ums_in_menu\", 1)", "json_bool(out, \"ums_in_menu\", storage_ums_in_menu())"),
 ])
 
-in_file("player/daemon/storage/storage.c", "daemon", mistakes=[
-    mistake("USB: last barrier without a reason", "trial_blocks_ums() ? \"@i18n:TRIAL_CONFIRM_FIRST\" : \"@i18n:STOR_HOST_NA\"", "\"@i18n:STOR_HOST_NA\""),
+in_file("player/daemon/storage/storage.c", "storage", mistakes=[
+    mistake("USB: last barrier without a reason", "why ? why : \"@i18n:STOR_HOST_NA\"", "\"@i18n:STOR_HOST_NA\""),
+    mistake("USB: last barrier open", "    if (why) {\n        ums_log(\"start refused: %s\", why);", "    if (0) {\n        ums_log(\"start refused: %s\", why);"),
+    mistake("p29: no second look", "if (!why && !storage_ums_released())", "if (0)"),
+    mistake("p29: second look without effect", "if (unsafe || why) {", "if (unsafe) {"),
+    mistake("p29: only half of the second look", "if (unsafe || why) {", "if (why) {"),
+    mistake("p29: wrong reason", "why ? why : \"@i18n:STOR_UMS_CFG_ERR\"", "\"@i18n:STOR_UMS_CFG_ERR\""),
+    mistake("p29: read-only export is back", "if (MUSICOS_FEATURE_UMS_STRICT) {", "if (0) {"),
+    mistake("p29: card alone without p29", "has_internal ? ums_take_internal(internal) : \"@i18n:STOR_UMS_CFG_ERR\"", "has_internal ? ums_take_internal(internal) : NULL"),
+    mistake("p29: busy, shared anyway", "if (ums_free_contents(NULL, 0) != 0) return \"@i18n:STOR_INTERNAL_BUSY\";", "(void)ums_free_contents(NULL, 0);",
+            same="whatever is busy is mounted again, and the second look sees it"),
+    mistake("p29: write protection not written", "ums_write(UMS_LUN1_RO, \"0\") != 0 ||", "0 ||"),
+    mistake("p29: write protection not read back", "ums_read(UMS_LUN1_RO, ro, sizeof(ro)) != 0 || strcmp(ro, \"0\") != 0 ||", "0 ||"),
+    mistake("p29: missing in the gadget", "        ums_write(UMS_LUN1_FILE, internal) != 0)\n", "        0)\n"),
+    mistake("p29: failure of the gadget ignored", "        ums_write(UMS_LUN1_FILE, internal) != 0)\n", "        (ums_write(UMS_LUN1_FILE, internal), 0))\n"),
+])
+
+in_file("player/daemon/storage/ums_policy.c", "storage", mistakes=[
+    mistake("trial start not refused", "    if (trial_active()) return \"@i18n:TRIAL_CONFIRM_FIRST\";\n", ""),
+    mistake("system on p29 not refused", "    if (storage_ums_in_menu()) return \"@i18n:STOR_UMS_IN_MENU\";\n", ""),
+    mistake("p27 without the slash", "#define ON_P27     \"/opt3/\"", "#define ON_P27     \"/opt3\""),
+    mistake("p27 anywhere in the path", "!strncmp(file, ON_P27, strlen(ON_P27))", "strstr(file, ON_P27)"),
+    mistake("only the system is looked at", "        if (!is_loop(e->d_name)) continue;\n", "        if (strcmp(e->d_name, \"loop0\")) continue;\n"),
+    mistake("only loops with one digit", "strspn(name + 4, \"0123456789\") == strlen(name + 4)", "!name[5]"),
+    mistake("everything called loop is one", "strspn(name + 4, \"0123456789\") == strlen(name + 4)", "1"),
+    mistake("system need not be there", "return ok && system_seen;", "return ok;"),
+    mistake("any loop is the system", "if (!strcmp(e->d_name, \"loop0\")) system_seen = 1;", "system_seen = 1;"),
+    mistake("unreadable means free", "    if (fd < 0) return -1;\n    ssize_t n = read", "    if (fd < 0) return 0;\n    ssize_t n = read"),
+    mistake("empty or cut off means free", "if (n < 2 || out[n - 1] != '\\n') return -1;", "if (n < 2 || out[n - 1] != '\\n') return 0;"),
+    mistake("cut off is good enough", "if (n < 2 || out[n - 1] != '\\n') return -1;", "if (n < 2) return -1;"),
+    mistake("empty is good enough", "if (n < 2 || out[n - 1] != '\\n') return -1;", "if (n < 1 || out[n - 1] != '\\n') return -1;",
+            same="an empty path is on no list of good ones"),
+    mistake("free loop is unknown", "return errno == ENOENT ? 0 : -1;", "return -1;"),
+    mistake("unknown loop is free", "return errno == ENOENT ? 0 : -1;", "return 0;"),
+    mistake("no list means nothing in use", "    if (!d) return 0;\n", "    if (!d) return 1;\n"),
+    mistake("list ends early", "    if (errno) ok = 0;\n", "", same="readdir() of the tests does not fail"),
+    mistake("data.ext4 refused", "found > 0 && !released && !strcmp(e->d_name, \"loop1\") &&\n             !strcmp(file, DATA_IMAGE);", "0;"),
+    mistake("data.ext4 still attached at the end", "found > 0 && !released && ", "found > 0 && "),
+    mistake("data.ext4 on any loop", "!strcmp(e->d_name, \"loop1\") &&\n", "1 &&\n"),
+    mistake("any file on loop1", "!strcmp(e->d_name, \"loop1\") &&\n             !strcmp(file, DATA_IMAGE);", "!strcmp(e->d_name, \"loop1\");"),
+    mistake("unknown file is data.ext4", "ok = found > 0 && !released", "ok = !released"),
+    mistake("last loop decides", "while (ok && (errno = 0,", "while ((errno = 0,"),
+    mistake("mounts not looked at", "loops_ok(1) && mounts_gone()", "loops_ok(1)"),
+    mistake("loops not looked at again", "loops_ok(1) && mounts_gone()", "mounts_gone()"),
+    mistake("second look like the first", "loops_ok(1) && mounts_gone()", "loops_ok(0) && mounts_gone()"),
+    mistake("no mount table means free", "    if (!f) return 0;\n", "    if (!f) return 1;\n"),
+    mistake("empty mount table means free", "return gone && lines > 0;", "return gone;"),
+    mistake("mount of /contents overlooked", "!strcmp(target, \"/contents\") || ", ""),
+    mistake("mount of /data overlooked", " || !strcmp(target, \"/data\")", ""),
+    mistake("broken mount table", "    if (ferror(f)) gone = 0;\n", "", same="reading in the tests does not fail"),
 ])
 
 in_file("player/daemon/rpc/rpc_power.c", "daemon", mistakes=[
     mistake("interface may be changed", "    if (trial_active()) {", "    if (0) {"),
+])
+
+in_file("player/sdk/src/mf_domains.c", "daemon", mistakes=[
+    mistake("place of the system unknown", "json_boolv(obj, \"ums_in_menu\", false)", "false"),
+    mistake("missing field ums_in_menu keeps the old value", "json_boolv(obj, \"ums_in_menu\", false)", "json_boolv(obj, \"ums_in_menu\", out->ums_in_menu)"),
 ])
 
 in_file("player/sdk/src/mf_trial.c", "daemon", mistakes=[
@@ -581,6 +641,9 @@ daemon/core/trial.c: an old report is enough
 daemon/core/trial.c: confirms without the screen
 daemon/core/trial.c: counter always fine
 daemon/rpc/rpc_media_async.c: USB: refused only after the music stopped
+daemon/storage/storage.c: p29: no second look
+daemon/storage/ums_policy.c: system on p29 not refused
+daemon/storage/ums_policy.c: unreadable means free
 sdk/src/mf_trial.c: missing field active means confirmed
 """.strip().splitlines()
 for m in ALL:

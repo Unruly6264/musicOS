@@ -33,6 +33,7 @@ int ui_storage_adbd_running(void);
 int ui_storage_usb_present(void);
 int ui_storage_ums_active(void);
 int ui_storage_ums_supported(void);
+int ui_storage_ums_in_menu(void);
 int ui_storage_ums_start(char *err, size_t errn);
 int ui_storage_ums_stop(char *err, size_t errn);
 void ui_storage_ums_recover(void);

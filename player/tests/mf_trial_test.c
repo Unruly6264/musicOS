@@ -7,6 +7,7 @@
 #include "daemon/core/player.h"
 #include "daemon/core/trial.h"
 #include "daemon/rpc/rpc_internal.h"
+#include "daemon/storage/ums_policy.h"
 #include "musicos_frontend/mf.h"
 #include "platform/inproc/inproc_bridge.h"
 #include "shared/platform.h"
@@ -59,6 +60,19 @@ static void pump(MfClient *mf, int rounds) {
     }
 }
 
+#if MUSICOS_FEATURE_TRIAL
+/* The answer to any storage command, here a refused one, is a fresh look. */
+static int look_at_storage(MfClient *mf, bool in_menu) {
+    MfOpId op = 0;
+    if (mf_cmd_storage_ums(mf, false, &op) != MF_OK) return 0;
+    for (int i = 0; i < 300 && mf_view(mf)->storage.ums_in_menu != in_menu; i++) {
+        pump(mf, 1);
+        usleep(10000);
+    }
+    return mf_view(mf)->storage.ums_in_menu == in_menu;
+}
+#endif
+
 int main(void) {
     snprintf(dir, sizeof(dir), "/tmp/mf-trial-test.XXXXXX");
     if (!mkdtemp(dir)) return 2;
@@ -104,6 +118,14 @@ int main(void) {
     put("trial-boot.left", "220\n");
     pump(mf, 3);
     CHECK(t->left == 220 && t->timer_ok);
+
+    /* The system runs from the internal storage, and then no longer. */
+    const MfStorageView *st = &mf_view(mf)->storage;
+    CHECK(st->present && !st->ums_in_menu);
+    storage_ums_policy_setup(path("none"), NULL);
+    CHECK(look_at_storage(mf, true));
+    storage_ums_policy_setup(NULL, NULL);
+    CHECK(look_at_storage(mf, false));
 
     /* Nothing shown: refused, and the caller hears about it. */
     MfOpId op = 0;

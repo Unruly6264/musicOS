@@ -53,12 +53,12 @@ MAKE = "gmake" if shutil.which("gmake") else "make"
 # Seconds for one run of the tests.  Reaching it is a result of its own, not
 # "noticed": a test must say what is wrong.
 LIMIT = {"sh": 1200, "trial": 1200, "build": 450, "profile": 240, "menu": 300, "ums": 120,
-         "state": 120, "ui": 300, "daemon": 300, "launcher": 300}
-PLAYER = ("state", "ui", "daemon", "launcher")
+         "state": 120, "storage": 120, "ui": 300, "daemon": 300, "launcher": 300}
+PLAYER = ("state", "storage", "ui", "daemon", "launcher")
 # A run without this line did not get as far as testing.
 FINISHED = {"sh": "boot-fallback-test, a55", "trial": "boot-fallback-test, a55", "build": "boot-unchanged-test, a55",
             "profile": " passed, ", "menu": "passed,", "ums": "ums_test: ",
-            "state": "checks, ", "ui": "checks, ", "daemon": "checks, ", "launcher": "launcher_test: "}
+            "state": "checks, ", "storage": "checks, ", "ui": "checks, ", "daemon": "checks, ", "launcher": "launcher_test: "}
 NOTICED, MISSED, SLOW, BROKEN, SKIPPED = "noticed", "NOT NOTICED", "TIME LIMIT", "NO RESULT", "not done"
 
 print_lock = threading.Lock()
@@ -103,6 +103,7 @@ def commands(kind, cases):
         "menu": [([MAKE, "-C", "bootui", "timeout-test", "DEVICE=a55"] + bootui_flags(kind), ".", {})],
         "ums": [([MAKE, "-C", "bootui", "test", "DEVICE=a55"] + bootui_flags(kind), ".", {})],
         "state": [state, ui, daemon],
+        "storage": [(player + ["ums-storage-test"], ".", {}), daemon],
         "ui": [ui],
         "daemon": [daemon],
         # launcher-test itself also starts the real interfaces, which need a display.

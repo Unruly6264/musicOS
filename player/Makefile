@@ -24,7 +24,7 @@ PANEL_H    ?= 800
 endif
 # Hardware differences every target needs (device, desktop and wasm), so the
 # simulator shows the same UI as the player.  Defaults: shared/platform.h.
-PROFILE_FLAGS := $(if $(filter a55,$(DEVICE)),-DMUSICOS_FEATURE_BALANCED=0 -DMUSICOS_FEATURE_WIRELESS=0 -DMUSICOS_FEATURE_EQ=0 -DMUSICOS_FEATURE_TRIAL=1)
+PROFILE_FLAGS := $(if $(filter a55,$(DEVICE)),-DMUSICOS_FEATURE_BALANCED=0 -DMUSICOS_FEATURE_WIRELESS=0 -DMUSICOS_FEATURE_EQ=0 -DMUSICOS_FEATURE_TRIAL=1 -DMUSICOS_FEATURE_UMS_STRICT=1)
 # Suffix of the per-device build directories; zx300a keeps the plain names.
 DEVICE_SUFFIX := $(if $(filter zx300a,$(DEVICE)),,-$(DEVICE))
 
@@ -186,6 +186,7 @@ CORESRCS := \
 	daemon/power/power_names.c daemon/power/power_sysfs.c \
 	daemon/storage/storage.c daemon/storage/storage_usage.c \
 	daemon/storage/storage_auto_mount.c daemon/storage/usb_mode_lock.c \
+	daemon/storage/ums_policy.c \
 	shared/log.c shared/fsutil.c shared/pathcfg.c \
 	shared/display_config.c shared/region_config.c shared/power_config.c shared/eq_profile.c shared/i18n.c
 
@@ -1515,6 +1516,14 @@ trial-test: tests/trial_test.c tests/mf_trial_test.c tests/trial_state_test.c \
 	  -o $(TRIAL_STATE_TEST_BIN) tests/trial_state_test.c frontends/lvgl/page/trial_state.c
 	./$(TRIAL_STATE_TEST_BIN)
 
+# storage.c as on the device, with made-up mounts, loop devices and gadget.
+UMS_STORAGE_TEST_BIN := ums_storage_test
+ums-storage-test: tests/ums_storage_test.c daemon/storage/storage.c daemon/storage/ums_policy.c \
+                  daemon/storage/ums_policy.h daemon/storage/storage.h
+	$(HOST_CC) $(SAN_FLAGS) -O1 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST $(PROFILE_FLAGS) -I. \
+	  -o $(UMS_STORAGE_TEST_BIN) tests/ums_storage_test.c daemon/storage/ums_policy.c
+	./$(UMS_STORAGE_TEST_BIN)
+
 rpc-test: rpc-inproc-test tests/rpc_test.c $(CLIENT_CORE_SRCS) tests/raw_client.h \
           $(DAEMON_BIN)
 	$(HOST_CC) -O1 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST -I. \
@@ -1771,7 +1780,7 @@ HOST_TEST_BINS := $(POWER_TEST_BIN) $(DISPLAY_CONFIG_TEST_BIN) $(JACK_TEST_BIN) 
                   $(QUEUE_ORDER_TEST_BIN) $(SETTINGS_TEST_BIN) $(SETTINGS_FEATURES_TEST_BIN) \
                   $(FRONTEND_PREFS_TEST_BIN) \
                   $(ARTWORK_TEST_BIN) $(PNG_TEST_BIN) $(JSON_TEST_BIN) \
-                  $(RPC_TEST_BIN) $(RPC_INPROC_TEST_BIN) $(TRIAL_TEST_BIN) $(MF_TRIAL_TEST_BIN) $(TRIAL_STATE_TEST_BIN) $(MF_TEST_BIN) $(LAUNCHER_TEST_BIN) \
+                  $(RPC_TEST_BIN) $(RPC_INPROC_TEST_BIN) $(TRIAL_TEST_BIN) $(MF_TRIAL_TEST_BIN) $(TRIAL_STATE_TEST_BIN) $(UMS_STORAGE_TEST_BIN) $(MF_TEST_BIN) $(LAUNCHER_TEST_BIN) \
                   $(TAP_TEST_BIN) $(SFX_TEST_BIN) $(PLATFORM_TEST_BIN) $(CLASSIC_WHEEL_TEST_BIN)
 
 SAN_TESTS := audio-policy-test power-test display-config-test jack-test \
@@ -1780,7 +1789,7 @@ SAN_TESTS := audio-policy-test power-test display-config-test jack-test \
              loudness-test mix-test volume-fader-test tone-test \
              visualizer-test eq-test queue-order-test settings-test settings-features-test \
              frontend-prefs-test \
-             artwork-test png-test json-test rpc-test trial-test mf-test launcher-test \
+             artwork-test png-test json-test rpc-test trial-test ums-storage-test mf-test launcher-test \
              tap-test sfx-shm-test platform-test classic-wheel-test
 
 SAN_ENV := ASAN_OPTIONS=detect_leaks=0:abort_on_error=0 \

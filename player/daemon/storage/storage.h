@@ -70,7 +70,11 @@ void usb_mode_lock_release(int fd);
  * `err` is an output for both outcomes: on -1 it holds the failure reason, and
  * on 0 it is normally empty but may keep a short advisory — the internal LUN
  * is exported read-only because /contents or /data could not be dropped.  The
- * UI must show it, so callers may not clear `err` on success. */
+ * UI must show it, so callers may not clear `err` on success.
+ *
+ * NW-A55 (MUSICOS_FEATURE_UMS_STRICT) knows no such half success: either both
+ * volumes are writable or everything is put back and the result is -1.  It is
+ * also refused as long as ums_policy.h finds a file on p29 in use. */
 int storage_ums_start(char *err, size_t errn);
 
 /* Switch back to adb-only, clear the LUN and start the USB services again.

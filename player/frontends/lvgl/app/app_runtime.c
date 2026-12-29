@@ -64,6 +64,10 @@ int ui_storage_ums_supported(void) {
     const MfStorageView *s = storage_view();
     return s ? s->ums_supported : 0;
 }
+int ui_storage_ums_in_menu(void) {
+    const MfStorageView *s = storage_view();
+    return s ? s->ums_in_menu : 0;
+}
 static int storage_ums_set(int on, char *err, size_t errn) {
     if (err && errn) err[0] = 0;
     if (!g_client) return -1;

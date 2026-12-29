@@ -10,6 +10,7 @@
 #include "daemon/rpc/rpc_internal.h"
 #include "daemon/rpc/rpc_inproc.h"
 #include "daemon/storage/storage.h"
+#include "daemon/storage/ums_policy.h"
 #include "shared/hold.h"
 #include "shared/platform.h"
 
@@ -38,6 +39,14 @@ static void put(const char *name, const char *text) {
     if (!f) { perror(name); exit(2); }
     fputs(text, f);
     fclose(f);
+}
+/* The file behind loop0. */
+static void system_image(const char *image) {
+    char text[100];
+    mkdir(path("block"), 0755); mkdir(path("block/loop0"), 0755); mkdir(path("block/loop0/loop"), 0755);
+    snprintf(text, sizeof(text), "%s\n", image);
+    put("block/loop0/loop/backing_file", text);
+    storage_ums_policy_setup(path("block"), NULL);
 }
 static void left(int s) { char b[16]; snprintf(b, sizeof(b), "%d\n", s); put("trial-boot.left", b); }
 static int calls(void) {
@@ -339,7 +348,7 @@ static void test_rpc(void) {
     CHECK(says("\"error\"") && calls() == 0);       /* nothing shown */
 
     /* USB mode: refused before the music stops or webd is told to be quiet. */
-    CHECK(trial_blocks_ums());
+    CHECK(storage_ums_refusal() != NULL);
     ASK("storage.ums", "{\"on\":true,\"op_id\":\"u1\"}");
     CHECK(says("\"BUSY\"") && says("TRIAL_CONFIRM_FIRST") && !says("web.changed"));
     ASK("storage.ums", "{\"on\":true,\"op_id\":\"u1\"}");
@@ -397,21 +406,49 @@ static void test_rpc(void) {
     settle();
     ASK("trial.get", "{}");
     CHECK(says("\"active\":false"));
-    CHECK(!trial_blocks_ums());
+    CHECK(!storage_ums_refusal());
     ASK("storage.ums", "{\"on\":true,\"op_id\":\"u3\"}");
     CHECK(!says("TRIAL_CONFIRM_FIRST"));
     CHECK(storage_ums_start(err, sizeof(err)) != 0 && !strstr(err, "TRIAL"));
     ASK("system.switch_frontend", "{\"id\":\"none\",\"op_id\":\"f2\"}");
     CHECK(says("NOT_FOUND"));
     unlink(path("trial-boot.ok"));
-    CHECK(trial_blocks_ums());                      /* the file, not memory */
+    CHECK(storage_ums_refusal() != NULL);           /* the file, not memory */
+    put("trial-boot.ok", "ok");
+
+    /* The same when musicOS itself runs from the storage it would share. */
+    ASK("storage.get", "{}");
+    CHECK(says("\"ums_active\"") && !says("ums_in_menu"));
+    system_image("/contents/musicOS/rootfs-a.ext4");
+    ASK("storage.get", "{}");
+    CHECK(says("\"ums_in_menu\":true"));
+    ASK("storage.ums", "{\"on\":true,\"op_id\":\"m1\"}");
+    CHECK(says("\"BUSY\"") && says("STOR_UMS_IN_MENU") && !says("web.changed"));
+    ASK("storage.ums", "{\"on\":true,\"op_id\":\"m1\"}");
+    CHECK(says("STOR_UMS_IN_MENU"));
+    ASK("storage.ums", "{\"on\":false,\"op_id\":\"m2\"}");
+    CHECK(!says("STOR_UMS_IN_MENU"));
+    json_init(&w, doc, sizeof(doc)); code = msg = NULL;
+    CHECK(rpc_find_method("storage.ums")->fn(srv, &srv->clients[0], on, &w, &code, &msg) != 0);
+    CHECK(msg && !strcmp(msg, "@i18n:STOR_UMS_IN_MENU"));
+    CHECK(storage_ums_start(err, sizeof(err)) != 0 && !strcmp(err, "@i18n:STOR_UMS_IN_MENU"));
+    system_image("/opt3/musicOS/rootfs-a.ext4");
+    ASK("storage.get", "{}");
+    CHECK(says("\"ums_active\"") && !says("ums_in_menu"));
+    ASK("storage.ums", "{\"on\":true,\"op_id\":\"m3\"}");
+    CHECK(!says("STOR_UMS_IN_MENU"));
+    storage_ums_policy_setup(NULL, NULL);
 #else
     trial_setup(dir, path("script"), NULL);
     ASK("trial.get", "{}"); CHECK(says("METHOD_NOT_FOUND"));
     ASK("trial.shown", "{\"on\":true}"); CHECK(says("METHOD_NOT_FOUND"));
     ASK("trial.confirm", "{\"op_id\":\"a1\"}"); CHECK(says("METHOD_NOT_FOUND"));
     ASK("storage.ums", "{\"on\":true,\"op_id\":\"u1\"}"); CHECK(!says("TRIAL_CONFIRM_FIRST"));
-    CHECK(!trial_active() && !trial_blocks_ums() && !snap().active);
+    CHECK(!trial_active() && !snap().active);
+    system_image("/contents/musicOS/rootfs-a.ext4");
+    CHECK(!storage_ums_refusal());
+    ASK("storage.get", "{}"); CHECK(says("\"ums_active\"") && !says("ums_in_menu"));
+    ASK("storage.ums", "{\"on\":true,\"op_id\":\"m1\"}"); CHECK(!says("STOR_UMS_IN_MENU"));
     CHECK(!trial_play_key(1, now) && !trial_play_key(0, now));
 #endif
     rpc_inproc_close(ip);
@@ -428,7 +465,7 @@ int main(void) {
              "hang) echo x > hung; exec sleep 5 ;;\nesac\n", dir);
     put("script", text);
     chmod(path("script"), 0755);
-    CHECK(!trial_active() && !trial_blocks_ums());  /* desktop default: none */
+    CHECK(!trial_active() && !storage_ums_refusal());   /* desktop default: none */
     test_hold();
 #if MUSICOS_FEATURE_TRIAL
     test_state(); test_end(); test_newer(); test_confirm(); test_shown(); test_play();

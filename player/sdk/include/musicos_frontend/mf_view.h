@@ -162,6 +162,9 @@ typedef struct MfStorageView {
     int64_t total_bytes;
     int64_t internal_used_bytes;
     int64_t internal_total_bytes;
+    /* The system runs from the internal volume, so storage.ums would refuse:
+     * only the boot menu can share it.  Absent on other models. */
+    bool ums_in_menu;
 } MfStorageView;
 
 typedef struct MfBtDevice {

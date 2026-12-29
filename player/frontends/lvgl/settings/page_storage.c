@@ -114,6 +114,10 @@ static void ums_row_cb(lv_event_t *e) {
     if (!s) return;
     if (settings_trial_refuses(s)) return;
     SettingsStatus *st = &s->status;
+    if (st->ums_in_menu && !st->ums_active) {
+        show_toast(s, TR(STR_DM_STOR_UMS_IN_MENU));
+        return;
+    }
     if (!st->usb_present) {
         show_toast(s, TR(STR_SET_STOR_UMS_NO_USB));
         return;
@@ -772,7 +776,7 @@ void refresh_usb(SettingsUI *s) {
         const char *value;
         if (st->ums_active)
             value = TR(STR_ENABLED);
-        else if (!st->ums_supported)
+        else if (!st->ums_supported || st->ums_in_menu)
             value = TR(STR_SET_NA);
         else if (!st->usb_present)
             value = TR(STR_SET_USB_NOT_CONN);
@@ -782,7 +786,7 @@ void refresh_usb(SettingsUI *s) {
             value = TR(STR_SET_STOR_UMS_READY);
         int disabled = !st->ums_active &&
                        (!st->usb_present || !st->sd_present ||
-                        !st->ums_supported);
+                        !st->ums_supported || st->ums_in_menu);
         lv_label_set_text(s->pg.storage.ums.value, value);
         lv_obj_set_style_text_color(s->pg.storage.ums.value,
                                     st->ums_active ? C_ACCENT
@@ -792,7 +796,9 @@ void refresh_usb(SettingsUI *s) {
                                     disabled ? C_DIM : C_STRONG, 0);
         lv_obj_set_style_text_color(s->pg.storage.ums.icon,
                                     disabled ? C_DIM : C_DIM, 0);
-        lv_obj_set_state(s->pg.storage.ums.row, LV_STATE_DISABLED, disabled);
+        /* Refused for a reason worth telling: a disabled row takes no touch. */
+        lv_obj_set_state(s->pg.storage.ums.row, LV_STATE_DISABLED,
+                         disabled && !st->ums_in_menu && !st->trial_active);
     }
     if (s->ums_modal && !s->ums_preview && !st->ums_active)
         settings_ums_close_modal(s);

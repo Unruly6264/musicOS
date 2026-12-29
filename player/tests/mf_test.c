@@ -928,7 +928,7 @@ static void peer_handle_line(Peer *p, char *line) {
         peer_send(p, "{\"id\":%ld,\"result\":{\"sd_present\":1,"
                      "\"sd_mounted\":1,\"auto_mount\":1,"
                      "\"adbd_running\":0,\"usb_present\":1,"
-                     "\"ums_supported\":1,\"ums_active\":0,"
+                     "\"ums_supported\":1,\"ums_active\":0,\"ums_in_menu\":true,"
                      "\"sd\":{\"used\":1234,\"total\":9999}}}\n", id);
         return;
     }
@@ -1352,7 +1352,7 @@ static void fault_suite(void) {
     CHECK(v->route.present && !strcmp(v->route.pcm, "peer-pcm"));
     CHECK(v->route.external && v->route.mix_local == 100 &&
           v->route.mix_external == 200);
-    CHECK(v->storage.present && v->storage.sd_mounted &&
+    CHECK(v->storage.present && v->storage.sd_mounted && v->storage.ums_in_menu &&
           v->storage.used_bytes == 1234 && v->storage.total_bytes == 9999);
     CHECK(v->bt.present && v->bt.powered && v->bt.device_count == 1);
     CHECK(!strcmp(v->bt.devices[0].name, "Peer Phone"));

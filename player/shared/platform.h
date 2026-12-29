@@ -43,6 +43,13 @@
 #define MUSICOS_FEATURE_TRIAL       0
 #endif
 
+/* USB storage only while nothing uses p29, not even the image the system runs
+ * from (daemon/storage/ums_policy.h), and then all of it: no read-only export
+ * and no SD card alone.  Only for DEVICE=a55. */
+#ifndef MUSICOS_FEATURE_UMS_STRICT
+#define MUSICOS_FEATURE_UMS_STRICT  0
+#endif
+
 #if defined(MUSICOS_SIM)
 /* Virtual device (ADR-0059): the capability exists, the backend is a state
  * machine in sim/ instead of a kernel interface.  Host and wasm both use this

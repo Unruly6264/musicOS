@@ -9,10 +9,10 @@
 #include "daemon/rpc/rpc_internal.h"
 #include "daemon/audio/audio.h"
 #include "daemon/core/queue.h"
-#include "daemon/core/trial.h"
 #include "daemon/library/library.h"
 #include "shared/pathcfg.h"
 #include "daemon/storage/storage.h"
+#include "daemon/storage/ums_policy.h"
 #include "daemon/web/backend.h"
 
 #include <errno.h>
@@ -259,11 +259,11 @@ int rpc_media_dispatch(RpcServer *srv, RpcClient *c, const char *method,
                                   "on must be a boolean");
             return 1;
         }
-        /* The restart at the end of the trial start would cut off a computer
-         * that is writing.  Before anything is stopped for the switch. */
-        if (ums_on && trial_blocks_ums()) {
-            rpc_op_finish_err(srv, op, "BUSY", "@i18n:TRIAL_CONFIRM_FIRST");
-            rpc_client_send_error(srv, c, id, "BUSY", "@i18n:TRIAL_CONFIRM_FIRST");
+        /* Before anything is stopped for the switch. */
+        const char *why = ums_on ? storage_ums_refusal() : NULL;
+        if (why) {
+            rpc_op_finish_err(srv, op, "BUSY", why);
+            rpc_client_send_error(srv, c, id, "BUSY", why);
             return 1;
         }
     }

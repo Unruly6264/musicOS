@@ -238,8 +238,7 @@ static void settings_get_status_cb(void *ctx, SettingsStatus *st) {
     (void)ctx;
     memset(st, 0, sizeof(*st));
     snprintf(st->db_path, sizeof(st->db_path), "%s", music_db_path());
-    int n = ui_lib_count();
-    for (int i = 0; i < n; i++) {
+    for (int i = 0, n = ui_lib_count(); i < n; i++) {
         const MfTrackInfo *t = ui_lib_borrow(i);
         if (!t) continue;
         if (music_path_is_sd(t->path)) st->sd_tracks++;
@@ -252,6 +251,7 @@ static void settings_get_status_cb(void *ctx, SettingsStatus *st) {
     st->usb_present = ui_storage_usb_present();
     st->ums_supported = ui_storage_ums_supported();
     st->ums_active = ui_storage_ums_active();
+    st->ums_in_menu = ui_storage_ums_in_menu();
     st->adbd_running = ui_storage_adbd_running();
     st->trial_active = shell_trial_active();
     ui_storage_usage(0, &st->internal_used, &st->internal_total);

@@ -1,7 +1,7 @@
 /* storage.c - see storage.h. */
 #define _GNU_SOURCE
-#include "daemon/core/trial.h"
 #include "storage.h"
+#include "daemon/storage/ums_policy.h"
 #include "shared/fsutil.h"
 #include "shared/log.h"
 
@@ -21,6 +21,7 @@
 #include <unistd.h>
 
 #include "shared/pathcfg.h"
+#include "shared/platform.h"
 
 /* Defined with the UMS backend further down, used by storage_sd_mount(). */
 static int ums_faulted(void);
@@ -55,7 +56,8 @@ int storage_ums_active(void) {
     return v && v[0] && strcmp(v, "0") != 0;
 }
 int storage_ums_start(char *err, size_t errn) {
-    if (err && errn) snprintf(err, errn, trial_blocks_ums() ? "@i18n:TRIAL_CONFIRM_FIRST" : "@i18n:STOR_HOST_NA");
+    const char *why = storage_ums_refusal();
+    if (err && errn) snprintf(err, errn, "%s", why ? why : "@i18n:STOR_HOST_NA");
     return -1;
 }
 int storage_ums_stop(char *err, size_t errn) {
@@ -342,6 +344,18 @@ static int ums_free_contents(char *err, size_t errn) {
     return 0;
 }
 
+/* NW-A55: p29 goes to the computer writable or not at all.  NULL when it is in
+ * the second LUN, otherwise why not; the caller undoes everything. */
+static const char *ums_take_internal(const char *internal) {
+    char ro[8] = "";
+    if (ums_free_contents(NULL, 0) != 0) return "@i18n:STOR_INTERNAL_BUSY";
+    if (ums_write(UMS_LUN1_RO, "0") != 0 ||
+        ums_read(UMS_LUN1_RO, ro, sizeof(ro)) != 0 || strcmp(ro, "0") != 0 ||
+        ums_write(UMS_LUN1_FILE, internal) != 0)
+        return "@i18n:STOR_UMS_CFG_ERR";
+    return NULL;
+}
+
 static void ums_start_services(void) {
     if (!storage_adbd_running())
         run_cmd("/etc/init.d/S91adbd start >/dev/null 2>&1");
@@ -435,8 +449,10 @@ static void ums_set_fault(void) {
 
 int storage_ums_start(char *err, size_t errn) {
     if (storage_ums_active()) return 0;
-    if (trial_blocks_ums()) {
-        ums_set_err(err, errn, "@i18n:TRIAL_CONFIRM_FIRST");
+    const char *why = storage_ums_refusal();
+    if (why) {
+        ums_log("start refused: %s", why);
+        ums_set_err(err, errn, why);
         return -1;
     }
     if (!storage_ums_supported()) {
@@ -500,7 +516,9 @@ int storage_ums_start(char *err, size_t errn) {
     if (ums_write(UMS_NLUNS, has_internal ? "2" : "1") != 0) unsafe = 1;
     if (ums_write(UMS_LUN_RO, "0") != 0) unsafe = 1;
     if (ums_write(UMS_LUN_FILE, dev) != 0) unsafe = 1;
-    if (has_internal) {
+    if (MUSICOS_FEATURE_UMS_STRICT) {
+        why = has_internal ? ums_take_internal(internal) : "@i18n:STOR_UMS_CFG_ERR";
+    } else if (has_internal) {
         /* p29 is exported writable only after its live mount is gone; when
          * some process still holds it we keep the old read-only export. */
         int internal_rw = ums_free_contents(err, errn) == 0;
@@ -538,7 +556,9 @@ int storage_ums_start(char *err, size_t errn) {
     if (ums_write(UMS_USB_DIR "/SelfPowered", "0") != 0) unsafe = 1;
     if (ums_write(UMS_USB_DIR "/MaxPower", "500") != 0) unsafe = 1;
     if (ums_write(UMS_USB_DIR "/functions", "mass_storage,adb") != 0) unsafe = 1;
-    if (unsafe) {
+    /* Last look before the computer sees anything. */
+    if (!why && !storage_ums_released()) why = "@i18n:STOR_INTERNAL_BUSY";
+    if (unsafe || why) {
         /* Do not leave a half-configured gadget behind: restore adb-only and
          * report the failure instead of exposing an unverified LUN. */
         int restored = ums_abort_to_adb() == 0;
@@ -547,8 +567,8 @@ int storage_ums_start(char *err, size_t errn) {
             unlink(UMS_HEARTBEAT);
             ums_start_services();
         }
-        ums_set_err(err, errn, "@i18n:STOR_UMS_CFG_ERR");
-        ums_log("start aborted: sysfs write failed");
+        ums_set_err(err, errn, why ? why : "@i18n:STOR_UMS_CFG_ERR");
+        ums_log("start aborted: %s", why ? why : "sysfs write failed");
         usb_mode_lock_release(g_ums_lock);
         g_ums_lock = -1;
         return -1;

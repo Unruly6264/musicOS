@@ -66,6 +66,7 @@ static void parse_storage(const JsonVal *obj, MfStorageView *out) {
     out->ums_supported =
         json_boolv(obj, "ums_supported", out->ums_supported);
     out->ums_active = json_boolv(obj, "ums_active", out->ums_active);
+    out->ums_in_menu = json_boolv(obj, "ums_in_menu", false);
     const JsonVal *sd = json_get(obj, "sd");
     out->used_bytes = json_i64(sd, "used", out->used_bytes);
     out->total_bytes = json_i64(sd, "total", out->total_bytes);

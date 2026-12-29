@@ -83,8 +83,6 @@ int trial_active(void) {
     return g_dir[0] && file_path(p, sizeof(p), "ok") && stat(p, &st) != 0;
 }
 
-int trial_blocks_ums(void) { return trial_active(); }
-
 /* Empty while the script writes it: keep the last value then. */
 static int read_left(int last) {
     char p[300], b[16] = "";
@@ -211,7 +209,6 @@ TrialResult trial_confirm(uint32_t now) { (void)now; return TRIAL_ALREADY; }
 int trial_play_key(int down, uint32_t now) { (void)down; (void)now; return 0; }
 int trial_busy(void) { return 0; }
 int trial_active(void) { return 0; }
-int trial_blocks_ums(void) { return 0; }
 
 #endif
 

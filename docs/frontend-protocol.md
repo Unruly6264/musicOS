@@ -116,11 +116,11 @@ Request parameters: `protocol_version: 2` (integer, must equal `2`), `client` (s
 | `settings.get` | R | Read setting value by `key` |
 | `settings.schema` | R | Settings schema for data-driven UI rendering |
 | `settings.set` | W | Write setting value |
-| `storage.get` | R | Mount state, auto-mount toggle, UMS state, and `internal` / `sd` usage |
+| `storage.get` | R | Mount state, auto-mount toggle, UMS state, and `internal` / `sd` usage; `ums_in_menu: true` (NW-A55 only, otherwise absent) when the system runs from the internal volume and only the boot menu can share it |
 | `storage.mount` | W | Mount SD or internal storage |
 | `storage.unmount` | W | Unmount storage |
 | `storage.set_auto_mount` | W | Toggle SD auto-mount |
-| `storage.ums` | W | Runtime UMS control (`start` / `stop` / `recover`); `BUSY` while a trial start is unconfirmed |
+| `storage.ums` | W | Runtime UMS control (`start` / `stop` / `recover`); `BUSY` while a trial start is unconfirmed or `ums_in_menu` holds |
 | `trial.get` | R | NW-A55 only: trial start (`active`, `left` seconds or `-1`, `timer_ok`, `ending`, `saving`, `failed`, `hold` 0-100). `METHOD_NOT_FOUND` on other models |
 | `trial.shown` | R* | NW-A55 only: frames of the full trial screen were drawn (`on: true`, at least once a second) or it was put away (`on: false`). Not user activity |
 | `trial.confirm` | W | NW-A55 only: keep musicOS. `BUSY` unless `trial.shown` arrived within 2 s, or when the restart has begun. The result follows in `trial.changed`: `active: false`, or `failed: true` |
