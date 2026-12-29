@@ -875,6 +875,12 @@ c_log_limits() { # c_log_limits dd|no-dd
 		for i in stage.txt boot.txt kernel.txt; do check "$l: $i has stopped growing" cmp -s "$LD/0001/$i" "$W/$i.before"; done
 	fi
 }
+c_log_last_full() { # c_log_last_full dd|no-dd: a full stage.txt of the last start is no reason to have none now
+	log_world; l="log, last stage.txt full, $1"; [ "$1" = dd ] || : >"$W/$1"
+	mkdir -p "$LD/0001"; filler 900 old >"$LD/0001/stage.txt"; log_start
+	check "$l: runs" bootlog new; log_stage "menu: loading lcd.ko"; check "$l: goes on" bootlog write; bb sync
+	check "$l: the new folder has its stages" [ "$(tr '\n' '|' 2>/dev/null <"$LD/0002/stage.txt")" = "12.00 menu: starting|12.00 menu: loading lcd.ko|" ]
+}
 c_log_fsync() { # c_log_fsync yes|no-dd-fsync|no-dd: is it on the disk without sync?
 	log_world; [ "$1" = yes ] || : >"$W/$1"; l="log, fsync: $1"
 	check "$l: runs" bootlog new
@@ -942,7 +948,7 @@ c_log_file() {
 log_cases() {
 	printf '%s\n' "c_log_number '' 0001" "c_log_number 0008 0009" "c_log_number 0099 0100" "c_log_number '0001 0999' 1000" \
 		"c_log_number '0003 f:0012' 0013" "c_log_number 'old 12 00010' 0001" "c_log_number 9999 none" \
-		"c_log_limits dd" "c_log_limits no-dd" "c_log_fsync yes" "c_log_fsync no-dd-fsync" "c_log_fsync no-dd" \
+		"c_log_limits dd" "c_log_limits no-dd" "c_log_last_full dd" "c_log_last_full no-dd" "c_log_fsync yes" "c_log_fsync no-dd-fsync" "c_log_fsync no-dd" \
 		"c_log_space 51199 no" "c_log_space 51200 yes"
 	printf 'c_log_%s\n' ten masked new_lines gap no_contents sony boot_log for_musicos file
 }

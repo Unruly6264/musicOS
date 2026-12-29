@@ -165,6 +165,7 @@ in_file("initramfs/root-a55/bootlog.sh", "sh", cases="^c_log_", mistakes=[
     mistake("without dd a file is lost", "    $BB rm -f \"$1.new\"\n", "    $BB mv \"$1.new\" \"$1\"\n"),
     mistake("without dd a file grows on", "    echo full > \"$L/full.${1##*/}\"\n", ""),
     mistake("half a file left behind", "    $BB rm -f \"$1.new\"\n", "", same="without dd only an empty file, and only on a busybox without dd"),
+    mistake("a full file of the last folder counts for the new one", "    $BB rm -f $L/full.stage.txt # that was the last folder, not the new one\n", ""),
     mistake("boot.log never put aside", "-gt 262144 ]", "-gt 26214400 ]"),
     mistake("boot.log always put aside", "-gt 262144 ]", "-gt 0 ]"),
     mistake("no number for musicOS", "$BB cp $L/folder $L/last /newroot", "$BB cp $L/last /newroot"),

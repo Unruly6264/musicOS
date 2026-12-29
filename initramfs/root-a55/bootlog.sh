@@ -199,6 +199,7 @@ new() {
     room || give_up "less than 50 MiB free, or nobody knows"
     find_dd
     note_in_last "$MODE"
+    $BB rm -f $L/full.stage.txt # that was the last folder, not the new one
     # 0008 is an octal number, and a wrong one.
     n=${LAST:-0}
     while :; do case $n in 0?*) n=${n#0} ;; *) break ;; esac; done
