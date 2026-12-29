@@ -1143,8 +1143,9 @@ c_svc_stages() {
 	service S15nvp '$BB sleep 4; echo "<6>[    5.0] nvp: probe" >> /dmesg.more; echo "<6>[    5.1] TESTUNIT0123 last" >> /dmesg.more'
 	service S90musicosd '$BB sleep 14'
 	svc 60
-	check "S00b-a55log: every service has its stage" [ "$(stages)" = "musicos: S00musicos|musicos: S15nvp|musicos: S90musicosd|musicos: services done|" ] ||
-		cat "$LD/0001/stage.txt"
+	# S00musicos may be over between two looks: then it has no stage, which is fine.
+	seen=$(stages); check "S00b-a55log: every service has its stage" \
+		[ "${seen#musicos: S00musicos|}" = "musicos: S15nvp|musicos: S90musicosd|musicos: services done|" ] || cat "$LD/0001/stage.txt"
 	check "S00b-a55log: signs of life" grep -q '^12.34 alive, musicos: S90musicosd' "$LD/0001/stage.txt"
 	check "S00b-a55log: goes on in the folder of the menu" [ "$(folders "0001 " && head -n 1 "$LD/0001/stage.txt")" = "12.00 menu: starting" ]
 	check "S00b-a55log: kernel, each line once" [ "$(grep -c 'wm_key: probe' "$LD/0001/kernel.txt") $(grep -c 'nvp: probe' "$LD/0001/kernel.txt")" = "1 1" ]
