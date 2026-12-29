@@ -41,7 +41,10 @@ done
 # ref_switch_test.sh skips itself.  launcher_test.c brings scripts instead.
 run launcher make -C player launcher-test LAUNCHER_TEST_GUI_DEPS= DEVICE="$device"
 # Only NW-A55 has dac_guard.c.
-[ "$device" != a55 ] || run dac-guard make -C player dac-guard-test DEVICE="$device"
+if [ "$device" = a55 ]; then
+  run dac-guard make -C player dac-guard-test DEVICE="$device"
+  run out-guard make -C player out-guard-test DEVICE="$device"
+fi
 run bootui-ums make -C bootui test DEVICE="$device"
 if [ -n "$failed" ]; then
   echo "::error::failed ($device):$failed"

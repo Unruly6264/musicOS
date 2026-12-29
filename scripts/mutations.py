@@ -859,6 +859,53 @@ in_file("player/daemon/storage/ums_policy.c", "storage", mistakes=[
     mistake("broken mount table", "    if (ferror(f)) gone = 0;\n", "", same="reading in the tests does not fail"),
 ])
 
+in_file("player/daemon/audio/out_alsa_guard.h", "out", mistakes=[
+    mistake("always good", "#define OUTPUT_OK() dac_guard_ok()", "#define OUTPUT_OK() 1"),
+    mistake("never off", "#define OUTPUT_OFF() dac_guard_close()", "#define OUTPUT_OFF() ((void)0)"),
+    mistake("goes on after sleep", "#define RECOVERABLE(err) ((err) != -ESTRPIPE)", "#define RECOVERABLE(err) 1"),
+    mistake("no hardware volume", "static int out_volume_table_ready(void) { return 0; }", "static int out_volume_table_ready(void) { return -1; }"),
+    mistake("volume 0 with a trim is heard", "volume > 0 ? volume + trim_steps : 0", "volume + trim_steps"),
+    mistake("trim lost", "volume > 0 ? volume + trim_steps : 0", "volume"),
+    mistake("volume below 0 with a trim", "    volume = audio_clamp_volume(volume);\n", "", same="dac_guard.c has the same limits"),
+    mistake("calibration writes", "static void out_hw_volume_raw_set(int raw) { (void)raw; }", "static void out_hw_volume_raw_set(int raw) { dac_guard_set_volume(raw); }"),
+])
+
+in_file("player/daemon/audio/out_alsa.c", "out", mistakes=[
+    mistake("open and not good is good", "    if (g_pcm) return OUTPUT_OK() ? 0 : -1;", "    if (g_pcm) return 0;"),
+    mistake("any device", "strcmp(g_eng.pcm_device, DAC_GUARD_PCM) != 0", "0"),
+    mistake("opens although refused", "        if (dac_guard_prepare() != 0) return -1;\n", "        (void)dac_guard_prepare();\n"),
+    mistake("opens although closed meanwhile", "        if (!dac_guard_armed()) { failed++; continue; }\n", ""),
+    mistake("again and again when closed meanwhile", "{ failed++; continue; }", "{ continue; }"),
+    mistake("plays without unmute", "        if (dac_guard_unmute() == 0) {", "        {"),
+    mistake("unmute does not count", "if (dac_guard_unmute() == 0) {", "if (dac_guard_unmute() <= 0) {"),
+    mistake("again and again when changed", "        failed++;\n        snd_pcm_close", "        snd_pcm_close"),
+    mistake("no second chance", "failed < 2;", "failed < 1;"),
+    mistake("three chances", "failed < 2;", "failed < 3;"),
+    mistake("S16 of S16", "if (force16 || want.bits <= 16) return -1;", "if (force16) return -1;"),
+    mistake("S16 again and again", "if (force16 || want.bits <= 16) return -1;", "if (want.bits <= 16) return -1;"),
+    mistake("never S16", "            force16 = 1;\n", "            return -1;\n"),
+    mistake("second chance only in S16", "        failed++;\n        snd_pcm_close", "        failed++;\n        force16 = 1;\n        snd_pcm_close"),
+    mistake("what the first attempt left of the format", "        *spec = want;\n", "", same="open_attempt() changes the format only when it goes well"),
+    mistake("refused PCM stays open", "        failed++;\n        snd_pcm_close(g_pcm);\n        g_pcm = NULL;\n", "        failed++;\n        g_pcm = NULL;\n"),
+    mistake("PCM not opened: guard stays armed", "    if (err < 0) {\n        OUTPUT_OFF();\n", "    if (err < 0) {\n"),
+    mistake("opening fails: closed while on", "    g_scratch = NULL;\n    OUTPUT_OFF();\n    if (g_pcm) {", "    g_scratch = NULL;\n    if (g_pcm) {"),
+    mistake("drains although off", "drain && !pcm_is_bt() && OUTPUT_OK()", "drain && !pcm_is_bt()"),
+    mistake("closed while on, after the end", "        OUTPUT_OFF();\n    } else {", "    } else {"),
+    mistake("closed while on", "    } else {\n        OUTPUT_OFF();\n        snd_pcm_drop(g_pcm);", "    } else {\n        snd_pcm_drop(g_pcm);"),
+    mistake("off only after drop", "        OUTPUT_OFF();\n        snd_pcm_drop(g_pcm);\n    }", "        snd_pcm_drop(g_pcm);\n        OUTPUT_OFF();\n    }"),
+    mistake("end cut off", "    if (drain && !pcm_is_bt() && OUTPUT_OK()) {", "    if (drain && !pcm_is_bt() && OUTPUT_OK()) {\n        OUTPUT_OFF();"),
+    mistake("prepare although lost", "static int out_prepare(void) {\n    if (!g_pcm || !OUTPUT_OK())", "static int out_prepare(void) {\n    if (!g_pcm)"),
+    mistake("start although lost", "static int out_start(void) {\n    if (!g_pcm || !OUTPUT_OK())", "static int out_start(void) {\n    if (!g_pcm)"),
+    mistake("pause although lost", "!g_can_pause || !OUTPUT_OK()", "!g_can_pause"),
+    mistake("writes although lost", "        if (!OUTPUT_OK()) return -1;\n", ""),
+    mistake("sleep seen before writing: stays on", "snd_pcm_recover(g_pcm, (int)avail, 1) < 0) {\n                OUTPUT_OFF();\n", "snd_pcm_recover(g_pcm, (int)avail, 1) < 0) {\n"),
+    mistake("sleep seen while writing: stays on", "snd_pcm_recover(g_pcm, (int)w, 1) < 0) {\n                OUTPUT_OFF();\n", "snd_pcm_recover(g_pcm, (int)w, 1) < 0) {\n"),
+    mistake("recovers after sleep, before writing", "!RECOVERABLE(avail) || ", ""),
+    mistake("recovers after sleep, while writing", "!RECOVERABLE(w) || ", ""),
+    mistake("write error: stays on", "        if (w < 0) {\n            OUTPUT_OFF();\n", "        if (w < 0) {\n"),
+    mistake("asks a PCM that is being opened", "    if (!OUTPUT_OK() || !g_pcm) return 0;", "    if (!g_pcm) return 0;"),
+])
+
 in_file("player/daemon/audio/dac_guard.c", "guard", mistakes=[
     mistake("a sum of zeros counts", "memcmp(t->sums[i], none, sizeof(none)) != 0 &&\n                      ", "", same="no table has a sum of zeros"),
     mistake("sum not compared", "memcmp(t->sums[i], sum, sizeof(sum)) == 0;", "1;"),
@@ -1034,6 +1081,8 @@ daemon/core/trial.c: counter always fine
 daemon/audio/dac_guard.c: sum not compared
 daemon/audio/dac_guard.c: neither stuck nor back: the mistake of ead6f45
 daemon/audio/dac_guard.c: no look after hw_params
+daemon/audio/out_alsa.c: plays without unmute
+daemon/audio/out_alsa.c: write error: stays on
 daemon/rpc/rpc_media_async.c: USB: refused only after the music stopped
 daemon/storage/storage.c: p29: no second look
 daemon/storage/ums_policy.c: system on p29 not refused

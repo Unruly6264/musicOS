@@ -26,6 +26,8 @@ int audio_clamp_volume(int v);
 
 #define WRITER_WAIT_MS 10
 
+#include "daemon/audio/out_alsa_guard.h"
+
 static snd_pcm_t *g_pcm;
 static int g_can_pause;
 static snd_pcm_format_t g_fmt;
@@ -80,6 +82,7 @@ static int pcm_is_bt(void) {
     return g_eng.bt_output;
 }
 
+#if !MUSICOS_FEATURE_DAC_GUARD
 /* Volume used to be two `amixer` processes per step, i.e. one fork+exec pair
  * every 90 ms while a volume key repeats.  The same two controls (the Master
  * percentage/mute and the 0..120 DAC table) are simple mixer elements, so the
@@ -236,13 +239,15 @@ static void apply_mixer(void) {
     (void)proc_system("amixer -c 0 sset Master 100 unmute >/dev/null 2>&1");
     apply_route();
 }
+#endif /* !MUSICOS_FEATURE_DAC_GUARD */
 
 /* One attempt at configuring the PCM.  force16 is the retry used after
  * hw_params() rejected the rate+format combination. */
 static int open_attempt(OutputSpec *spec, int force16) {
-    int err = snd_pcm_open(&g_pcm, g_eng.pcm_device, SND_PCM_STREAM_PLAYBACK,
+    int err = snd_pcm_open(&g_pcm, PCM_NAME, SND_PCM_STREAM_PLAYBACK,
                            SND_PCM_NONBLOCK);
     if (err < 0) {
+        OUTPUT_OFF();
         LOG_I("audio", "open %s: %s\n", g_eng.pcm_device, snd_strerror(err));
         return -1;
     }
@@ -333,6 +338,7 @@ fail:
     LOG_I("audio", "params %s: %s\n", g_eng.pcm_device, snd_strerror(err));
     free(g_scratch);
     g_scratch = NULL;
+    OUTPUT_OFF();
     if (g_pcm) {
         snd_pcm_close(g_pcm);
         g_pcm = NULL;
@@ -340,6 +346,43 @@ fail:
     return -1;
 }
 
+#if MUSICOS_FEATURE_DAC_GUARD
+/* The whole order of dac_guard.h, also for the attempt at S16.  A codec that
+ * changed meanwhile, or that somebody turned off, gets one more chance. */
+static int out_open(OutputSpec *spec) {
+    if (g_pcm) return OUTPUT_OK() ? 0 : -1;
+    if (strcmp(g_eng.pcm_device, DAC_GUARD_PCM) != 0) {
+        LOG_W("audio", "%s: not an output of this player\n", g_eng.pcm_device);
+        return -1;
+    }
+    const OutputSpec want = *spec;
+    int force16 = 0;
+    for (int failed = 0; failed < 2;) {
+        *spec = want;
+        if (force16) spec->bits = 16;
+        if (dac_guard_prepare() != 0) return -1;
+        if (!dac_guard_armed()) { failed++; continue; }
+        if (open_attempt(spec, force16) != 0) {
+            if (force16 || want.bits <= 16) return -1;
+            LOG_I("audio", "retrying at S16_LE after format/rate failure\n");
+            force16 = 1;
+            continue;
+        }
+        if (dac_guard_unmute() == 0) {
+            g_sess.spec = *spec;
+            g_sess.run = 1;
+            g_sess.xruns = 0;
+            return 0;
+        }
+        failed++;
+        snd_pcm_close(g_pcm);
+        g_pcm = NULL;
+        free(g_scratch);
+        g_scratch = NULL;
+    }
+    return -1;
+}
+#else
 static int out_open(OutputSpec *spec) {
     if (g_pcm) return 0;
     int want = spec->bits;
@@ -357,11 +400,12 @@ static int out_open(OutputSpec *spec) {
     }
     return rc;
 }
+#endif
 
 static void out_close(int drain) {
     g_sess.run = 0;   /* wake a writer blocked in out_write() */
     if (!g_pcm) return;
-    if (drain && !pcm_is_bt()) {
+    if (drain && !pcm_is_bt() && OUTPUT_OK()) {
         /* The PCM is opened SND_PCM_NONBLOCK, so snd_pcm_drain() returns
          * -EAGAIN until the ring has actually emptied.  Calling it once and
          * closing immediately truncated the tail of the last chunk.  Wait in
@@ -378,7 +422,9 @@ static void out_close(int drain) {
             LOG_I("audio", "%s: drain timeout, dropping tail\n", g_eng.pcm_device);
             snd_pcm_drop(g_pcm);
         }
+        OUTPUT_OFF();
     } else {
+        OUTPUT_OFF();
         snd_pcm_drop(g_pcm);
     }
     snd_pcm_close(g_pcm);
@@ -389,12 +435,12 @@ static void out_close(int drain) {
 }
 
 static int out_prepare(void) {
-    if (!g_pcm) return -1;
+    if (!g_pcm || !OUTPUT_OK()) return -1;
     return snd_pcm_prepare(g_pcm);
 }
 
 static int out_start(void) {
-    if (!g_pcm) return -1;
+    if (!g_pcm || !OUTPUT_OK()) return -1;
     snd_pcm_state_t st = snd_pcm_state(g_pcm);
     if (st == SND_PCM_STATE_PREPARED)
         return snd_pcm_start(g_pcm);
@@ -407,7 +453,7 @@ static int out_drop(void) {
 }
 
 static int out_pause(int enable) {
-    if (!g_pcm || !g_can_pause) return -1;
+    if (!g_pcm || !g_can_pause || !OUTPUT_OK()) return -1;
     return snd_pcm_pause(g_pcm, enable ? 1 : 0);
 }
 
@@ -435,6 +481,7 @@ static ssize_t out_write(const int32_t *buf, size_t frames) {
     }
     for (;;) {
         if (!g_sess.run) return 0;
+        if (!OUTPUT_OK()) return -1;
         /* Wait for ring space before writing.  The PCM is non-blocking, so a
          * write into a full ring returns -EAGAIN and the vendor driver logs
          * every occurrence ("[USB]snd_pcm_playback_ioctl1 ... error:-11"):
@@ -443,7 +490,10 @@ static ssize_t out_write(const int32_t *buf, size_t frames) {
         snd_pcm_sframes_t avail = snd_pcm_avail_update(g_pcm);
         if (avail == -EPIPE || avail == -ESTRPIPE) {
             g_sess.xruns++;
-            if (snd_pcm_recover(g_pcm, (int)avail, 1) < 0) return -1;
+            if (!RECOVERABLE(avail) || snd_pcm_recover(g_pcm, (int)avail, 1) < 0) {
+                OUTPUT_OFF();
+                return -1;
+            }
             continue;
         }
         if (avail >= 0 && (size_t)avail < frames) {
@@ -457,16 +507,23 @@ static ssize_t out_write(const int32_t *buf, size_t frames) {
         }
         if (w == -EPIPE || w == -ESTRPIPE || w == -EINTR) {
             g_sess.xruns++;
-            if (snd_pcm_recover(g_pcm, (int)w, 1) < 0) return -1;
+            if (!RECOVERABLE(w) || snd_pcm_recover(g_pcm, (int)w, 1) < 0) {
+                OUTPUT_OFF();
+                return -1;
+            }
             continue;
         }
-        if (w < 0) return -1;
+        if (w < 0) {
+            OUTPUT_OFF();
+            return -1;
+        }
         return (ssize_t)w;
     }
 }
 
 static long out_delay_frames_local(void) {
-    if (!g_pcm) return 0;
+    /* First the guard: other threads ask, also while the PCM is opened. */
+    if (!OUTPUT_OK() || !g_pcm) return 0;
     snd_pcm_sframes_t delay = 0;
     if (snd_pcm_delay(g_pcm, &delay) < 0 || delay < 0) return 0;
     return (long)delay;
@@ -476,6 +533,7 @@ static int out_device_settable(void) {
     return g_pcm == 0;
 }
 
+#if !MUSICOS_FEATURE_DAC_GUARD
 static int out_volume_table_ready(void) {
     return load_volume_table();
 }
@@ -520,6 +578,7 @@ static void out_mixer_prepare(int is_bt) {
         "amixer -c 0 sset 'l balance volume' 0 >/dev/null 2>&1; "
         "amixer -c 0 sset 'r balance volume' 0 >/dev/null 2>&1");
 }
+#endif /* !MUSICOS_FEATURE_DAC_GUARD */
 
 const AudioOutputOps audio_out_ops = {
     .open = out_open,

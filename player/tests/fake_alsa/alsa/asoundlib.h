@@ -7,7 +7,16 @@
 #define FAKE_ALSA_ASOUNDLIB_H
 
 #include <alloca.h>
+#include <errno.h>
 #include <string.h>
+
+/* Only Linux has these two. */
+#ifndef EBADFD
+#define EBADFD 77
+#endif
+#ifndef ESTRPIPE
+#define ESTRPIPE 86
+#endif
 
 /* ---- control ------------------------------------------------------------- */
 typedef enum { SND_CTL_ELEM_IFACE_CARD = 0, SND_CTL_ELEM_IFACE_MIXER = 2 } snd_ctl_elem_iface_t;
@@ -56,13 +65,69 @@ void snd_ctl_elem_value_set_enumerated(snd_ctl_elem_value_t *value, unsigned i, 
 /* ---- pcm ----------------------------------------------------------------- */
 typedef struct snd_pcm snd_pcm_t;
 typedef enum { SND_PCM_STREAM_PLAYBACK = 0, SND_PCM_STREAM_CAPTURE } snd_pcm_stream_t;
-typedef struct { int set; } snd_pcm_hw_params_t;
+typedef enum { SND_PCM_ACCESS_RW_INTERLEAVED = 3 } snd_pcm_access_t;
+typedef enum {
+    SND_PCM_FORMAT_UNKNOWN = -1,
+    SND_PCM_FORMAT_S16_LE = 2,
+    SND_PCM_FORMAT_S24_LE = 6,
+    SND_PCM_FORMAT_S32_LE = 10
+} snd_pcm_format_t;
+typedef enum {
+    SND_PCM_STATE_OPEN = 0,
+    SND_PCM_STATE_SETUP,
+    SND_PCM_STATE_PREPARED,
+    SND_PCM_STATE_RUNNING,
+    SND_PCM_STATE_XRUN,
+    SND_PCM_STATE_DRAINING,
+    SND_PCM_STATE_PAUSED,
+    SND_PCM_STATE_SUSPENDED
+} snd_pcm_state_t;
+typedef unsigned long snd_pcm_uframes_t;
+typedef long snd_pcm_sframes_t;
+#define SND_PCM_NONBLOCK 1
+
+typedef struct { int access, format; unsigned channels, rate; } snd_pcm_hw_params_t;
+typedef struct { snd_pcm_uframes_t start, stop; } snd_pcm_sw_params_t;
 #define snd_pcm_hw_params_alloca(p) fake_alloca(p)
+#define snd_pcm_sw_params_alloca(p) fake_alloca(p)
 
 int snd_pcm_open(snd_pcm_t **pcm, const char *name, snd_pcm_stream_t stream, int mode);
 int snd_pcm_close(snd_pcm_t *pcm);
+int snd_pcm_nonblock(snd_pcm_t *pcm, int nonblock);
+
+int snd_pcm_hw_params_any(snd_pcm_t *pcm, snd_pcm_hw_params_t *hw);
+int snd_pcm_hw_params_set_access(snd_pcm_t *pcm, snd_pcm_hw_params_t *hw, snd_pcm_access_t access);
+int snd_pcm_hw_params_set_channels(snd_pcm_t *pcm, snd_pcm_hw_params_t *hw, unsigned channels);
+int snd_pcm_hw_params_set_rate(snd_pcm_t *pcm, snd_pcm_hw_params_t *hw, unsigned rate, int dir);
+int snd_pcm_hw_params_set_rate_near(snd_pcm_t *pcm, snd_pcm_hw_params_t *hw, unsigned *rate, int *dir);
+int snd_pcm_hw_params_test_format(snd_pcm_t *pcm, snd_pcm_hw_params_t *hw, snd_pcm_format_t format);
+int snd_pcm_hw_params_set_format(snd_pcm_t *pcm, snd_pcm_hw_params_t *hw, snd_pcm_format_t format);
+int snd_pcm_hw_params_set_buffer_time_near(snd_pcm_t *pcm, snd_pcm_hw_params_t *hw, unsigned *us, int *dir);
+int snd_pcm_hw_params_set_period_time_near(snd_pcm_t *pcm, snd_pcm_hw_params_t *hw, unsigned *us, int *dir);
 int snd_pcm_hw_params(snd_pcm_t *pcm, snd_pcm_hw_params_t *params);
+int snd_pcm_hw_params_get_rate(const snd_pcm_hw_params_t *hw, unsigned *rate, int *dir);
+int snd_pcm_hw_params_can_pause(const snd_pcm_hw_params_t *hw);
+int snd_pcm_hw_params_get_buffer_size(const snd_pcm_hw_params_t *hw, snd_pcm_uframes_t *frames);
+int snd_pcm_hw_params_get_period_size(const snd_pcm_hw_params_t *hw, snd_pcm_uframes_t *frames, int *dir);
+
+int snd_pcm_sw_params_current(snd_pcm_t *pcm, snd_pcm_sw_params_t *sw);
+int snd_pcm_sw_params_set_start_threshold(snd_pcm_t *pcm, snd_pcm_sw_params_t *sw, snd_pcm_uframes_t frames);
+int snd_pcm_sw_params_set_stop_threshold(snd_pcm_t *pcm, snd_pcm_sw_params_t *sw, snd_pcm_uframes_t frames);
+int snd_pcm_sw_params_set_silence_threshold(snd_pcm_t *pcm, snd_pcm_sw_params_t *sw, snd_pcm_uframes_t frames);
+int snd_pcm_sw_params(snd_pcm_t *pcm, snd_pcm_sw_params_t *sw);
+
 int snd_pcm_prepare(snd_pcm_t *pcm);
+int snd_pcm_start(snd_pcm_t *pcm);
+int snd_pcm_drop(snd_pcm_t *pcm);
+int snd_pcm_drain(snd_pcm_t *pcm);
+int snd_pcm_pause(snd_pcm_t *pcm, int enable);
+int snd_pcm_wait(snd_pcm_t *pcm, int timeout_ms);
+int snd_pcm_recover(snd_pcm_t *pcm, int err, int silent);
+int snd_pcm_delay(snd_pcm_t *pcm, snd_pcm_sframes_t *frames);
+snd_pcm_state_t snd_pcm_state(snd_pcm_t *pcm);
+snd_pcm_sframes_t snd_pcm_avail_update(snd_pcm_t *pcm);
+snd_pcm_sframes_t snd_pcm_writei(snd_pcm_t *pcm, const void *data, snd_pcm_uframes_t frames);
+const char *snd_pcm_format_name(snd_pcm_format_t format);
 
 const char *snd_strerror(int err);
 

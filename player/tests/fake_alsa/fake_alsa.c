@@ -8,7 +8,8 @@
 #include <stdlib.h>
 
 struct snd_ctl { int card; };
-struct snd_pcm { int card; };
+struct snd_pcm { int card; snd_pcm_state_t state; int buffer, period; };
+struct fake_out fake_out;
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static int card;                /* changes when the card was gone */
@@ -54,6 +55,7 @@ int fake_item(const char *name, const char *item) {
 
 void fake_reset(void) {
     memcpy(controls, k_first, sizeof(controls));
+    memset(&fake_out, 0, sizeof(fake_out));
     fake_card_gone = fake_deep_sleep = fake_ctl_handles = fake_pcm_open = fake_writes = 0;
 }
 
@@ -161,16 +163,27 @@ void snd_ctl_elem_value_set_integer(snd_ctl_elem_value_t *value, unsigned i, lon
 void snd_ctl_elem_value_set_enumerated(snd_ctl_elem_value_t *value, unsigned i, unsigned v) { value->value[i] = v; }
 
 /* ---- pcm ----------------------------------------------------------------- */
+/* What this call has to fail with, or 0.  With the lock held. */
+static int fails(const snd_pcm_t *pcm, const char *call) {
+    if (pcm && pcm->card != card) return -ENODEV;
+    if (!fake_out.fail || strcmp(fake_out.fail, call)) return 0;
+    if (fake_out.after > 0) { fake_out.after--; return 0; }
+    if (fake_out.times <= 0) return 0;
+    fake_out.times--;
+    return fake_out.rc;
+}
+
 int snd_pcm_open(snd_pcm_t **pcm, const char *name, snd_pcm_stream_t stream, int mode) {
     int rc = -ENODEV;
     pthread_mutex_lock(&lock);
     watch("pcm_open", name, 0);
     if (fake_card_gone) card++;
     else if (fake_pcm_open) rc = -EBUSY;
-    else if ((*pcm = malloc(sizeof(**pcm))) != NULL) {
+    else if ((rc = fails(NULL, "open")) == 0 && (*pcm = calloc(1, sizeof(**pcm))) != NULL) {
         (*pcm)->card = card;
         fake_pcm_open = 1;
-        rc = 0;
+        fake_out.opened++;
+        fake_out.queued = 0;
         if (!fake_deep_sleep) fake_control("standby")->value = 0;
         for (size_t i = 0; i < CONTROLS; i++)
             if (controls[i].on_open) controls[i].value = controls[i].then;
@@ -188,24 +201,175 @@ int snd_pcm_close(snd_pcm_t *pcm) {
     return 0;
 }
 
-int snd_pcm_hw_params(snd_pcm_t *pcm, snd_pcm_hw_params_t *params) {
+int snd_pcm_hw_params(snd_pcm_t *pcm, snd_pcm_hw_params_t *hw) {
     pthread_mutex_lock(&lock);
     watch("pcm_hw_params", "", 0);
     for (size_t i = 0; i < CONTROLS; i++)
         if (controls[i].on_hw_params) controls[i].value = controls[i].then;
-    int rc = pcm->card == card ? 0 : -ENODEV;
+    int rc = fails(pcm, "hw_params");
+    if (rc == 0) {
+        fake_out.format = hw->format;
+        fake_out.channels = (int)hw->channels;
+        fake_out.rate = (int)hw->rate;
+        pcm->buffer = hw->rate ? (int)hw->rate / 10 : 4800;
+        pcm->period = pcm->buffer / 5;
+        pcm->state = SND_PCM_STATE_PREPARED;
+    }
     pthread_mutex_unlock(&lock);
     return rc;
 }
 
-int snd_pcm_prepare(snd_pcm_t *pcm) {
-    pthread_mutex_lock(&lock);
+/* With the lock held. */
+static int prepare(snd_pcm_t *pcm) {
     watch("pcm_prepare", "", 0);
     for (size_t i = 0; i < CONTROLS; i++)
         if (controls[i].on_prepare) controls[i].value = controls[i].then;
-    int rc = pcm->card == card ? 0 : -ENODEV;
+    int rc = fails(pcm, "prepare");
+    if (rc == 0) {
+        pcm->state = SND_PCM_STATE_PREPARED;
+        fake_out.queued = 0;
+        fake_out.prepared++;
+    }
+    return rc;
+}
+
+/* A call that only may fail, or does what is in `then`. */
+#define CALL(name, then) \
+    pthread_mutex_lock(&lock); \
+    int rc = fails(pcm, name); \
+    if (rc == 0) { then; } \
+    pthread_mutex_unlock(&lock); \
+    return rc
+#define SEEN(name, then) \
+    pthread_mutex_lock(&lock); \
+    watch("pcm_" name, "", 0); \
+    int rc = fails(pcm, name); \
+    if (rc == 0) { then; } \
+    pthread_mutex_unlock(&lock); \
+    return rc
+
+int snd_pcm_nonblock(snd_pcm_t *pcm, int nonblock) { CALL("nonblock", ); }
+int snd_pcm_hw_params_any(snd_pcm_t *pcm, snd_pcm_hw_params_t *hw) { CALL("hw_params_any", hw->format = -1); }
+int snd_pcm_hw_params_set_access(snd_pcm_t *pcm, snd_pcm_hw_params_t *hw, snd_pcm_access_t access) {
+    CALL("hw_params_set_access", hw->access = access);
+}
+int snd_pcm_hw_params_set_channels(snd_pcm_t *pcm, snd_pcm_hw_params_t *hw, unsigned channels) {
+    CALL("hw_params_set_channels", hw->channels = channels);
+}
+int snd_pcm_hw_params_set_rate(snd_pcm_t *pcm, snd_pcm_hw_params_t *hw, unsigned rate, int dir) {
+    CALL("hw_params_set_rate", hw->rate = rate);
+}
+int snd_pcm_hw_params_set_rate_near(snd_pcm_t *pcm, snd_pcm_hw_params_t *hw, unsigned *rate, int *dir) {
+    CALL("hw_params_set_rate_near", hw->rate = *rate);
+}
+int snd_pcm_hw_params_test_format(snd_pcm_t *pcm, snd_pcm_hw_params_t *hw, snd_pcm_format_t format) {
+    CALL("hw_params_test_format", if (fake_out.only_s16 && format != SND_PCM_FORMAT_S16_LE) rc = -EINVAL);
+}
+int snd_pcm_hw_params_set_format(snd_pcm_t *pcm, snd_pcm_hw_params_t *hw, snd_pcm_format_t format) {
+    CALL("hw_params_set_format", hw->format = format);
+}
+int snd_pcm_hw_params_set_buffer_time_near(snd_pcm_t *pcm, snd_pcm_hw_params_t *hw, unsigned *us, int *dir) {
+    CALL("hw_params_set_buffer_time_near", );
+}
+int snd_pcm_hw_params_set_period_time_near(snd_pcm_t *pcm, snd_pcm_hw_params_t *hw, unsigned *us, int *dir) {
+    CALL("hw_params_set_period_time_near", );
+}
+int snd_pcm_hw_params_get_rate(const snd_pcm_hw_params_t *hw, unsigned *rate, int *dir) { *rate = hw->rate; return 0; }
+int snd_pcm_hw_params_can_pause(const snd_pcm_hw_params_t *hw) { return 1; }
+int snd_pcm_hw_params_get_buffer_size(const snd_pcm_hw_params_t *hw, snd_pcm_uframes_t *frames) {
+    *frames = hw->rate / 10;
+    return 0;
+}
+int snd_pcm_hw_params_get_period_size(const snd_pcm_hw_params_t *hw, snd_pcm_uframes_t *frames, int *dir) {
+    *frames = hw->rate / 50;
+    return 0;
+}
+
+int snd_pcm_sw_params_current(snd_pcm_t *pcm, snd_pcm_sw_params_t *sw) { CALL("sw_params_current", ); }
+int snd_pcm_sw_params_set_start_threshold(snd_pcm_t *pcm, snd_pcm_sw_params_t *sw, snd_pcm_uframes_t frames) {
+    CALL("sw_params_set_start_threshold", sw->start = frames);
+}
+int snd_pcm_sw_params_set_stop_threshold(snd_pcm_t *pcm, snd_pcm_sw_params_t *sw, snd_pcm_uframes_t frames) {
+    CALL("sw_params_set_stop_threshold", sw->stop = frames);
+}
+int snd_pcm_sw_params_set_silence_threshold(snd_pcm_t *pcm, snd_pcm_sw_params_t *sw, snd_pcm_uframes_t frames) {
+    CALL("sw_params_set_silence_threshold", );
+}
+int snd_pcm_sw_params(snd_pcm_t *pcm, snd_pcm_sw_params_t *sw) { CALL("sw_params", ); }
+
+int snd_pcm_prepare(snd_pcm_t *pcm) {
+    pthread_mutex_lock(&lock);
+    int rc = prepare(pcm);
     pthread_mutex_unlock(&lock);
     return rc;
+}
+
+int snd_pcm_start(snd_pcm_t *pcm) { SEEN("start", pcm->state = SND_PCM_STATE_RUNNING); }
+int snd_pcm_drop(snd_pcm_t *pcm) {
+    SEEN("drop", pcm->state = SND_PCM_STATE_SETUP; fake_out.queued = 0; fake_out.dropped++);
+}
+/* As with SND_PCM_NONBLOCK: "again" until nothing is left. */
+int snd_pcm_drain(snd_pcm_t *pcm) {
+    SEEN("drain", if (fake_out.queued > 0) { pcm->state = SND_PCM_STATE_DRAINING; rc = -EAGAIN; }
+         else { pcm->state = SND_PCM_STATE_SETUP; fake_out.drained++; });
+}
+int snd_pcm_pause(snd_pcm_t *pcm, int enable) {
+    SEEN("pause", pcm->state = enable ? SND_PCM_STATE_PAUSED : SND_PCM_STATE_RUNNING; fake_out.paused = enable);
+}
+
+int snd_pcm_wait(snd_pcm_t *pcm, int timeout_ms) {
+    CALL("wait", if (!fake_out.stands_still) {
+        fake_out.queued -= fake_out.rate / 1000 * timeout_ms;
+        if (fake_out.queued < 0) fake_out.queued = 0;
+        rc = 1;
+    });
+}
+
+/* As in alsa-lib: only these three are something to recover from. */
+int snd_pcm_recover(snd_pcm_t *pcm, int err, int silent) {
+    if (err != -EINTR && err != -EPIPE && err != -ESTRPIPE) return err;
+    pthread_mutex_lock(&lock);
+    int rc = fails(pcm, "recover");
+    if (rc == 0) {
+        fake_out.recovered++;
+        if (err != -EINTR) rc = prepare(pcm);
+    }
+    pthread_mutex_unlock(&lock);
+    return rc;
+}
+
+int snd_pcm_delay(snd_pcm_t *pcm, snd_pcm_sframes_t *frames) { CALL("delay", *frames = fake_out.queued); }
+
+snd_pcm_state_t snd_pcm_state(snd_pcm_t *pcm) {
+    pthread_mutex_lock(&lock);
+    snd_pcm_state_t state = pcm->state;
+    pthread_mutex_unlock(&lock);
+    return state;
+}
+
+snd_pcm_sframes_t snd_pcm_avail_update(snd_pcm_t *pcm) {
+    CALL("avail_update", rc = pcm->buffer - fake_out.queued);
+}
+
+snd_pcm_sframes_t snd_pcm_writei(snd_pcm_t *pcm, const void *data, snd_pcm_uframes_t frames) {
+    pthread_mutex_lock(&lock);
+    int rc = fails(pcm, "writei"), room = pcm->buffer - fake_out.queued;
+    if (rc == 0 && pcm->state != SND_PCM_STATE_PREPARED && pcm->state != SND_PCM_STATE_RUNNING) rc = -EBADFD;
+    if (rc == 0) rc = room <= 0 ? -EAGAIN : (int)frames < room ? (int)frames : room;
+    if (rc > 0) {
+        watch("pcm_writei", "", rc);
+        fake_out.last = fake_out.format == SND_PCM_FORMAT_S16_LE ? *(const short *)data : *(const int *)data;
+        fake_out.queued += rc;
+        fake_out.frames += rc;
+        if (fake_out.queued >= pcm->period) pcm->state = SND_PCM_STATE_RUNNING;
+    }
+    pthread_mutex_unlock(&lock);
+    return rc;
+}
+
+const char *snd_pcm_format_name(snd_pcm_format_t format) {
+    return format == SND_PCM_FORMAT_S16_LE ? "S16_LE" : format == SND_PCM_FORMAT_S24_LE ? "S24_LE"
+         : format == SND_PCM_FORMAT_S32_LE ? "S32_LE" : "?";
 }
 
 const char *snd_strerror(int err) { return strerror(err < 0 ? -err : err); }

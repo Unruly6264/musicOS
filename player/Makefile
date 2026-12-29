@@ -785,20 +785,27 @@ jack-test: tests/jack_test.c daemon/audio/jack.c daemon/audio/jack.h
 # dac_guard.c of NW-A55 with a made-up ALSA library, codec and /proc.  The second
 # run has ThreadSanitizer; it cannot be combined with SANITIZE=1.
 DAC_GUARD_TEST_DIR  := $(CURDIR)/$(HOST_BUILD)/dac-guard
-DAC_GUARD_TEST_SRCS := tests/dac_guard_test.c tests/fake_alsa/fake_alsa.c \
-                       daemon/audio/dac_guard.c daemon/audio/sha256.c shared/log.c
-DAC_GUARD_TEST_CC    = $(HOST_CC) -O1 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST \
+DAC_GUARD_TEST_SRCS := tests/fake_alsa/fake_alsa.c daemon/audio/dac_guard.c daemon/audio/sha256.c shared/log.c
+DAC_GUARD_TEST_HDRS := daemon/audio/dac_guard.h daemon/audio/sha256.h tests/dac_rule.h tests/dac_guard_test_config.h \
+                       tests/fake_alsa/fake_alsa.h tests/fake_alsa/alsa/asoundlib.h
+DAC_GUARD_TEST_CC    = $(HOST_CC) -O1 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST $(PROFILE_FLAGS) \
                        -DDAC_GUARD_TEST -DDAC_GUARD_TEST_DIR='"$(DAC_GUARD_TEST_DIR)"' \
                        -Itests/fake_alsa -I.
-dac-guard-test: $(DAC_GUARD_TEST_SRCS) daemon/audio/dac_guard.h daemon/audio/sha256.h \
-                tests/fake_alsa/fake_alsa.h tests/fake_alsa/alsa/asoundlib.h tests/dac_guard_test_config.h
+# $(1): the test and what else it needs, $(2): its name.
+define dac_guard_test_run
 	@mkdir -p $(DAC_GUARD_TEST_DIR)
-	$(DAC_GUARD_TEST_CC) $(SAN_FLAGS) -o $(DAC_GUARD_TEST_DIR)/test $(DAC_GUARD_TEST_SRCS) -lpthread
-	$(DAC_GUARD_TEST_DIR)/test
-ifndef SANITIZE
-	$(DAC_GUARD_TEST_CC) -fsanitize=thread -o $(DAC_GUARD_TEST_DIR)/test-tsan $(DAC_GUARD_TEST_SRCS) -lpthread
-	$(DAC_GUARD_TEST_DIR)/test-tsan
-endif
+	$(DAC_GUARD_TEST_CC) $(SAN_FLAGS) -o $(DAC_GUARD_TEST_DIR)/$(2) $(1) $(DAC_GUARD_TEST_SRCS) -lpthread
+	$(DAC_GUARD_TEST_DIR)/$(2)
+	$(if $(SANITIZE),,$(DAC_GUARD_TEST_CC) -fsanitize=thread -o $(DAC_GUARD_TEST_DIR)/$(2)-tsan $(1) $(DAC_GUARD_TEST_SRCS) -lpthread)
+	$(if $(SANITIZE),,$(DAC_GUARD_TEST_DIR)/$(2)-tsan)
+endef
+dac-guard-test: tests/dac_guard_test.c $(DAC_GUARD_TEST_SRCS) $(DAC_GUARD_TEST_HDRS)
+	$(call dac_guard_test_run,$<,test)
+
+# The same codec behind the real out_alsa.c, which the test includes.
+out-guard-test: tests/out_guard_test.c daemon/audio/out_alsa.c daemon/audio/out_alsa_guard.h \
+                $(DAC_GUARD_TEST_SRCS) $(DAC_GUARD_TEST_HDRS)
+	$(call dac_guard_test_run,$<,out)
 
 # Host integration test for the audio engine (SDL disk driver, no sound card).
 #   make audio-test && ./audio_test

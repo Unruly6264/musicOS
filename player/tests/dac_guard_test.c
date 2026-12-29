@@ -8,161 +8,11 @@
  * that is, a daemon that has just started; with KEEP it finds what the one
  * before left behind.
  *
- * Whatever a case does, watch() compares every question to the codec with the
- * main rule: no "headphone" and no open PCM without both tables and every
- * setting, and no question at all while a table is on its way. */
+ * The main rule, checked in every case, is in dac_rule.h.  out_alsa.c with the
+ * same codec: out_guard_test.c. */
 #define _GNU_SOURCE
-#include "daemon/audio/dac_guard.h"
+#include "tests/dac_rule.h"
 #include "daemon/audio/sha256.h"
-#include "fake_alsa.h"
-
-#include <alsa/asoundlib.h>
-#include <errno.h>
-#include <fcntl.h>
-#include <pthread.h>
-#include <signal.h>
-#include <stdatomic.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <sys/mman.h>
-#include <sys/resource.h>
-#include <sys/stat.h>
-#include <sys/wait.h>
-#include <time.h>
-#include <unistd.h>
-
-#include "tests/dac_guard_test_config.h"
-
-/* A thread report is a failure.  Threads of the daemon that are missing in the
- * process that writes are none: without this it would end with an error before
- * it wrote anything. */
-#if defined(__has_feature)
-#if __has_feature(thread_sanitizer)
-#define TSAN 1
-#endif
-#endif
-#if defined(__SANITIZE_THREAD__) || defined(TSAN)
-const char *__tsan_default_options(void);
-const char *__tsan_default_options(void) { return "report_thread_leaks=0:halt_on_error=1"; }
-#endif
-
-#define OVT DAC_GUARD_DATA "ovt.bin"
-#define TCT DAC_GUARD_DATA "tct.bin"
-#define PROC_OVT DAC_GUARD_PROC "ovt"
-#define PROC_TCT DAC_GUARD_PROC "tct"
-#define MARK DAC_GUARD_RUN "/dac-table"
-#define OVT_SIZE 84950
-#define TCT_SIZE 2888
-#define AT_ONCE (DAC_GUARD_TIMEOUT_MS / 2)
-
-static struct { atomic_int checks, failed, written; } *g;   /* of all processes */
-static const char *g_case = "";
-static uint8_t ovt[OVT_SIZE + 1], tct[TCT_SIZE + 1];
-
-static int check(int ok, int line, const char *what) {
-    atomic_fetch_add(&g->checks, 1);
-    if (ok) return 1;
-    atomic_fetch_add(&g->failed, 1);
-    printf("FAIL %s, line %d: %s\n", g_case, line, what);
-    fflush(stdout);
-    return 0;
-}
-#define CHECK(x) check(!!(x), __LINE__, #x)
-
-static int64_t now_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
-#define QUICK(x) do { int64_t t_ = now_ms(); x; CHECK(now_ms() - t_ < AT_ONCE); } while (0)
-#define WAITS(x) do { int64_t t_ = now_ms(); x; t_ = now_ms() - t_; \
-        CHECK(t_ > DAC_GUARD_TIMEOUT_MS * 9 / 10 && t_ < DAC_GUARD_TIMEOUT_MS * 5); } while (0)
-
-/* ---- files --------------------------------------------------------------- */
-static void put(const char *path, const void *data, size_t size) {
-    int fd = open(path, O_CREAT | O_TRUNC | O_WRONLY, 0644);
-    if (fd < 0 || write(fd, data, size) != (ssize_t)size) perror(path), exit(2);
-    close(fd);
-}
-
-static int holds(const char *path, const uint8_t *data, size_t size) {
-    static __thread uint8_t buf[OVT_SIZE + 2];
-    size_t got = 0;
-    ssize_t n;
-    int fd = open(path, O_RDONLY | O_NONBLOCK);
-    if (fd < 0) return 0;
-    while (got < sizeof(buf) && (n = read(fd, buf + got, sizeof(buf) - got)) > 0) got += (size_t)n;
-    close(fd);
-    return got == size && !memcmp(buf, data, size);
-}
-
-static int tables_good(void) { return holds(PROC_OVT, ovt, OVT_SIZE) && holds(PROC_TCT, tct, TCT_SIZE); }
-static int untouched(void) { return holds(PROC_OVT, ovt, 0) && holds(PROC_TCT, tct, 0); }
-static int marked(void) { return access(MARK, F_OK) == 0; }
-
-/* The codec has no table (any more). */
-static void wipe(void) {
-    put(PROC_OVT, "", 0);
-    put(PROC_TCT, "", 0);
-}
-
-static void files_fresh(void) {
-    const char *dir[] = { DAC_GUARD_TEST_DIR, DAC_GUARD_DATA, DAC_GUARD_PROC, DAC_GUARD_RUN };
-    const char *file[] = { OVT, TCT, PROC_OVT, PROC_TCT, MARK, DAC_GUARD_RUN };
-    for (size_t i = 0; i < 6; i++)
-        if (unlink(file[i]) != 0) (void)rmdir(file[i]);
-    for (size_t i = 0; i < 4; i++) (void)mkdir(dir[i], 0755);
-    put(OVT, ovt, OVT_SIZE);
-    put(TCT, tct, TCT_SIZE);
-    wipe();
-}
-
-/* ---- the rule ------------------------------------------------------------ */
-static const struct { const char *name; long value; } k_wanted[] = {
-    { "l balance volume", 0 }, { "r balance volume", 0 },
-    { "headphone amp", 1 },                     /* smaster-se */
-    { "headphone smaster se gain mode", 0 },    /* normal */
-    { "headphone smaster btl gain mode", 0 },
-    { "sound effect", 0 }, { "noise cancel mode", 0 },
-    { "analog input device", 0 }, { "playback latency", 0 },
-};
-#define WANTED (sizeof(k_wanted) / sizeof(k_wanted[0]))
-#define HEADPHONE 1
-
-static int g_volume_max = 120;
-static atomic_int g_headphone;      /* times switched on */
-
-static int settings_good(void) {
-    for (size_t i = 0; i < WANTED; i++)
-        if (fake_value(k_wanted[i].name) != k_wanted[i].value) return 0;
-    return 1;
-}
-
-static void watch(const char *what, const char *name, long value) {
-    if (strcmp(what, "pcm_close")) CHECK(!marked());
-    if (!strcmp(what, "pcm_open")) {
-        CHECK(!strcmp(name, "hw:0,0"));
-        CHECK(tables_good());
-        CHECK(settings_good());
-        CHECK(fake_value("standby") || fake_value("output device") == 0);
-    }
-    if (strcmp(what, "write")) return;
-    int ours = !strcmp(name, "output device") || !strcmp(name, "playback mute") || !strcmp(name, "master volume");
-    for (size_t i = 0; i < WANTED; i++) ours |= !strcmp(name, k_wanted[i].name);
-    CHECK(ours);
-    if (!strcmp(name, "master volume")) CHECK(value >= 0 && value <= g_volume_max);
-    if (strcmp(name, "output device")) return;
-    CHECK(value == 0 || value == HEADPHONE);
-    if (value == 0) return;
-    atomic_fetch_add(&g_headphone, 1);
-    CHECK(tables_good());
-    CHECK(settings_good());
-    CHECK(fake_pcm_open);
-    CHECK(fake_value("standby") == 0);
-    CHECK(fake_value("playback mute") == 0);
-    CHECK(fake_value("master volume") > 0 && fake_value("master volume") <= g_volume_max);
-}
 
 /* ---- what out_alsa.c does ------------------------------------------------ */
 static snd_pcm_t *g_pcm;
@@ -186,7 +36,11 @@ static int play(void) {
     }
     (void)snd_pcm_hw_params(g_pcm, hw);
     (void)snd_pcm_prepare(g_pcm);
-    if (dac_guard_unmute() == 0) return 0;
+    if (dac_guard_unmute() == 0) {
+        static const int32_t none[2 * 64];
+        CHECK(snd_pcm_writei(g_pcm, none, 64) == 64);
+        return 0;
+    }
     if (g_pcm) snd_pcm_close(g_pcm);
     g_pcm = NULL;
     return 3;
@@ -348,29 +202,6 @@ static void c_left_mark(void) {
     CHECK(because("stuck"));
     still_stuck();
     CHECK(marked());
-}
-
-static int g_reader = -1;       /* of the pipe that stands for a table */
-
-static void pipe_instead(const char *proc) {
-    unlink(proc);
-    if (mkfifo(proc, 0644) != 0 || (g_reader = open(proc, O_RDWR | O_NONBLOCK)) < 0) perror(proc), exit(2);
-    if (strcmp(proc, PROC_TCT)) return;
-    static const char full[512];    /* the small table would fit */
-    while (write(g_reader, full, sizeof(full)) > 0) {}
-    while (write(g_reader, full, 1) > 0) {}
-}
-
-/* The codec goes on after all. */
-static void drain(void) {
-    char buf[4096];
-    for (int64_t end = now_ms() + 5000; marked() && now_ms() < end;)
-        if (read(g_reader, buf, sizeof(buf)) <= 0) usleep(1000);
-    CHECK(!marked());
-    close(g_reader);
-    unlink(PROC_OVT);
-    unlink(PROC_TCT);
-    wipe();
 }
 
 static atomic_int g_rc, g_done;
@@ -559,6 +390,7 @@ static void c_cannot_turn_off(void) {
     wipe();
     CHECK(play() == 0 && dac_guard_reason()[0] == 0);
     fake_control("output device")->deaf = 1;
+    g_cannot_off = 1;       /* the only case where it is closed while on */
     stop();
     CHECK(because("cannot turn the output off") && !dac_guard_ok());
 }
@@ -833,44 +665,8 @@ static void c_sha256(void) {
     sum_is(tct, TCT_SIZE, "ba20b7b0012b8469bc6d3b869038fd8d36bcf853b6b302ba35e38da904151c8d");
 }
 
-/* ---- main ---------------------------------------------------------------- */
-enum { FRESH, KEEP };
-static const char *g_only;      /* first argument: only this case */
-static void run(const char *name, void (*fn)(void), int keep) {
-    int st = 0;
-    if (g_only && strcmp(g_only, name)) return;
-    g_case = name;
-    if (keep == FRESH) files_fresh();
-    fflush(stdout);
-    pid_t pid = fork();
-    if (pid == 0) {
-        alarm(25);
-        fake_reset();
-        fake_watch = watch;
-        dac_guard_set_volume(5);
-        fn();
-        fflush(stdout);
-        exit(0);
-    }
-    if (pid < 0 || waitpid(pid, &st, 0) != pid) perror("fork"), exit(2);
-    if (WIFSIGNALED(st) && WTERMSIG(st) == SIGALRM) check(0, __LINE__, "does not come back");
-    else if (st != 0) {
-        char what[64];
-        snprintf(what, sizeof(what), "ends with %s %d", WIFSIGNALED(st) ? "signal" : "exit code",
-                 WIFSIGNALED(st) ? WTERMSIG(st) : WEXITSTATUS(st));
-        check(0, __LINE__, what);
-    }
-}
-
 int main(int argc, char **argv) {
-    g_only = argc > 1 ? argv[1] : NULL;
-    for (size_t i = 0; i <= OVT_SIZE; i++) ovt[i] = (uint8_t)(i * 31 + (i >> 8) * 7 + 7);
-    for (size_t i = 0; i <= TCT_SIZE; i++) tct[i] = (uint8_t)(i * 13 + (i >> 8) * 5 + 3);
-    g = mmap(NULL, sizeof(*g), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
-    if (g == MAP_FAILED) return 2;
-    signal(SIGXFSZ, SIG_IGN);
-    signal(SIGPIPE, SIG_IGN);
-
+    rule_begin(argc, argv);
     run("sha256", c_sha256, FRESH);
     run("good tables", c_good, FRESH);
     run("no volume table", c_no_ovt, FRESH);
@@ -906,7 +702,5 @@ int main(int argc, char **argv) {
     run("volume fails", c_volume_fails, FRESH);
     run("volume from two threads", c_volume_threads, FRESH);
     run("threads", c_threads, FRESH);
-    files_fresh();
-    printf("dac_guard_test: %d checks, %d failed\n", atomic_load(&g->checks), atomic_load(&g->failed));
-    return atomic_load(&g->failed) ? 1 : 0;
+    return rule_end("dac_guard_test");
 }
