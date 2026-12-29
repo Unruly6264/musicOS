@@ -953,6 +953,139 @@ log_cases() {
 	printf 'c_log_%s\n' ten masked new_lines gap no_contents sony boot_log for_musicos file
 }
 
+# --- A55: bootlog.sh called by init and the menu -----------------------------------------------------------
+# Slower, so that the 2 s for a log job are enough where nothing is wrong, also
+# on a busy computer: a job takes about 0.2 real seconds.
+logs_world() { world a55; SECOND=1 CAP=400 LD=$W/disk/p29/musicOS/logs; }
+jobs() { [ "$(awk -v b="$FIRST" '$1 == b && $2 == "bootlog" {print $3}' "$W/events" | uniq | tr '\n' ' ')" = "$1" ]; }
+nth_last() { [ "$(tail -n "$2" "$LD/$1" | head -n 1 | cut -d' ' -f2-)" = "$3" ]; } # without the time
+c_logs_menu() { # c_logs_menu <choice> <result> <last stage> <lines after it>
+	l="log, $1 chosen"; logs_world; bootui frames 3 choose "$1"; power_on
+	check "$l: $2" went "$2" || return
+	check "$l: jobs" jobs "new write "
+	check "$l: ends with $3" nth_last 0001/stage.txt "$4" "$3" || tail -n 3 "$LD/0001/stage.txt"
+	# Not the signs of life, they name the stage as well.
+	check "$l: every stage of the menu, once" [ "$(grep -v ' alive, ' "$LD/0001/stage.txt" | cut -d' ' -f2- | grep '^menu: ' | tr '\n' '|')" = \
+		"menu: starting, next: $R/system, lcd.ko|menu: mounting $R/system|menu: loading lcd.ko|menu: mounting p27|menu: loading wm_key.ko|menu: bootui started|" ]
+	for i in "init: choice $1" "menu: lcd.ko loaded" "== keydiag.txt" "== interrupts"; do
+		check "$l: in the log: $i" grep -qxF "$i" "$LD/0001/boot.txt"
+	done
+	check "$l: kernel lines once" no_repeats 0001/kernel.txt
+	check "$l: no serial number anywhere" no_serial
+	check "$l: nothing written past the log" not test -e "$W/disk/p29/musicOS/keydiag.txt"
+}
+c_logs_for_musicos() {
+	logs_world; bootui frames 2 choose a; power_on
+	check "log, musicOS: gets the folder" grep -qx 0001 "$R/newroot/dev/musicos-log/folder"
+	check "log, musicOS: how the image was mounted" grep -q '^musicos-boot: ready: ' "$LD/0001/boot.txt"
+	check "log, musicOS: mounting the image has its stage" grep -q 'init: mounting the image for slot a$' "$LD/0001/stage.txt"
+}
+c_logs_other_mode() { # c_logs_other_mode mode|option|reason|noentry|ro|lossy: only boot.log may change
+	logs_world; mkdir -p "$LD/0001"; filler 4000 big >"$W/disk/p29/musicOS/boot.log"; echo "crashed" >"$W/last_kmsg"
+	case $1 in mode) echo 8 >"$W/boot_mode" ;; option) echo 1 >"$W/boot_option" ;; reason) reason usb ;; *) echo "$1" >"$W/p29mode" ;; esac
+	cp -R "$W/disk/p29" "$W/before"; power_on
+	check "no log, $1: Sony" went init.real
+	check "no log, $1: not even tried" jobs ""
+	rm -f "$W/before/musicOS/boot.log"; mv "$W/disk/p29/musicOS/boot.log" "$W/boot.log"
+	check "no log, $1: boot.log not cut" [ "$(wc -l <"$W/boot.log")" -ge 4000 ]
+	check "no log, $1: nothing else changed" diff -r "$W/before" "$W/disk/p29"
+}
+c_logs_sony() { # straight to Sony is noted in the last folder
+	logs_world; bootui frames 1 choose sony; power_on
+	check "log, second start: straight to Sony is noted" grep -q '^next start: straight to Sony, boot_mode=0' "$LD/0001/stage.txt"
+	echo sony >"$W/disk/p29/musicOS/boot.once"; power_on
+	check "log, boot.once=sony: noted" [ "$(grep -c '^next start: straight' "$LD/0001/stage.txt")" = 2 ]
+	check "log, straight to Sony: one job" jobs "sony "; check "log, straight to Sony: no folder" folders "0001 "
+}
+used_during_ums() { # did a log job touch /contents while a computer had it?
+	awk '/ ums on$/ {u = 1; next} / ums off$/ {u = 0} u && $2 ~ /^(bootlog|dd|df|dmesg|sync|mkdir|rm|mv|cp|wc|tail|head|sed)$/' "$W/events" | grep .
+}
+c_logs_ums() { # c_logs_ums [FAULT]: USB starts between two writes, and in the middle of one
+	l="log and UMS${1:+, $1}"; logs_world; [ -z "${1:-}" ] || fault "$1"
+	bootui frames 3 ums-on frames 25 ums-off frames 13 choose sony; power_on
+	check "$l: Sony" went "reboot init.real" || return
+	check "$l: USB was on" grep -q ' ums on$' "$W/events"
+	check "$l: nothing written meanwhile" not used_during_ums
+	check "$l: goes on afterwards" nth_last 0001/stage.txt 2 "END sony"
+	check "$l: signs of life" grep -q 'alive, menu: bootui started' "$LD/0001/stage.txt"
+}
+c_logs_wait() { # chosen while a job is running
+	logs_world; fault "1 df /contents 2+ slow1"; bootui frames 1 choose sony; power_on
+	check "log, chosen during a write: Sony" went "reboot init.real"
+	check "log, chosen during a write: END is the last line" nth_last 0001/stage.txt 2 "END sony"
+	check "log, chosen during a write: kernel lines once" no_repeats 0001/kernel.txt
+}
+# A job that takes too long is not killed, only left behind.  The start has to end
+# as it does without bootlog.sh, with the same state for the next system.
+RESULT= # of the start without
+without_log() { rm -f "$T/w/$ID.state"; logs_world; SECOND=0.2; rm "${R:?}/bootlog.sh"; bootui "$@"; power_on; RESULT=$SEQ; cp "$W/state" "$T/w/$ID.state" 2>/dev/null; rm -rf "${W:?}/disk"; }
+as_without() { check "$1: as without a log, $RESULT" went "$RESULT" && { [ ! -e "$T/w/$ID.state" ] || check "$1: same state" cmp -s "$T/w/$ID.state" "$W/state"; }; }
+c_logs_late() { # c_logs_late new|write|last <choice>: goes on for 40 s
+	l="log job '$1' takes too long, $2 chosen"
+	without_log frames 3 choose "$2"
+	logs_world; bootui frames 3 ums-on ums-off frames 3 choose "$2"
+	case $1 in
+	new) fault "1 df /contents 1 slow40"; n=1 ;;
+	write) fault "1 df /contents 2 slow40"; n=2 ;;
+	last) bootui frames 3 choose "$2"; fault "1 cp /newroot/dev/musicos-log/ 1 slow40"; n= ;;
+	esac
+	power_on
+	as_without "$l"
+	[ -z "$n" ] || check "$l: USB is refused meanwhile" grep -q ' ums refused$' "$W/events"
+	[ -z "$n" ] || check "$l: no other job in this start" [ "$(grep -c "^$FIRST bootlog" "$W/events")" = $n ]
+	[ "$1" != last ] || check "$l: was the last one" grep -q "^$FIRST cp /newroot/dev/musicos-log/" "$W/events"
+	check "$l: gives up in time" waited 0 60
+}
+c_logs_late_ends() { # init.contents goes with the job, so USB works again
+	l="log job too long, but it ends"; logs_world; fault "1 df /contents 1 slow8"
+	bootui frames 1 ums-on frames 5 ums-off frames 13 choose sony; power_on
+	check "$l: Sony" went "reboot init.real"
+	check "$l: USB waits for it" grep -q ' ums on$' "$W/events"
+	check "$l: no other job in this start" [ "$(grep -c "^$FIRST bootlog" "$W/events")" = 1 ]
+}
+c_logs_late_sony() { # there is no menu then, and so nobody to ask for USB
+	l="log job 'sony' takes too long"
+	logs_world; rm "${R:?}/bootlog.sh"; : >"$W/disk/p29/musicOS/boot.menu"; power_on; RESULT=$SEQ; cp "$W/state" "$T/w/$ID.state"
+	logs_world; mkdir -p "$LD/0001"; : >"$W/disk/p29/musicOS/boot.menu"; fault "* df /contents 1 $1"; power_on
+	check "$l ($1): was running" jobs "sony "
+	if [ "$1" = hang ]; then check "$l ($1): Sony" went "$RESULT"; else as_without "$l ($1)"; fi
+	check "$l ($1): no menu" not menu; check "$l ($1): marker removed" not marker; check "$l ($1): gives up in time" waited 0 40
+	menu_returns "$l ($1)"
+}
+c_logs_stuck() { # c_logs_stuck <choice> <result>: not even kill -9 ends it, so musicOS cannot start
+	l="log job stuck in the kernel, $1 chosen"; logs_world; fault "1 dmesg - * hang"
+	# key_report in menu.sh asks for the kernel log, too, and comes later.
+	sed 's/\$BB dmesg/true/' "$R/menu.sh" >"$W/stub"; cat "$W/stub" >"$R/menu.sh"
+	bootui frames 3 ums-on ums-off frames 3 choose "$1"; power_on
+	check "$l: $2" went "$2"
+	check "$l: USB refused" grep -q ' ums refused$' "$W/events"
+	check "$l: the first stage is on the disk" grep -q " menu: starting, next: $R/system, lcd.ko\$" "$LD/0001/stage.txt"
+}
+c_logs_storage() { # c_logs_storage <label> <p29mode> [FAULT]: from the first log on
+	l="log, storage $1"; without_log frames 3 choose sony
+	logs_world; echo "$2" >"$W/p29mode"; [ -z "${3:-}" ] || fault "$3"; bootui frames 3 choose sony; power_on
+	check "$l: as without a log, $RESULT" went "$RESULT"; check "$l: menu" menu
+	check "$l: gives up in time" waited 0 70
+}
+c_logs_broken() { # c_logs_broken missing|syntax
+	for i in a sony shutdown; do
+		without_log frames 2 choose $i
+		logs_world; if [ "$1" = missing ]; then rm "${R:?}/bootlog.sh"; else echo 'if then fi (' >"$R/bootlog.sh"; fi
+		bootui frames 2 ums-on frames 2 ums-off frames 2 choose $i; power_on
+		as_without "bootlog.sh $1, $i chosen"
+		check "bootlog.sh $1, $i chosen: USB works" grep -q ' ums on$' "$W/events"
+	done
+}
+logs_cases() {
+	printf '%s\n' "c_logs_menu sony 'reboot init.real' 'END sony' 2" "c_logs_menu a switch_root 'init: switch_root' 1" \
+		"c_logs_menu shutdown poweroff 'END shutdown' 1" c_logs_for_musicos c_logs_sony c_logs_wait c_logs_late_ends \
+		c_logs_ums "c_logs_ums '1 df /contents 2+ slow1'" "c_logs_late_sony slow40" "c_logs_late_sony hang" \
+		"c_logs_stuck sony 'reboot init.real'" "c_logs_stuck shutdown poweroff" "c_logs_stuck a 'reboot init.real'" \
+		"c_logs_storage hangs rw '1 dd conv=fsync 2+ hang'" "c_logs_storage full full"
+	for i in mode option reason noentry ro lossy; do echo "c_logs_other_mode $i"; done
+	for i in new write; do for j in a sony shutdown; do echo "c_logs_late $i $j"; done; done
+	echo "c_logs_late last a"; for i in missing syntax; do echo "c_logs_broken $i"; done
+}
 # --- ZX300A and WM1A: the authors' files, as they behave today -------------------------------------------------
 # Also proves that the stand-ins can tell these endings apart.
 c_authors() {
@@ -1011,6 +1144,7 @@ authors_cases() { printf '%s\n' c_authors c_authors_hang c_authors_loop c_contro
 a55_cases() {
 	echo c_files
 	log_cases
+	logs_cases
 	for i in 1 2 3 4 5 6 7 8 9 10 11; do echo "c_mode $i"; done
 	for i in usb kernel_panic ""; do echo "c_reason '$i'"; done
 	for i in power_key wdt_by_pass_pwk; do echo "c_reason_ok $i"; done
@@ -1110,6 +1244,8 @@ if [ "${1:-}" = --job ]; then # --job <group> <number> <case>, started below
 	GROUP=$2 ID=$3
 	eval "$4" >"$T/out/$ID" 2>&1
 	[ -s "$T/out/$ID" ] || say FAIL "$4: no result" >"$T/out/$ID"
+	# In every case: no umount, no USB and no second log job while one is running.
+	! grep 'LOG JOB' "$T/w/$ID/events" 2>/dev/null || say FAIL "$4: log job left running" >>"$T/out/$ID"
 	# What our own start code said, to tell a stalled computer from a mistake.
 	! grep -q '^FAIL' "$T/out/$ID" || sed 's/^/        /' "$T/w/$ID/kmsg" 2>/dev/null >>"$T/out/$ID"
 	exit 0

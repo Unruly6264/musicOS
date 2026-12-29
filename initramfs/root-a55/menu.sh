@@ -10,7 +10,13 @@ BB=/sbin/busybox
 export PATH=/sbin:/system/bin:/bin
 export LD_LIBRARY_PATH=/lib:/system/lib
 
-logi() { echo "menu: $*" >> /tmp/boot.log; }
+logi() { echo "menu: $*" >> /tmp/boot.log; echo "menu: $*" >> /tmp/log.boot; }
+stage() { # as in init: what comes next, in case it never ends
+    up=
+    read -r up rest 2>/dev/null < /proc/uptime
+    echo "$up menu: $*" >> /tmp/stage.log
+    echo "menu: $*" > /tmp/stage.now
+}
 
 # p19 has the display and button drivers and the Mali libraries for /bootui.
 mount_system() {
@@ -21,20 +27,15 @@ mount_system() {
 load_module() {
     name=$1
     shift
+    stage "loading $name"
     if $BB insmod "/system/lib/modules/$name" "$@" 2>/dev/null; then
         logi "$name loaded"
     else
         logi "$name not loaded"
     fi
 }
-# The kernel log also holds the command line, and with it the serial number.
-without_serial() {
-    serial=
-    for w in $($BB cat /proc/cmdline 2>/dev/null); do
-        case $w in androidboot.serialno=*) serial=${w#*=} ;; esac
-    done
-    $BB grep -viE 'command line|serial' | $BB grep -vF "${serial:-androidboot.serialno}"
-}
+# Not to /contents: the kernel log also holds the serial number, which only
+# bootlog.sh takes out.
 key_report() {
     echo "== lsmod"
     $BB lsmod | $BB grep -E 'wm_key|lcd'
@@ -48,10 +49,12 @@ key_report() {
     $BB cat /proc/bus/input/devices
 }
 
+stage "mounting /system"
 mount_system || logi "system mount failed"
 load_module lcd.ko
 /sbin/ueventd < / &
 # The menu looks for images on p27; without it there is just nothing to choose.
+stage "mounting p27"
 $BB mkdir -p /opt3
 if $BB mount -t ext4 -o ro /dev/block/mmcblk0p27 /opt3 2>/dev/null; then
     logi "opt3 mounted"
@@ -60,8 +63,9 @@ else
 fi
 load_module wm_key.ko eint_num_key_wake=6
 $BB sleep 1 # ueventd creates the input nodes
-key_report 2>&1 | without_serial > /contents/musicOS/keydiag.txt
+key_report > /tmp/keydiag.txt 2>&1
 logi "launching bootui"
+stage "bootui started"
 /bootui
 RC=$?
 logi "bootui ended with $RC"

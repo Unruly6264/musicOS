@@ -23,6 +23,7 @@ Text-mode boot menu and rescue console running in musicOS `p8` initramfs.
 - Sony is selected at first; `boot.default`, `boot.once` and `boot.slot` are not read.
 - 10 s without a key or touch, or 60 s without a choice, end in Sony, also in the log and on the UMS page. This does not change `boot.default`. `BOOTUI_TIMEOUT` has no effect.
 - UMS that is switched on suspends both limits; they start again once it is off.
+- `bootui.log` is only written in `/tmp`, together with the stage `menu: first frame`; `initramfs/root-a55/bootlog.sh` copies both to `/contents/musicOS/logs/`.
 - `/tmp/bootui.alive` changes after every frame, and `/tmp/bootui.ums` tells `/init` to keep away from `/contents`. The contract is at the top of `initramfs/root-a55/init`.
 
 `make -C bootui timeout-test DEVICE=a55` checks this with a simulated clock.

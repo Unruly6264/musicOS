@@ -478,6 +478,14 @@ static void reread(void) {
     sh("chmod -R u+w '%s'; cd '%s' && find . -mindepth 1 -maxdepth 1 -exec rm -rf {} + ; cp -R '%s/disk/p29/.' '%s/'", c, c, W, c);
 }
 
+/* bootlog.sh may outlive its time limit, but never the moment WHEN. */
+static void no_log_job(const char *when) {
+    struct proc p[MAXP];
+    int n = session(p, MAXP), pid = get_int(wpath("run/bootlog.pid"), 0);
+    for (int i = 0; pid && i < n; i++)
+        if (p[i].pid == pid && pid != getpid() && p[i].st != 'Z') event("LOG JOB still running at %s", when);
+}
+
 /* Files that our processes have open below DIR, their current folder included. */
 static int open_files(const char *dir) {
     struct proc p[MAXP];
@@ -500,7 +508,7 @@ static int open_files(const char *dir) {
 static int umount_one(const char *dst) {
     if (!mounted(dst)) return 1;
     const char *v = vis(dst);
-    if (!strcmp(v, "/contents")) writeback();
+    if (!strcmp(v, "/contents")) { no_log_job("umount /contents"); writeback(); }
     /* Drop the last matching line, the most recent mount. */
     sh("awk -v d='%s' '{l[NR]=$0; if ($2==d) k=NR} END {for(i=1;i<=NR;i++) if(i!=k) print l[i]}' "
        "'%s/mounts' > '%s/mounts.%d' && cat '%s/mounts.%d' > '%s/mounts'; rm -f '%s/mounts.%d'",
@@ -631,6 +639,7 @@ static int play_bootui(void) {
                 refused = 1;
                 continue;
             }
+            no_log_job("ums on");
             unlink(wpath("r/tmp/marker.ok"));
             umount_one(contents);
             usb_share();
@@ -790,7 +799,11 @@ static int applet(int argc, char **argv) {
     char tgt[300];
     snprintf(tgt, sizeof tgt, "%s", last_arg(argc, argv));
     if (!strcmp(a, "sh") || !strcmp(a, "ash")) {
-        if (argc > 2 && strstr(argv[1], "/bootlog.sh")) event("bootlog %s", argv[2]);
+        if (argc > 2 && strstr(argv[1], "/bootlog.sh")) {
+            no_log_job("the start of another one");
+            put(wpath("run/bootlog.pid"), "w", "%d\n", (int)getpid());
+            event("bootlog %s", argv[2]);
+        }
         /* FAKE_SH is the shell under test, possibly "busybox ash". */
         char *s = strdup(getenv("FAKE_SH") ? getenv("FAKE_SH") : "/bin/sh"), *nv[64];
         int n = 0;

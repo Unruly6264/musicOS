@@ -15,7 +15,11 @@ BB=/sbin/busybox
 export PATH=/sbin:/system/bin:/bin
 export LD_LIBRARY_PATH=/lib:/system/lib
 LOG=/contents/musicOS/boot.log
-log() { echo "$($BB date) $*" >> "$LOG"; echo "musicos-boot: $*" > /dev/kmsg 2>/dev/null; }
+log() {
+    echo "musicos-boot: $*" >> /tmp/log.boot
+    echo "$($BB date) $*" >> "$LOG"
+    echo "musicos-boot: $*" > /dev/kmsg 2>/dev/null
+}
 
 make_root_mounts() {
     R=$1

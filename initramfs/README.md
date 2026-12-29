@@ -78,6 +78,8 @@ The comparison uses the archive in `STOCK_BOOT`, not the unpacked folder. A disk
 
 Busybox is read, not run, so options and shell built-ins are not checked. `python3 initramfs/busybox-needs.py list initramfs/root-a55/*` prints every command as it is used.
 
+Once the marker is confirmed, `/init` calls `bootlog.sh`, which keeps the log of the start in `/contents/musicOS/logs/NNNN`. It has 2 s each time; the first failure or delay ends the log for that start and changes nothing else. A job that is too slow is left behind, USB stays refused until it ends, and it is stopped before `/contents` is unmounted. A job stuck in the kernel cannot be stopped: choosing musicOS then ends in Sony.
+
 `scripts/boot-unchanged-test.sh` checks all this on made-up files, and that the ramdisks for ZX300A and WM1A stay the same.
 
 ## Key Design Details

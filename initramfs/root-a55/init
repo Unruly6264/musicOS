@@ -17,10 +17,12 @@
 # Shared with menu.sh and /bootui:
 #   /tmp/marker.ok        the marker is confirmed; bootui removes it before UMS
 #   /tmp/bootui.ums       UMS is "on" or "stopping": /contents is not ours
-#   /tmp/init.contents    init is using /contents: bootui must not start UMS
+#   /tmp/init.contents    init is using /contents: bootui must not start UMS.
+#                         Stays as long as a child does that, however long
 #   /tmp/bootui.alive     changes with every frame
 #   /tmp/boot.choice      a, b, sony or shutdown, counts with exit code 0 only
 #   /tmp/init.alive, /tmp/watchdog.pid    see watchdog()
+#   /tmp/log.boot, stage.log, stage.now   for bootlog.sh, see there
 # To start UMS bootui creates bootui.ums, waits until init.contents is gone,
 # removes marker.ok and only then lets go of /contents.  When UMS is off it
 # mounts /contents and removes bootui.ums last.
@@ -32,12 +34,20 @@ MARKER=/contents/musicOS/boot.menu
 CONFIRMED=/tmp/marker.ok
 UMS=/tmp/bootui.ums
 JOB=0 BEAT=0 DOG= PANIC= SHORT=
+# LOGS: this start has a log.  LOGJOB: a part of it is being written.
+LOGS= LOGJOB= LOGGED= TICKS=0
 # Seconds
 IO=10 FIRST_FRAME=20 FROZEN=10 MENU=90 UMS_STOP=120 IMAGE=60 RESTART=10 QUIET=30
 
 # --- waiting -----------------------------------------------------------------
 kmsg() { [ ! -e /dev/kmsg ] || echo "musicos-init: $*" > /dev/kmsg; }
-say() { echo "init: $*" >> /tmp/boot.log; kmsg "$*"; }
+say() { echo "init: $*" >> /tmp/boot.log; echo "init: $*" >> /tmp/log.boot; kmsg "$*"; }
+stage() { # stage WORDS: the last one tells where a start ended
+    local up= rest
+    read -r up rest 2>/dev/null < /proc/uptime
+    echo "$up $*" >> /tmp/stage.log
+    echo "$*" > /tmp/stage.now
+}
 
 # Sign of life for watchdog().
 beat() { BEAT=$((BEAT + 1)); echo $BEAT > /tmp/init.alive; }
@@ -141,9 +151,57 @@ confirm_marker() {
     echo ok > $CONFIRMED
     $BB rm -f /tmp/init.contents
 }
-save_log() { # before leaving
+save_log() { # save_log STAGE: before leaving
     [ ! -e $UMS ] && [ -s /tmp/boot.log ] && mounted /contents || return 0
-    limit $IO store_log
+    limit $IO store_log && last_log "$1"
+}
+
+# --- the log of this start, see bootlog.sh -----------------------------------------
+# Only once the marker is confirmed.  The first failure or delay ends it for this
+# start.  A job that takes too long is left behind: init.contents then keeps UMS
+# away until it has ended, and stop_processes comes before every umount.
+claim_log() {
+    echo busy > /tmp/init.contents
+    [ -e $UMS ] || return 0
+    $BB rm -f /tmp/init.contents
+    return 1
+}
+log_job() { # log_job new|write: a child, after claim_log
+    local rc
+    $BB sh /bootlog.sh "$1"
+    rc=$?
+    $BB rm -f /tmp/init.contents
+    return $rc
+}
+keep_log() { # keep_log new|write
+    [ -n "$LOGS" ] && claim_log || return 0
+    limit 2 log_job "$1" || LOGS=
+}
+log_ended() { # the job of log_tick
+    local rc=1
+    [ -s /tmp/log.rc ] || return 1
+    read -r rc < /tmp/log.rc
+    $BB rm -f /tmp/log.rc
+    LOGJOB=
+    [ "$rc" = 0 ] || LOGS=
+}
+log_tick() { # every second in the menu, waits for nothing
+    local now=
+    TICKS=$((TICKS + 1))
+    [ -z "$LOGJOB" ] || log_ended || return 0
+    [ -n "$LOGS" ] || return 0
+    read -r now 2>/dev/null < /tmp/stage.now
+    [ "$now" != "$LOGGED" ] || [ $TICKS -ge 10 ] || return 0
+    claim_log || return 0
+    TICKS=0 LOGGED=$now LOGJOB=1
+    ( log_job write; echo $? > /tmp/log.rc ) < / &
+}
+wait_log() { while [ ! -s /tmp/log.rc ]; do $BB usleep 200000 2>/dev/null || $BB sleep 1; done; }
+last_log() { # last_log STAGE
+    [ -n "$LOGS" ] || return 0
+    if [ -n "$LOGJOB" ]; then limit 2 wait_log && log_ended || LOGS=; fi
+    stage "$1"
+    keep_log write
 }
 
 # --- start mode ------------------------------------------------------------------
@@ -238,7 +296,7 @@ to_sony() { # does not return
     local confirmed= dirty= shared=
     say "sony original-root handoff: $*"
     [ ! -e $CONFIRMED ] || confirmed=1
-    save_log
+    save_log "init: Sony: $*"
     stop_processes || dirty=1
     # Without the flag of bootui nothing was shared on purpose, and a gadget that
     # cannot be asked must not keep Sony from starting.
@@ -249,7 +307,7 @@ to_sony() { # does not return
     [ -z "$PANIC" ] || echo "$PANIC" > /proc/sys/kernel/panic
     $BB umount /proc
     [ ! -e /proc/mounts ] || dirty=1
-    $BB rm -f /tmp/job.* /tmp/init.alive /tmp/boot.log
+    $BB rm -f /tmp/job.* /tmp/init.alive /tmp/boot.log /tmp/log.boot
     # Not confirmed: Sony in any case.  Confirmed: every way to restart failed
     # before this, and switching off and on leads to a clean Sony.
     [ -z "$dirty" ] || [ -z "$confirmed" ] || wait_for_user
@@ -263,7 +321,7 @@ sysrq() { echo "$1" > /proc/sysrq-trigger; }
 give_up() { # does not return
     [ -e $CONFIRMED ] || to_sony "$*, marker not confirmed"
     say "restart: $*"
-    save_log
+    if [ "$*" = "Sony chosen" ]; then save_log "END sony"; else save_log "init: restart: $*"; fi
     stop_processes "$DOG"
     limit $IO stop_usb || kmsg "USB is still on"
     ! mounted /contents || limit $IO $BB umount /contents
@@ -278,7 +336,7 @@ shut_down() { # does not return
     say "shutdown"
     # From here on nothing may restart: the marker goes away.
     $BB rm -f $CONFIRMED
-    limit $IO remove_marker
+    limit $IO remove_marker && last_log "END shutdown"
     stop_processes
     ! mounted /contents || limit $IO $BB umount /contents
     limit $RESTART $BB poweroff -n -f
@@ -289,12 +347,13 @@ shut_down() { # does not return
 }
 to_musicos() { # to_musicos SLOT: returns if that is not possible
     local newinit= image= d
+    last_log "init: mounting the image for slot $1"
     limit $IMAGE $BB sh /start-musicos.sh "$1" || return 1
     [ -s /tmp/newroot.init ] && [ -s /tmp/newroot.image ] || return 1
     read -r newinit < /tmp/newroot.init
     read -r image < /tmp/newroot.image
     say "switch_root $image"
-    save_log
+    save_log "init: switch_root"
     # The watchdog too: it would restart a running musicOS.
     stop_processes || return 1
     # As in boot.sh.  /contents stays busy if the image is a file on it.
@@ -365,6 +424,7 @@ watch_menu() {
         else
             [ $quiet -lt $FIRST_FRAME ] || { WHY="menu did not appear"; return 1; }
         fi
+        log_tick
     done
 }
 
@@ -419,7 +479,7 @@ limit $IO look_for_marker
 case $? in
 0) ;;
 3)
-    limit $IO remove_marker
+    limit $IO remove_marker && limit 2 $BB sh /bootlog.sh sony
     to_sony "marker or boot.once"
     ;;
 *) to_sony "/contents not usable" ;;
@@ -427,6 +487,7 @@ esac
 
 # 3. No menu without a marker that is really on disk.
 confirm_marker || to_sony "marker cannot be kept"
+LOGS=1
 
 # 4. From here on a restart leads to Sony, also if this process dies.
 echo 10 > /proc/sys/kernel/panic
@@ -434,6 +495,9 @@ watchdog < / &
 DOG=$!
 echo $DOG > /tmp/watchdog.pid
 $BB rm -f /tmp/boot.choice
+# On disk before menu.sh does anything: that may stop the kernel at once.
+stage "menu: starting, next: /system, lcd.ko"
+keep_log new
 ( $BB sh /menu.sh; echo $? > /tmp/menu.rc ) < / &
 watch_menu || give_up "$WHY"
 [ "$MENU_RC" = 0 ] || give_up "menu ended with $MENU_RC"

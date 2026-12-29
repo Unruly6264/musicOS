@@ -45,10 +45,15 @@
 static uint32_t fb[W * H];
 
 /* /contents is unmounted while a LUN exposes p29, so the log falls back to the
- * tmpfs copy; ums_start()/ums_stop() record the reason in /tmp/ums.log. */
+ * tmpfs copy; ums_start()/ums_stop() record the reason in /tmp/ums.log.
+ * On NW-A55 only /tmp: bootlog.sh copies it, and the menu never waits for a disk. */
 static void blog(const char *fmt, ...) {
+#ifdef MUSICOS_DEVICE_A55
+    FILE *f = fopen("/tmp/bootui.log", "a");
+#else
     FILE *f = fopen("/contents/musicOS/bootui.log", "a");
     if (!f) f = fopen("/tmp/bootui.log", "a");
+#endif
     if (!f) return;
     va_list ap;
     va_start(ap, fmt);
@@ -392,6 +397,17 @@ static void sign_of_life(int frame) {
     char text[16];
     snprintf(text, sizeof text, "%d\n", frame);
     write_tmp("/tmp/bootui.alive", text);
+}
+
+/* As stage() in /init: from here on a black screen is the panel or its light. */
+static void stage_first_frame(void) {
+    uint64_t up = now_ms();
+    FILE *f = fopen("/tmp/stage.log", "a");
+    if (f) {
+        fprintf(f, "%d.%02d menu: first frame\n", (int)(up / 1000), (int)(up % 1000 / 10));
+        fclose(f);
+    }
+    write_tmp("/tmp/stage.now", "menu: first frame\n");
 }
 
 static void draw_limit(int y) {
@@ -1000,6 +1016,7 @@ int main(void) {
         frames++;
 #ifdef MUSICOS_DEVICE_A55
         sign_of_life(frames);
+        if (frames == 1) stage_first_frame();
 #endif
 
         struct pollfd pf[16];

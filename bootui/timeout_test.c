@@ -37,6 +37,7 @@ struct report {
     long end_ms;       /* when */
     int frames;
     int early_alive;   /* sign of life before the first frame was shown */
+    int early_stage;   /* the same for "first frame" in the log */
     long alive_gap_ms; /* longest time without a new sign of life */
     int ums_starts, ums_stops;
     int marker_during_start; /* /tmp/marker.ok still there when UMS started */
@@ -187,6 +188,7 @@ void present_frame(const void *pixels) {
         rep->sd_shown += shown(pixels, "SD card", 2) && shown(pixels, "SD card", 1);
     }
     if (!rep->frames++ && exists("/tmp/bootui.alive")) rep->early_alive = 1;
+    if (rep->frames == 1 && exists("/tmp/stage.now")) rep->early_stage = 1;
     FILE *f = fopen(map("/tmp/bootui.alive", b, sizeof b), "r");
     if (f) {
         if (!fgets(now, sizeof now, f)) now[0] = 0;
@@ -338,6 +340,17 @@ static int ended(const char *choice, long from_s, long to_s) {
            rep->end_ms >= from_s * 1000 && rep->end_ms <= to_s * 1000;
 }
 
+/* How many lines of a file contain this, -1: no such file. */
+static int lines(const char *p, const char *text) {
+    char b[400], l[300];
+    int n = 0;
+    FILE *f = fopen(map(p, b, sizeof b), "r");
+    if (!f) return -1;
+    while (fgets(l, sizeof l, f)) n += strstr(l, text) != NULL;
+    fclose(f);
+    return n;
+}
+
 #ifdef MUSICOS_DEVICE_A55
 static void to_active_ums(void) {
     tap(2000, item(UMS));
@@ -381,6 +394,10 @@ static void cases(void) {
     check(rep->marker_at_end && !strcmp(rep->flag_at_end, "-"), "silence: marker and UMS flag left alone");
     check(!rep->early_alive, "no sign of life before the first frame");
     check(rep->frames > 0 && rep->alive_gap_ms > 0 && rep->alive_gap_ms <= 1000, "sign of life with every frame");
+    check(!rep->early_stage && is("/tmp/stage.now", "menu: first frame"), "log: first frame, once it was shown");
+    check(lines("/tmp/stage.log", " menu: first frame\n") == 1, "log: first frame noted once");
+    check(lines("/tmp/bootui.log", "frame 0 ") == 1 && lines("/contents/musicOS/bootui.log", "") < 0,
+          "log: messages only in /tmp");
 
     start(); key(1000, KEY_PLAY); run();
     check(ended("sony", 1, 3), "Sony is selected at first");
@@ -485,6 +502,7 @@ static void cases(void) {
     start(); run();
     check(ended("a", 10, 12), "silence: remembered musicOS after 10 s");
     check(is("/tmp/bootui.alive", NULL), "no sign of life file");
+    check(is("/tmp/stage.now", NULL) && lines("/contents/musicOS/bootui.log", "frame 0 ") == 1, "log where it always was");
 
     start(); put("/contents/musicOS/boot.default", "sony\n"); run();
     check(ended("sony", 10, 12), "silence: remembered Sony after 10 s");
