@@ -17,6 +17,7 @@
 
 #define ON_P27     "/opt3/"
 #define DATA_IMAGE "/contents/musicOS/data.ext4"
+#define P29        "/dev/block/mmcblk0p29"
 
 #ifdef MUSICOS_HOST
 static char g_block[256];
@@ -76,13 +77,18 @@ static int loops_ok(int released) {
     return ok && system_seen;
 }
 
+/* A line that is cut off or makes no sense could be the one that matters. */
 static int mounts_gone(void) {
     FILE *f = fopen(g_mountinfo, "re");
     if (!f) return 0;
-    char line[1024], target[256];
+    char line[4096], target[sizeof(line)];
     int lines = 0, gone = 1;
     while (fgets(line, sizeof(line), f)) {
-        if (sscanf(line, "%*d %*d %*s %*s %255s", target) != 1) continue;
+        if (!strchr(line, '\n') ||
+            sscanf(line, "%*d %*d %*s %*s %4095s", target) != 1) {
+            gone = 0;
+            break;
+        }
         lines++;
         if (!strcmp(target, "/contents") || !strcmp(target, "/data")) gone = 0;
     }
@@ -91,10 +97,20 @@ static int mounts_gone(void) {
     return gone && lines > 0;
 }
 
+/* A mounted partition belongs to its filesystem, also when no mount table shows
+ * the mount any more: the kernel then answers EBUSY.  The gadget does not claim
+ * it, so lun1 may be set already. */
+static int p29_free(void) {
+    int fd = open(P29, O_RDONLY | O_EXCL | O_CLOEXEC);
+    if (fd < 0) return 0;
+    close(fd);
+    return 1;
+}
+
 int storage_ums_in_menu(void) { return g_block[0] && !loops_ok(0); }
 
 int storage_ums_released(void) {
-    return !g_block[0] || (loops_ok(1) && mounts_gone());
+    return !g_block[0] || (loops_ok(1) && mounts_gone() && p29_free());
 }
 
 #else /* the other models keep their own checks in storage.c */

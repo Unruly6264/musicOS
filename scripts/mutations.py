@@ -595,6 +595,12 @@ in_file("player/daemon/storage/ums_policy.c", "storage", mistakes=[
     mistake("empty mount table means free", "return gone && lines > 0;", "return gone;"),
     mistake("mount of /contents overlooked", "!strcmp(target, \"/contents\") || ", ""),
     mistake("mount of /data overlooked", " || !strcmp(target, \"/data\")", ""),
+    mistake("cut off mount line is good enough", "if (!strchr(line, '\\n') ||\n            sscanf", "if (sscanf"),
+    mistake("nonsense in the mount table skipped", "            gone = 0;\n            break;\n", "            continue;\n"),
+    mistake("p29 not asked for", " && p29_free()", ""),
+    mistake("p29 opened like any file", "O_RDONLY | O_EXCL | O_CLOEXEC", "O_RDONLY | O_CLOEXEC"),
+    mistake("p29: only busy counts", "    if (fd < 0) return 0;\n    close(fd);", "    if (fd < 0) return errno != EBUSY;\n    close(fd);"),
+    mistake("p29 stays open", "    close(fd);\n    return 1;\n}\n\nint storage_ums_in_menu", "    return 1;\n}\n\nint storage_ums_in_menu"),
     mistake("broken mount table", "    if (ferror(f)) gone = 0;\n", "", same="reading in the tests does not fail"),
 ])
 
@@ -644,6 +650,7 @@ daemon/rpc/rpc_media_async.c: USB: refused only after the music stopped
 daemon/storage/storage.c: p29: no second look
 daemon/storage/ums_policy.c: system on p29 not refused
 daemon/storage/ums_policy.c: unreadable means free
+daemon/storage/ums_policy.c: p29 not asked for
 sdk/src/mf_trial.c: missing field active means confirmed
 """.strip().splitlines()
 for m in ALL:

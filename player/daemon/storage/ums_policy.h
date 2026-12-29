@@ -3,7 +3,7 @@
  * An image that the system runs from can be a file on p29.  The mount below it
  * was made in the ramdisk; after switch_root no mount table shows it any more,
  * so "/contents is not mounted" proves nothing.  What still tells the truth is
- * the file behind each loop device.
+ * the file behind each loop device, and whether p29 can be opened exclusively.
  *
  * Only with MUSICOS_FEATURE_UMS_STRICT (NW-A55).  On the other models nothing
  * is looked at and nothing is refused.
@@ -20,7 +20,8 @@ const char *storage_ums_refusal(void);
 int storage_ums_in_menu(void);
 
 /* Again after /data and /contents are gone, right before the switch-on.  Now
- * neither they nor any file on p29 may be in use.  1: free. */
+ * neither they nor any file on p29 may be in use, and nothing may have p29
+ * mounted, visible or not.  1: free. */
 int storage_ums_released(void);
 
 /* Tests: other places than /sys/block and /proc/self/mountinfo.  NULL folder:

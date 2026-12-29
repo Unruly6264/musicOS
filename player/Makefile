@@ -1516,12 +1516,12 @@ trial-test: tests/trial_test.c tests/mf_trial_test.c tests/trial_state_test.c \
 	  -o $(TRIAL_STATE_TEST_BIN) tests/trial_state_test.c frontends/lvgl/page/trial_state.c
 	./$(TRIAL_STATE_TEST_BIN)
 
-# storage.c as on the device, with made-up mounts, loop devices and gadget.
+# storage.c and ums_policy.c as on the device, with made-up mounts, loop devices and gadget.
 UMS_STORAGE_TEST_BIN := ums_storage_test
 ums-storage-test: tests/ums_storage_test.c daemon/storage/storage.c daemon/storage/ums_policy.c \
                   daemon/storage/ums_policy.h daemon/storage/storage.h
 	$(HOST_CC) $(SAN_FLAGS) -O1 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST $(PROFILE_FLAGS) -I. \
-	  -o $(UMS_STORAGE_TEST_BIN) tests/ums_storage_test.c daemon/storage/ums_policy.c
+	  -o $(UMS_STORAGE_TEST_BIN) tests/ums_storage_test.c
 	./$(UMS_STORAGE_TEST_BIN)
 
 rpc-test: rpc-inproc-test tests/rpc_test.c $(CLIENT_CORE_SRCS) tests/raw_client.h \

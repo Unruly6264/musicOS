@@ -5,7 +5,8 @@
  *
  * The code of the device, which no other host test runs: storage.c is included
  * here, its files live in a throwaway folder, and mounts, loop devices and the
- * gadget are made up.  ums_policy.c is the real one and reads real files.
+ * gadget are made up.  ums_policy.c is included too: it reads real files, only
+ * who has p29 is made up (a plain file cannot be claimed).
  *
  * Whatever a case does, the moment of the switch-on is checked against the
  * whole picture, including what no mount table shows (see usb_on()). */
@@ -50,6 +51,8 @@ static struct {
     int contents, data, card;           /* mounted */
     int contents_busy, data_busy;       /* umount fails */
     int bind;                           /* p29 mounted somewhere else as well */
+    int hidden;                         /* ... by the ramdisk: in no mount table */
+    int p29_errno;                      /* opening p29 fails */
     int loop1_stays;                    /* losetup -d does nothing */
     const char *late_loop;              /* appears once /contents is gone, */
     int late_n;                         /* as this one, 0: loop2 */
@@ -131,13 +134,16 @@ static void mounts(void) {
     put("/proc/mounts", w.card ? CARD " /contents_ext exfat rw 0 0\n" : "/dev/loop0 / ext4 ro 0 0\n");
 }
 
+static int p29_open, p29_fd = -1;       /* by ums_policy.c */
+
 /* The gadget goes on: what does the computer get? */
 static void usb_on(void) {
     if (!strstr(get(GADGET "/functions"), "mass_storage")) return;
     w.on++;
     if (strcmp(get(GADGET "/f_mass_storage/lun1/file"), P29) != 0) return;
     if (strcmp(get(GADGET "/f_mass_storage/lun1/ro"), "0") != 0) return;
-    int used = w.contents || w.data || w.bind;
+    CHECK(p29_open == 0);
+    int used = w.contents || w.data || w.bind || w.hidden;
     for (int n = 0; n < 9; n++) used |= !strncmp(loop_of(n), "/contents/", 10);
     if (used) w.bad_on++;
 }
@@ -225,6 +231,30 @@ int usb_mode_lock_acquire(const char *owner) {
 }
 void usb_mode_lock_release(int fd) { if (fd == 60) w.locked = 0; }
 
+/* As the kernel does it: whoever has it mounted keeps others from claiming it,
+ * and without O_EXCL nobody asks. */
+__attribute__((unused)) static int policy_open(const char *path, int flags) {
+    if (strcmp(path, P29)) return open(path, flags);
+    CHECK((flags & O_ACCMODE) == O_RDONLY && (flags & O_CLOEXEC));
+    if ((flags & O_EXCL) && (w.contents || w.bind || w.hidden)) { errno = EBUSY; return -1; }
+    if (w.p29_errno) { errno = w.p29_errno; return -1; }
+    p29_fd = open(at(path), O_RDONLY | O_CLOEXEC);
+    p29_open += p29_fd >= 0;
+    return p29_fd;
+}
+__attribute__((unused)) static int policy_close(int fd) {
+    if (fd == p29_fd) { p29_open--; p29_fd = -1; }
+    return close(fd);
+}
+#undef P29                              /* its own */
+#define open(p, f)       policy_open(p, f)
+#define close(f)         policy_close(f)
+#include "daemon/storage/ums_policy.c"
+#undef open
+#undef close
+#undef P29
+#define P29    "/dev/block/mmcblk0p29"
+
 #define open(...)        fake_open(__VA_ARGS__)
 #define write(f, p, n)   fake_write(f, p, n)
 #define access(p, m)     access(at(p), m)
@@ -262,6 +292,7 @@ static void fresh(const char *name) {
     current = name;
     g_ums_lock = -1;
     g_ums_faulted = 0;
+    p29_open = 0; p29_fd = -1;
     w.contents = w.data = 1;
     put("/run/x", ""); put("/dev/block/x", ""); put(P29, ""); put(CARD, "");
     put("/sys/class/block/mmcblk1p1/dev", "179:33\n");
@@ -420,15 +451,42 @@ static void strict(void) {
     storage_ums_policy_setup(at("/sys/block"), at("/proc/nothing"));
     undone("@i18n:STOR_INTERNAL_BUSY");
 
+    /* The mount of the ramdisk, which no table shows. */
+    fresh("p29 mounted out of sight");  w.hidden = 1;             undone("@i18n:STOR_INTERNAL_BUSY");
+    fresh("p29 cannot be opened");      w.p29_errno = EIO;        undone("@i18n:STOR_INTERNAL_BUSY");
+    fresh("... may not be opened");     w.p29_errno = EACCES;     undone("@i18n:STOR_INTERNAL_BUSY");
+
     fresh("the mount table alone");
     loop(1, NULL);
+    w.contents = 0;                                         /* for policy_open() */
     CHECK(!storage_ums_released());
     put("/proc/self/mountinfo", "15 1 7:0 / / ro - ext4 /dev/loop0 ro\n");
     CHECK(storage_ums_released());
     put("/proc/self/mountinfo", "15 1 7:0 / / ro - ext4 /dev/loop0 ro\n22 15 0:9 / /data rw - tmpfs tmpfs rw\n");
     CHECK(!storage_ums_released());
+    put("/proc/self/mountinfo", "15 1 7:0 / / ro - ext4 /dev/loop0 ro\n20 15 0:9 / /contents rw - tmpfs tmpfs rw\n");
+    CHECK(!storage_ums_released());
     put("/proc/self/mountinfo", "");
     CHECK(!storage_ums_released());
+    /* One line that cannot be read, among good ones. */
+    put("/proc/self/mountinfo", "15 1 7:0 / / ro - ext4 /dev/loop0 ro\nnonsense\n16 15 0:9 / /tmp rw - tmpfs tmpfs rw\n");
+    CHECK(!storage_ums_released());
+    put("/proc/self/mountinfo", "15 1 7:0 / / ro - ext4 /dev/loop0 ro\n20 15 179:29 /\n");
+    CHECK(!storage_ums_released());
+    put("/proc/self/mountinfo", "15 1 7:0 / / ro - ext4 /dev/loop0 ro\n\n");
+    CHECK(!storage_ums_released());
+    put("/proc/self/mountinfo", "15 1 7:0 / / ro - ext4 /dev/loop0 ro\n20 15 179:29 / /cont");
+    CHECK(!storage_ums_released());
+    char options[3000], table[7000];
+    memset(options, 'x', sizeof(options) - 1);
+    options[sizeof(options) - 1] = 0;
+    snprintf(table, sizeof(table), "15 1 7:0 / / ro - ext4 /dev/loop0 %s\n", options);
+    put("/proc/self/mountinfo", table);
+    CHECK(storage_ums_released());                          /* long, but whole */
+    snprintf(table, sizeof(table), "15 1 7:0 / / ro - ext4 /dev/loop0 %s%s\n", options, options);
+    put("/proc/self/mountinfo", table);
+    CHECK(!storage_ums_released());
+    CHECK(p29_open == 0);
 
     /* No half measures: neither read-only nor the card alone. */
     fresh("lun1 not writable"); w.ro_ignored = 1;          undone("@i18n:STOR_UMS_CFG_ERR");
