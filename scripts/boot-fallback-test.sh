@@ -69,7 +69,7 @@ world() { # world authors|a55
 	reason power_key
 	bootui frames 2 choose sony
 	if [ "$1" = a55 ]; then
-		for f in init menu.sh start-musicos.sh; do place "$A55/$f" "$f"; done
+		for f in init menu.sh start-musicos.sh bootlog.sh; do place "$A55/$f" "$f"; done
 	else
 		for f in init boot.sh; do place "$AUTHORS/$f" "$f"; done
 	fi
@@ -771,6 +771,182 @@ c_files() {
 	done
 }
 
+# --- A55: bootlog.sh on its own (PLAN-LOGI, step 3) --------------------------------------------------------
+# /tmp as init and the menu leave it, /contents mounted.  Nobody restarts here.
+bb() { FAKE_W=$W FAKE_BOOT=1 FAKE_SECOND=$SECOND FAKE_SH=$BOOT_TEST_SH "$R/sbin/busybox" "$@"; }
+bootlog() { bb sh "$R/bootlog.sh" "$@" >>"$W/console" 2>&1; }
+log_start() { # the next start; what was not written back before is lost
+	for d in tmp contents proc sys newroot; do
+		[ ! -d "$R/$d" ] || { chmod -R u+w "$R/$d"; rm -rf "${R:?}/$d"; }
+		mkdir "$R/$d"
+	done
+	rm -rf "${W:?}/run" "${W:?}/mounts"; mkdir "$W/run"; : >"$W/mounts"
+	bb mount -t proc proc "$R/proc"; bb mount -t sysfs sysfs "$R/sys"
+	bb mount -t vfat /dev/block/mmcblk0p29 "$R/contents"
+	echo "boot_mode=0 icx_boot_option=0 bootreason=power_key" >"$R/tmp/boot.mode"
+	echo "init: hello" >"$R/tmp/log.boot"
+	log_stage "menu: starting"
+}
+log_stage() { echo "12.00 $1" >>"$R/tmp/stage.log"; echo "$1" >"$R/tmp/stage.now"; }
+log_world() { world a55; LD=$W/disk/p29/musicOS/logs; log_start; }
+folders() { [ "$(ls "$LD" | tr '\n' ' ')" = "$1" ]; }
+file_of() { cat "$LD/$1"; }
+has() { grep -qF -- "$2" "$LD/$1"; }          # has FILE TEXT, on the disk
+ends() { [ "$(tail -n 1 "$LD/$1")" = "$2" ]; } # ends FILE LINE
+no_repeats() { [ -s "$LD/$1" ] && [ -z "$(sort "$LD/$1" | uniq -d)" ]; }
+below() { [ "$(wc -c <"$LD/$1")" -le $(($2 * 1024)) ]; } # below FILE KIB
+filler() { awk -v n="$1" -v t="$2" 'BEGIN {for (i = 0; i < n; i++) printf "<6>[%8d.0] %s line %d, %50s\n", i, t, i, "."}'; } # about 90 bytes each
+c_log_number() { # c_log_number <what is there: folders, files with f:> <number expected>
+	log_world; l="log, there is: ${1:-nothing}"
+	for i in $1; do case $i in f:*) mkdir -p "$LD"; : >"$LD/${i#f:}" ;; *) mkdir -p "$LD/$i" ;; esac; done
+	log_start
+	if [ "$2" = none ]; then
+		check "$l: no number, says so" not bootlog new
+		folders "$(printf '%s ' $1)" || check "$l: nothing changed" false
+		return
+	fi
+	check "$l: runs" bootlog new
+	check "$l: folder $2" has "$2/stage.txt" "menu: starting"
+}
+c_log_ten() {
+	log_world
+	for i in 0008 0009 0010 0011 0012 0013 0014 0015 0016 0017 0018 0019 001 00200 notes; do mkdir -p "$LD/$i"; echo keep >"$LD/$i/kernel.txt"; done
+	: >"$LD/0007"; log_start; bootlog new
+	check "log: ten folders stay, other names are left alone" \
+		folders "0007 001 0011 0012 0013 0014 0015 0016 0017 0018 0019 0020 00200 notes " || ls "$LD"
+	check "log: folders that stay keep their files" has 0011/kernel.txt keep
+}
+c_log_masked() {
+	log_world
+	printf 'x\nTESTUNIT0123 is me\nwlan0: 02-00-5E-10-0A-FF\nSerial: abc\nat fe80::200:5eff:fe10:aff%%wlan0\n' >"$R/tmp/keydiag.txt"
+	echo "got 192.0.2.99 and 2001:db8:0:0:0:0:0:99" >"$R/tmp/bootui.log"; echo "enable -> 1 (02:00:5e:10:0a:ff)" >"$R/tmp/ums.log"
+	printf 'UNIT0123 androidboot.x=1\nold kernel, TESTUNIT0123\nold kernel at 192.0.2.5\n' >"$W/last_kmsg"
+	bb mount -t proc proc "$R/proc"
+	bootlog new; bootlog write
+	log_start; bootlog new; bootlog sony; bb sync
+	cat "$LD"/*/* >"$W/all"
+	check "log: test looked at every file" [ "$(ls "$LD/0002" | tr '\n' ' ')" = "boot.txt kernel.txt last_kmsg.txt stage.txt state.txt " ]
+	check "log: no serial number, not even a part of it" not grep -i 'UNIT0123\|serial\|command line' "$W/all"
+	check "log: no addresses" not grep -i '5e.10.0a.ff\|192\.0\.2\|2001:\|fe80\|:db8' "$W/all"
+	check "log: the rest of such a line stays" grep -qF 'wlan0: address [mac], gateway [ip], [ip]' "$LD/0001/kernel.txt"
+	check "log: the rest of such a line stays, last_kmsg" grep -qF 'old kernel at [ip]' "$LD/0001/last_kmsg.txt"
+	check "log: times and versions are no addresses" grep -qF '[    1.000000] wm_key: probe' "$LD/0001/kernel.txt"
+}
+c_log_new_lines() {
+	log_world; echo "touch 1" >"$R/tmp/bootui.log"; echo "enable -> 0" >"$R/tmp/ums.log"; bootlog new
+	echo "touch 2" >>"$R/tmp/bootui.log"; echo "menu: more" >>"$R/tmp/log.boot"
+	echo "<6>[    3.0] lcd: probe" >>"$W/run/dmesg"; log_stage "menu: loading lcd.ko"
+	bootlog write; bootlog write; echo "<6>[    4.0] key: probe" >>"$W/run/dmesg"; bootlog write; bb sync
+	check "log: kernel, each line once" no_repeats 0001/kernel.txt
+	check "log: kernel, complete" [ "$(grep -c 'probe' "$LD/0001/kernel.txt")" = 3 ]
+	check "log: kernel, nothing missing noted" not has 0001/kernel.txt gap
+	check "log: messages, each line once" [ "$(grep -c 'touch\|hello\|more' "$LD/0001/boot.txt")" = 4 ]
+	check "log: messages with their source" has 0001/boot.txt "== bootui.log"
+	check "log: messages of the USB mode" has 0001/boot.txt "enable -> 0"
+	check "log: state once for each stage" [ "$(grep '^== ' "$LD/0001/state.txt" | tr '\n' ' ')" = "== 12.34 menu: starting == 12.34 menu: loading lcd.ko " ]
+	check "log: state has the mounts" has 0001/state.txt "/contents vfat"
+	check "log: stages, then signs of life" [ "$(tr '\n' '|' <"$LD/0001/stage.txt")" = \
+		"12.00 menu: starting|12.00 menu: loading lcd.ko|12.34 alive, menu: loading lcd.ko|12.34 alive, menu: loading lcd.ko|" ]
+}
+c_log_gap() {
+	log_world; bootlog new; : >"$W/run/wrapped"
+	printf '<6>[    7.0] cut off\n<6>[    8.0] later\n<6>[    9.0] last\n' >"$W/run/dmesg"; bootlog write; bootlog write; bb sync
+	check "log: lost kernel lines are noted, once" [ "$(grep -c '^== gap' "$LD/0001/kernel.txt")" = 1 ]
+	check "log: goes on after lost kernel lines" [ "$(tail -n 2 "$LD/0001/kernel.txt" | tr '\n' '|')" = "<6>[    8.0] later|<6>[    9.0] last|" ]
+}
+c_log_limits() { # c_log_limits dd|no-dd
+	log_world; l="log limits, $1"; [ "$1" = dd ] || : >"$W/$1"
+	{ echo cut; filler 5000 old; echo "newest old"; } >"$W/last_kmsg"; bb mount -t proc proc "$R/proc"
+	bootlog new
+	filler 14000 first >"$W/run/dmesg"; filler 1500 first >>"$R/tmp/bootui.log"; filler 800 first >>"$R/tmp/stage.log"; bootlog write
+	filler 1500 second >>"$W/run/dmesg"; filler 1500 second >>"$R/tmp/bootui.log"; filler 800 second >>"$R/tmp/stage.log"; bootlog write; bb sync
+	for i in stage.txt boot.txt kernel.txt; do cp "$LD/0001/$i" "$W/$i.before"; done
+	echo "<6>[99.0] newest" >>"$W/run/dmesg"; echo newest >>"$R/tmp/bootui.log"; log_stage "menu: newest"; bootlog write; bb sync
+	check "$l: beginning of the kernel log stays" has 0001/kernel.txt "wm_key: probe"
+	check "$l: beginning of the stages stays" has 0001/stage.txt "12.00 menu: starting"
+	if [ "$1" = dd ]; then
+		for i in "stage.txt 64" "boot.txt 128" "kernel.txt 1024" "last_kmsg.txt 256"; do
+			check "$l: ${i% *} at most ${i#* } KiB" below 0001/$i
+			check "$l: ${i% *} has the newest line" grep -q newest "$LD/0001/${i% *}"
+			check "$l: ${i% *} says where something is missing, once" [ "$(grep -c '^== cut ==$' "$LD/0001/${i% *}")" = 1 ]
+		done
+		check "$l: nothing else left behind" [ "$(ls "$LD/0001" | wc -l)" -eq 5 ]
+	else
+		for i in stage.txt boot.txt kernel.txt; do check "$l: $i has stopped growing" cmp -s "$LD/0001/$i" "$W/$i.before"; done
+	fi
+}
+c_log_fsync() { # c_log_fsync yes|no-dd-fsync|no-dd: is it on the disk without sync?
+	log_world; [ "$1" = yes ] || : >"$W/$1"; l="log, fsync: $1"
+	check "$l: runs" bootlog new
+	check "$l: folder and stage are written back before the rest" [ "$(awk '$2 == "sync" || $2 == "dmesg" {print $2; exit}' "$W/events")" = sync ]
+	log_stage "menu: loading lcd.ko"; check "$l: goes on" bootlog write
+	grep -q '^1 sync' "$W/events" || check "$l: sync for the new folder" false
+	[ "$(grep -c '^1 sync' "$W/events")" -le 2 ] || check "$l: no sync later on" false
+	if [ "$1" = yes ]; then check "$l: a stage is on the disk at once" ends 0001/stage.txt "12.00 menu: loading lcd.ko"
+	else bb sync; check "$l: a stage is there" ends 0001/stage.txt "12.00 menu: loading lcd.ko"; fi
+}
+c_log_space() { # c_log_space <KiB free> <yes|no>
+	log_world; mkdir -p "$LD/0001"; log_start; echo "$1" >"$W/free"; bootlog new; rc=$?; bb sync
+	if [ "$2" = yes ]; then
+		check "log, $1 KiB free: written" [ "$rc" = 0 ] && check "log, $1 KiB free: folder" has 0002/stage.txt "menu: starting"
+		echo 100 >"$W/free"; check "log, no space later on: reported" not bootlog write
+		bb sync; check "log, no space later on: nothing written" ends 0002/stage.txt "12.00 menu: starting"
+	else
+		check "log, $1 KiB free: reported" [ "$rc" != 0 ]; check "log, $1 KiB free: nothing written" folders "0001 "
+		[ -z "$(ls "$LD/0001")" ] || check "log, $1 KiB free: nothing noted either" false
+	fi
+}
+c_log_no_contents() {
+	log_world; bootlog new; bb umount "$R/contents"; mkdir -p "$R/contents/musicOS/logs/0001"
+	check "log, /contents not mounted: reported" not bootlog write
+	check "log, /contents not mounted: nothing written" [ -z "$(ls "$R/contents/musicOS/logs/0001")" ]
+	check "log, /contents not mounted: no new folder either" not bootlog new
+	bootlog sony; check "log, /contents not mounted: nothing noted" [ -z "$(find "$R/contents" -type f)" ]
+	log_start; bootlog new; rm -r "${R:?}/contents/musicOS/logs"
+	check "log, folder deleted: reported" not bootlog write
+	check "log, folder deleted: not made again" not test -e "$R/contents/musicOS/logs"
+	log_start; check "log, no start of a log before: reported" not bootlog write
+	check "log, unknown request: refused" not bootlog something
+}
+c_log_sony() {
+	log_world; echo "cut
+crashed here" >"$W/last_kmsg"; bb mount -t proc proc "$R/proc"
+	bootlog sony; bb sync; check "log, straight to Sony: no folder for it" not test -e "$LD"
+	bootlog new; log_start; bootlog sony
+	check "log, straight to Sony: still none" folders "0001 "
+	check "log, straight to Sony: noted in the last one" ends 0001/stage.txt "next start: straight to Sony, boot_mode=0 icx_boot_option=0 bootreason=power_key"
+	bb sync; check "log, straight to Sony: with the kernel log from before" [ "$(grep -c 'crashed here' "$LD/0001/last_kmsg.txt")" = 2 ]
+	log_start; bootlog new; bb sync
+	check "log: the next start is noted, too" ends 0001/stage.txt "next start: boot_mode=0 icx_boot_option=0 bootreason=power_key"
+	check "log: the next start has its own folder" folders "0001 0002 "
+}
+c_log_boot_log() {
+	log_world; o=$W/disk/p29/musicOS; filler 100 small >"$o/boot.log"; echo older >"$o/boot.log.old"; log_start; bootlog new; bb sync
+	check "boot.log, small: left alone" [ "$(wc -l <"$o/boot.log")" -eq 100 ]
+	filler 4000 big >"$o/boot.log"; log_start; bootlog new; bb sync
+	check "boot.log above 256 KiB: put aside" not test -e "$o/boot.log"
+	check "boot.log above 256 KiB: one old copy" [ "$(wc -l <"$o/boot.log.old")" -eq 4000 ]
+}
+c_log_for_musicos() {
+	log_world; bootlog new; bootlog write; check "log: nothing for musicOS in the menu" not test -e "$R/newroot/dev"
+	mkdir "$R/newroot/dev"; bb mount -t tmpfs tmpfs "$R/newroot/dev"; bootlog write
+	check "log: musicOS gets the number of the folder" grep -qx 0001 "$R/newroot/dev/musicos-log/folder"
+	check "log: musicOS gets the last kernel line" grep -q 'wlan0: address' "$R/newroot/dev/musicos-log/last"
+}
+c_log_file() {
+	f=$A55/bootlog.sh
+	check "bootlog.sh: valid syntax" sh -n "$f"
+	check "bootlog.sh: leaves restarts and the marker to init" no_code "$f" 'reboot|poweroff|switch_root|sysrq|boot\.menu|marker|bootshow|fsck|umount'
+	check "bootlog.sh: never waits by itself" no_code "$f" 'sleep'
+}
+log_cases() {
+	printf '%s\n' "c_log_number '' 0001" "c_log_number 0008 0009" "c_log_number 0099 0100" "c_log_number '0001 0999' 1000" \
+		"c_log_number '0003 f:0012' 0013" "c_log_number 'old 12 00010' 0001" "c_log_number 9999 none" \
+		"c_log_limits dd" "c_log_limits no-dd" "c_log_fsync yes" "c_log_fsync no-dd-fsync" "c_log_fsync no-dd" \
+		"c_log_space 51199 no" "c_log_space 51200 yes"
+	printf 'c_log_%s\n' ten masked new_lines gap no_contents sony boot_log for_musicos file
+}
+
 # --- ZX300A and WM1A: the authors' files, as they behave today -------------------------------------------------
 # Also proves that the stand-ins can tell these endings apart.
 c_authors() {
@@ -828,6 +1004,7 @@ c_controls() {
 authors_cases() { printf '%s\n' c_authors c_authors_hang c_authors_loop c_controls; }
 a55_cases() {
 	echo c_files
+	log_cases
 	for i in 1 2 3 4 5 6 7 8 9 10 11; do echo "c_mode $i"; done
 	for i in usb kernel_panic ""; do echo "c_reason '$i'"; done
 	for i in power_key wdt_by_pass_pwk; do echo "c_reason_ok $i"; done

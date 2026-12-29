@@ -259,7 +259,7 @@ sha() { python3 -I -c 'import hashlib, sys; print(hashlib.sha1(open(sys.argv[1],
 has_own() { [ -f "initramfs/root-a55/$1" ] && grep -q "^$1 100755 0:0 .* $(sha "initramfs/root-a55/$1")\$" "$T/list"; }
 only_files() { # the ramdisk holds these files and no others
 	cut -d' ' -f1 "$T/list" | LC_ALL=C sort | tr '\n' ' ' >"$T/names"
-	[ "$(cat "$T/names")" = "bootui init init.rc init.real kernel lib menu.sh sbin sbin/busybox sbin/ueventd start-musicos.sh " ] || {
+	[ "$(cat "$T/names")" = "bootlog.sh bootui init init.rc init.real kernel lib menu.sh sbin sbin/busybox sbin/ueventd start-musicos.sh " ] || {
 		sed 's/^/      /' "$T/names"; echo; return 1; }
 }
 refused() { # refused <reason> <base root> [VAR=value...]: refused, says why, leaves no image
@@ -289,7 +289,7 @@ if [ "$want" != authors ]; then
 	echo "== A55 ramdisk"
 	for b in stock previous; do
 		check "from $b files: builds" build new "$T/$b" DEVICE=a55 || { show_log; continue; }
-		for f in init menu.sh start-musicos.sh; do check "from $b files: A55 $f inside" has_own $f; done
+		for f in init menu.sh start-musicos.sh bootlog.sh; do check "from $b files: A55 $f inside" has_own $f; done
 		check "from $b files: nothing else inside" only_files
 		check "from $b files: Sony's init kept" grep -q "^init.real 100700 .* $(sha "$T/stock/init")\$" "$T/list"
 		printf /init.real >"$T/link"
@@ -346,6 +346,7 @@ E
 	check "every command of a line is found, none in comments" diff "$T/told" "$T/read"
 	needs list initramfs/root-a55/* >"$T/needs"
 	check "commands of the start files are found" [ "$(grep -c '^[a-z]' "$T/needs")" -gt 20 ]
+	check "only the log and usleep are optional" [ "$(sed -n 's/ (optional)$//p' "$T/needs" | tr '\n' ' ')" = "dd df head mv sed usleep wc " ]
 	for a in $(grep '^[a-z]' "$T/needs" | grep -v optional); do
 		APPLETS=$(echo " $all " | sed "s/ $a / /"); rm -rf "${T:?}/one"; base_root "$T/one"
 		check "every command counts: $a" not needs check "$T/one/sbin/busybox" initramfs/root-a55/* >"$T/out" 2>&1
@@ -353,12 +354,13 @@ E
 	done
 	APPLETS=$all
 	S=initramfs/root-a55
-	for f in init menu.sh start-musicos.sh; do
+	for f in init menu.sh start-musicos.sh bootlog.sh; do
 		check_changed "syntax error in $f" $S/$f '1a\
 if then fi (
 ' "syntax error in .*$f"
 		check_changed "$f with DOS line ends" $S/$f "s/\$/$(printf '\r')/" "first line of .*$f"
-		check_changed "$f: a command that busybox does not have" $S/$f '1a\
+		# The log can do without.
+		[ $f = bootlog.sh ] || check_changed "$f: a command that busybox does not have" $S/$f '1a\
 $BB fsck.vfat -a /dev/null
 ' "busybox does not fit"
 		# shellcheck disable=SC2016 # $BB as it stands in the file
@@ -445,7 +447,7 @@ E
 	mkdir "$T/done"; cp "$T/stock/init.rc" "$T/done"; mkdir "$T/done/sbin" "$T/done/lib"
 	cp -p "$T/stock/sbin/busybox" "$T/done/sbin"; ln -s /init.real "$T/done/sbin/ueventd"
 	cp "$T/stock/init" "$T/done/init.real"; chmod 700 "$T/done/init.real"
-	for f in init menu.sh start-musicos.sh; do cp "initramfs/root-a55/$f" "$T/done/$f"; chmod 755 "$T/done/$f"; done
+	for f in init menu.sh start-musicos.sh bootlog.sh; do cp "initramfs/root-a55/$f" "$T/done/$f"; chmod 755 "$T/done/$f"; done
 	printf menu >"$T/menu"; cp "$T/menu" "$T/done/bootui"; chmod 755 "$T/done/bootui"
 	compare() { # compare <CHANGE...>: the finished ramdisk with changes
 		# shellcheck disable=SC2086

@@ -69,7 +69,7 @@ done
 
 # --- NW-A55: a mistake in these files or a gap in the base ramdisk would leave a
 # player that starts nothing at all, so it has to end here.
-A55_FILES="init menu.sh start-musicos.sh"
+A55_FILES="init menu.sh start-musicos.sh bootlog.sh"
 check_a55_scripts() {
     for f in $A55_FILES; do
         s=$HERE/root-a55/$f

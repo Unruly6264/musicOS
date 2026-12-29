@@ -13,6 +13,8 @@ import sys
 
 # Used if present: init tries it once and falls back to whole seconds.
 OPTIONAL = {"usleep"}
+# Only the log needs these.  Without them it is missing or shorter, that is all.
+FOR_THE_LOG = "bootlog.sh"
 # Part of the shell itself, never looked up in PATH.
 BUILTIN = {"[", "[[", "echo", "false", "kill", "printf", "pwd", "test", "true"}
 
@@ -48,6 +50,10 @@ def uses(scripts):
     return found
 
 
+def optional(name, calls):
+    return name in OPTIONAL or set().union(*calls.values()) == {FOR_THE_LOG}
+
+
 def names(path):
     """The table of commands: strings one after the other, in strict order.
 
@@ -73,7 +79,7 @@ def check(busybox, scripts):
         sys.exit("no busybox commands found in the start files")
     for name in sorted(set(need) - have):
         where = ", ".join(sorted(set().union(*need[name].values())))
-        if name in OPTIONAL:
+        if optional(name, need[name]):
             print(f"busybox has no {name}, {where} can do without")
         else:
             print(f"busybox has no {name}, used by {where}", file=sys.stderr)
@@ -94,7 +100,7 @@ def main():
     a = sys.argv[1:]
     if len(a) >= 2 and a[0] == "list":
         for name, calls in sorted(uses(a[1:]).items()):
-            print(name + (" (optional)" if name in OPTIONAL else ""))
+            print(name + (" (optional)" if optional(name, calls) else ""))
             for text, where in sorted(calls.items()):
                 print(f"    {text}    # {', '.join(sorted(where))}")
     elif len(a) == 2 and a[0] == "names":

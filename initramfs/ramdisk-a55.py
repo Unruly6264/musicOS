@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mkboot
 
 # --- the only changes that are allowed
-START_FILES = ("init", "menu.sh", "start-musicos.sh")  # ours, 755
+START_FILES = ("init", "menu.sh", "start-musicos.sh", "bootlog.sh")  # ours, 755
 #   bootui        ours, 755
 #   init.real     Sony's /init under another name, 700
 #   sbin/ueventd  link to /init.real

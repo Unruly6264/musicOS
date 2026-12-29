@@ -10,7 +10,7 @@ initramfs/
   mkboot.py       # Reuses stock p8 header/kernel and swaps the ramdisk
   Makefile
   root/           # PID 1 /init selector and /boot.sh
-  root-a55/       # The same for NW-A55: init, menu.sh, start-musicos.sh
+  root-a55/       # The same for NW-A55: init, menu.sh, start-musicos.sh, bootlog.sh
   ramdisk-a55.py  # Compares the finished A55 ramdisk with the original one in p8
   busybox-needs.py # Busybox commands used in root-a55/, and whether a busybox has them
   src/bootshow.c  # Minimal color fallback if bootui fails

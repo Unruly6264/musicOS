@@ -22,6 +22,10 @@
  *               lateN: fails until N seconds after the first such call, or
  *               slowN: works, but takes N seconds
  *   p29mode     rw, ro, noentry, lossy or full
+ *   free        KiB free on p29, if not plenty
+ *   no-dd, no-dd-fsync    busybox without dd, or without its conv=fsync
+ *   last_kmsg   what /proc/last_kmsg says, if there is one
+ *   run/dmesg   more lines of the kernel log; with run/wrapped only these are left
  *   usb/        what the kernel shares over USB: enable, lun, lun2
  *   usb-fault   refuse: it cannot be switched off, hang: looking at it hangs,
  *               late: the host keeps the medium for a moment after that
@@ -381,8 +385,10 @@ static int do_mount(int argc, char **argv) {
         sh("cd '%s' && ln -sf '%s/mounts' mounts && ln -sf '%s/cmdline' cmdline && "
            "mkdir -p sys/kernel bus/input && ln -sf '%s/panic' sys/kernel/panic && "
            "ln -sf '%s/sysrq' sysrq-trigger && : > interrupts && : > bus/input/devices && "
-           "mkdir -p sys/vm self && : > sys/vm/drop_caches && : > self/oom_score_adj",
-           dst, W, W, W, W);
+           "mkdir -p sys/vm self && : > sys/vm/drop_caches && : > self/oom_score_adj && "
+           "echo '12.34 20.00' > uptime && echo 'lcd 100 0 - Live 0x0' > modules && "
+           "{ [ ! -e '%s/last_kmsg' ] || ln -sf '%s/last_kmsg' last_kmsg; }",
+           dst, W, W, W, W, W, W);
     } else if (!strcmp(type, "sysfs")) {
         sh("cd '%s' && mkdir -p power class/BOOT/BOOT/boot module/icx_pm_helper/parameters && "
            ": > power/wake_lock && : > power/wake_unlock && "
@@ -415,6 +421,51 @@ static int do_mount(int argc, char **argv) {
         sh("chmod u+w '%s'; cd '%s' && find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +", dst, dst);
     }
     add_mount(src, dst, type);
+    return 0;
+}
+
+/* One file reaches the disk by itself.  As on vfat that does not include the
+ * name of a new one: the folder is only written back by sync. */
+static void write_through(int fd) {
+    char path[PATH_MAX] = "", top[PATH_MAX], disk[PATH_MAX + 800], mode[32], c[700];
+#ifdef __APPLE__
+    if (fcntl(fd, F_GETPATH, path) != 0) return;
+#else
+    char link[64];
+    snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+    ssize_t n = readlink(link, path, sizeof path - 1);
+    if (n < 0) return;
+    path[n] = 0;
+#endif
+    snprintf(c, sizeof c, "%s/contents", R);
+    if (!mounted(c) || !realpath(c, top) || strncmp(path, top, strlen(top)) != 0) return;
+    get(wpath("p29mode"), mode, sizeof mode);
+    if (strcmp(mode, "rw") != 0) return;
+    int lock = open(wpath("writeback.lock"), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    flock(lock, LOCK_EX);
+    snprintf(disk, sizeof disk, "%s/disk/p29%s", W, path + strlen(top));
+    if (access(disk, F_OK) == 0) sh("cp '%s' '%s.part' && mv '%s.part' '%s'", path, disk, disk, disk);
+    close(lock);
+}
+
+static int do_dd(int argc, char **argv) {
+    const char *in = NULL;
+    long bs = 512, count = -1, skip = 0;
+    int save = 0;
+    for (int i = 1; i < argc; i++) {
+        if (!strncmp(argv[i], "if=", 3)) in = argv[i] + 3;
+        else if (!strncmp(argv[i], "bs=", 3)) bs = atol(argv[i] + 3);
+        else if (!strncmp(argv[i], "count=", 6)) count = atol(argv[i] + 6);
+        else if (!strncmp(argv[i], "skip=", 5)) skip = atol(argv[i] + 5);
+        else if (!strcmp(argv[i], "conv=fsync") && access(wpath("no-dd-fsync"), F_OK) != 0) save = 1;
+        else return 1;
+    }
+    char *b = malloc((size_t)bs);
+    int fd = in ? open(in, O_RDONLY) : -1;
+    if (!b || fd < 0 || lseek(fd, skip * bs, SEEK_SET) < 0) return 1;
+    for (ssize_t n; count != 0 && (n = read(fd, b, (size_t)bs)) > 0; count--)
+        if (write(1, b, (size_t)n) != n) return 1;
+    if (save) write_through(1);
     return 0;
 }
 
@@ -542,7 +593,7 @@ static int play_bootui(void) {
     if (get(wpath(name), words, sizeof words) != 0) get(wpath("bootui"), words, sizeof words);
     snprintf(contents, sizeof contents, "%s/contents", R);
     event("bootui start");
-    int beat = 0, init = get_int(wpath("initpid"), 0);
+    int beat = 0, refused = 0, init = get_int(wpath("initpid"), 0);
     /* Tells the test that the process watching PID 1 was really running. */
     struct proc ps[MAXP];
     int nps = session(ps, MAXP), dog = get_int(wpath("r/tmp/watchdog.pid"), 0);
@@ -571,11 +622,21 @@ static int play_bootui(void) {
             signal(SIGSEGV, SIG_DFL);
             raise(SIGSEGV);
         } else if (!strcmp(w, "ums-on")) {
-            unlink(wpath("r/tmp/marker.ok"));
             put(wpath("r/tmp/bootui.ums"), "w", "on\n");
+            /* init is using /contents: wait 12 s, then do without UMS. */
+            for (int n = 0; n < 120 && access(wpath("r/tmp/init.contents"), F_OK) == 0; n++) fsleep(0.1);
+            if (access(wpath("r/tmp/init.contents"), F_OK) == 0) {
+                unlink(wpath("r/tmp/bootui.ums"));
+                event("ums refused");
+                refused = 1;
+                continue;
+            }
+            unlink(wpath("r/tmp/marker.ok"));
             umount_one(contents);
             usb_share();
             event("ums on");
+        } else if (refused && !strncmp(w, "ums-", 4)) {
+            if (!strcmp(w, "ums-stopping")) ARG();
         } else if (!strcmp(w, "ums-stopping")) {
             put(wpath("r/tmp/bootui.ums"), "w", "stopping\n");
             event("ums stopping");
@@ -729,6 +790,7 @@ static int applet(int argc, char **argv) {
     char tgt[300];
     snprintf(tgt, sizeof tgt, "%s", last_arg(argc, argv));
     if (!strcmp(a, "sh") || !strcmp(a, "ash")) {
+        if (argc > 2 && strstr(argv[1], "/bootlog.sh")) event("bootlog %s", argv[2]);
         /* FAKE_SH is the shell under test, possibly "busybox ash". */
         char *s = strdup(getenv("FAKE_SH") ? getenv("FAKE_SH") : "/bin/sh"), *nv[64];
         int n = 0;
@@ -801,6 +863,7 @@ static int applet(int argc, char **argv) {
     if (!strcmp(a, "sync")) { writeback(); return 0; }
     if (!strcmp(a, "insmod")) {
         event("loaded %s", tgt);
+        put(wpath("run/dmesg"), "a", "<6>[    3.000000] %s: probe\n", tgt);
         return 0;
     }
     if (!strcmp(a, "mknod")) {
@@ -840,11 +903,30 @@ static int applet(int argc, char **argv) {
         forever();
     }
     if (!strcmp(a, "dmesg")) {
+        char more[1300];
+        snprintf(more, sizeof more, "%s", wpath("run/dmesg"));
+        if (access(wpath("run/wrapped"), F_OK) == 0) return sh("cat '%s'", more) != 0;
         /* The authors' key log greps for "key" and so catches this line. */
         puts("<5>[    0.000000] Kernel command line: androidboot.serialno=TESTUNIT0123 "
              "androidboot.bootreason=power_key");
         puts("<6>[    1.000000] wm_key: probe");
         puts("<6>[    2.000000] key store: unit TESTUNIT0123"); /* not called a serial number */
+        puts("<6>[    2.100000] wlan0: address 02:00:5e:10:0a:fF, gateway 192.0.2.17, 2001:db8::17");
+        fflush(stdout);
+        sh("cat '%s' 2>/dev/null", more);
+        return 0;
+    }
+    if (!strcmp(a, "dd")) {
+        if (access(wpath("no-dd"), F_OK) != 0) return do_dd(argc, argv);
+        fprintf(stderr, "dd: applet not found\n");
+        return 127;
+    }
+    if (!strcmp(a, "df")) { /* breaks the line after a long name, as busybox does */
+        char mode[32];
+        get(wpath("p29mode"), mode, sizeof mode);
+        printf("Filesystem           1K-blocks      Used Available Use%% Mounted on\n"
+               "/dev/block/mmcblk0p29\n                      15000000   5000000 %9d  34%% %s\n",
+               !strcmp(mode, "full") ? 0 : get_int(wpath("free"), 1000000), vis(argv[argc - 1]));
         return 0;
     }
     if (!strcmp(a, "lsmod")) return 0;
