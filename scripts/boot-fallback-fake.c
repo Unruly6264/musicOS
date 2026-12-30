@@ -19,8 +19,11 @@
  *   mounts      simulated /proc/mounts     events      what happened, in order
  *   faults      "BOOTS APPLET TARGET NTH ACTION", '*' matches anything, NTH "3+"
  *               the third call and all after it; ACTION is hang, fail, ignore,
- *               lateN: fails until N seconds after the first such call, or
- *               slowN: works, but takes N seconds
+ *               lateN: fails until N seconds after the first such call,
+ *               slowN: works, but takes N seconds, or until:EVENT: works, but
+ *               only once events has such a line in this boot, which may go
+ *               on after EVENT; '_' stands for a space.  That is for what has
+ *               to come in a certain order however slow the computer is
  *   p29mode     rw, ro, noentry, lossy or full
  *   free        KiB free on p29, if not plenty
  *   no-dd, no-dd-fsync    busybox without dd, or without its conv=fsync
@@ -647,7 +650,7 @@ static int too_early(const char *key, int seconds) {
 
 /* Returns the action for this call or NULL.  Counts calls per boot. */
 static const char *fault(const char *applet, const char *target) {
-    static char act[32];
+    static char act[100];
     char l[400], b[32], a[32], t[200], nth[16], cnt[1200];
     char key[200];
     snprintf(key, sizeof key, "count.%s.%s", applet, target);
@@ -658,7 +661,7 @@ static const char *fault(const char *applet, const char *target) {
     FILE *f = fopen(wpath("faults"), "r");
     const char *boot = getenv("FAKE_BOOT") ? getenv("FAKE_BOOT") : "0";
     while (f && !hit && fgets(l, sizeof l, f)) {
-        if (sscanf(l, "%31s %31s %199s %15s %31s", b, a, t, nth, act) != 5) continue;
+        if (sscanf(l, "%31s %31s %199s %15s %99s", b, a, t, nth, act) != 5) continue;
         hit = (!strcmp(b, "*") || !strcmp(b, boot)) && !strcmp(a, applet) &&
               (!strcmp(t, "*") || !strcmp(t, target)) &&
               (!strcmp(nth, "*") || atoi(nth) == n || (strchr(nth, '+') && n > atoi(nth)));
@@ -666,6 +669,19 @@ static const char *fault(const char *applet, const char *target) {
     if (f) fclose(f);
     if (hit && !strncmp(act, "late", 4)) return too_early(key, atoi(act + 4)) ? "fail" : NULL;
     return hit ? act : NULL;
+}
+
+static void wait_for_event(const char *what) {
+    char want[120], l[1500];
+    snprintf(want, sizeof want, "%s %s", getenv("FAKE_BOOT") ? getenv("FAKE_BOOT") : "?", what);
+    for (char *p = want; *p; p++) if (*p == '_') *p = ' ';
+    for (;; usleep(5000)) {
+        FILE *f = fopen(wpath("events"), "r");
+        int seen = 0;
+        while (f && !seen && fgets(l, sizeof l, f)) seen = !strncmp(l, want, strlen(want));
+        if (f) fclose(f);
+        if (seen) return;
+    }
 }
 
 /* --- parts played by other programs ----------------------------------------- */
@@ -973,6 +989,7 @@ static int applet(int argc, char **argv) {
         if (act && !strcmp(act, "fail")) return 1;
         if (act && !strcmp(act, "ignore")) return 0;
         if (act && !strncmp(act, "slow", 4)) fsleep(atof(act + 4));
+        if (act && !strncmp(act, "until:", 6)) wait_for_event(act + 6);
     }
     if (n_umount) {
         int rc = 0;

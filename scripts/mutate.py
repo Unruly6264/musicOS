@@ -97,8 +97,9 @@ def commands(kind, cases):
     fake = [MAKE, "-C", "player", "DEVICE=a55"] + make_flags(libraries=False)
     ui, daemon = (player + ["trial-ui-test"], ".", {}), (player + ["trial-test"], ".", {})
     if kind in ("sh", "trial"):
-        every = [([start, "a55" if kind == "sh" else "trial"], ".", {})]
-        return ([([start, "a55"], ".", {"BOOT_TEST_CASES": cases})] if cases else []) + every
+        # A second try could hide the mistake.
+        every = [([start, "a55" if kind == "sh" else "trial"], ".", {"BOOT_TEST_AGAIN": "0"})]
+        return ([([start, "a55"], ".", {"BOOT_TEST_CASES": cases, "BOOT_TEST_AGAIN": "0"})] if cases else []) + every
     return {
         "build": [(["scripts/boot-unchanged-test.sh", "a55"], ".", {})],
         "profile": [(["scripts/device-profile-test.sh"], ".", {})],
@@ -183,7 +184,14 @@ def run(tree, kind, command, log):
         return BROKEN, "exit code %d without a FAIL line, see %s" % (rc, log)
     if FINISHED[kind] not in text:
         return BROKEN, "no summary, see " + log
-    return MISSED, ""
+    again = re.search(r"^passed only at the second try.*", text, re.M)
+    return MISSED, again.group() if again else ""
+
+
+def complaints(log):
+    """Everything the tests said, except for what was fine."""
+    with open(log, errors="replace") as f:
+        return "".join(line for line in f if not line.startswith("ok "))
 
 
 def attempt(tree, kind, runs, log):
@@ -398,8 +406,13 @@ def main():
             cases = "|".join(sorted({m.cases for m in todo if m.kind == kind and m.cases}))
             log = os.path.join(logs, "000-%s.log" % kind)
             runs = commands(kind, cases)[:1] if cases else commands(kind, None)
+            if kind in ("sh", "trial"):  # as without --mutate: what fails is tried once more
+                runs = [(argv, folder, dict(extra, BOOT_TEST_AGAIN="1")) for argv, folder, extra in runs]
             result, detail = with_tree(lambda tree: attempt(tree, kind, runs, log))
             say("without a mistake, %s: %s (%d s) %s" % (kind, "passes" if result == MISSED else "FAILS", time.time() - t, detail))
+            if result != MISSED:
+                with print_lock:
+                    print(complaints(log), flush=True)
             return result == MISSED
 
         def job(i, m):
