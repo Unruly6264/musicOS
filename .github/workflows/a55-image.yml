@@ -1,0 +1,164 @@
+name: NW-A55 Image
+
+# Builds the NW-A55 system.  The image never leaves the runner: no artifact, no
+# release, no cache entry, only text about it.  What is cached is the base,
+# compiler and libraries without the player.
+#
+# So far: the base, and whether it can be used again.  The image comes next.
+
+on:
+  push:
+    branches: [nw-a55]
+    paths:
+      - '.github/workflows/a55-image.yml'
+      - '.github/workflows/rootfs-base.yml'
+      - '.github/docker/br2-base.Dockerfile'
+      - 'br2-external/**'
+      - 'player/**'
+      - 'webd/**'
+      - 'webui/**'
+      - 'initramfs/root-a55/**'
+      - 'scripts/a55-ci-base.sh'
+      - 'scripts/buildroot.sh'
+
+# Not cancelled by the next push, or the base would never be finished.
+concurrency:
+  group: a55-image-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  base:
+    name: Base (compiler and libraries)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350 # GitHub stops at 360
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+      cached: ${{ steps.look.outputs.cache-hit }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Look for device dumps, vendor files and keys
+        run: python3 scripts/guard-private-files.py --tree HEAD
+
+      - name: Key of the base
+        id: key
+        run: |
+          key=$(scripts/a55-ci-base.sh key)
+          echo "key=$key" | tee -a "$GITHUB_OUTPUT"
+
+      # Exactly this key or a new base, nothing similar.
+      - name: Look for the base
+        id: look
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/a55-base
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+
+      - name: Free disk space
+        if: ${{ steps.look.outputs.cache-hit != 'true' }}
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+
+      # Similar is good enough here: Buildroot checks the sum of every file.
+      - name: Restore downloaded sources
+        if: ${{ steps.look.outputs.cache-hit != 'true' }}
+        id: sources
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/dl
+            build/download
+          key: a55-sources-${{ steps.key.outputs.key }}
+          restore-keys: a55-sources-
+
+      - name: Build and check the base
+        if: ${{ steps.look.outputs.cache-hit != 'true' }}
+        run: |
+          scripts/a55-ci-base.sh build
+          df -h /
+
+      # At once: whatever fails after this, the base stays.
+      - name: Save the base
+        if: ${{ steps.look.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/a55-base
+          key: ${{ steps.key.outputs.key }}
+
+      - name: Save downloaded sources
+        if: ${{ steps.look.outputs.cache-hit != 'true' && steps.sources.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/dl
+            build/download
+          key: a55-sources-${{ steps.key.outputs.key }}
+
+  image:
+    name: Image (so far only the base again)
+    needs: base
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+
+      - name: Restore the base
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/a55-base
+          key: ${{ needs.base.outputs.key }}
+          fail-on-cache-miss: true
+
+      - name: Is it the base of this commit?
+        run: |
+          rm -f build/a55-base/info.txt
+          scripts/a55-ci-base.sh check
+          df -h /
+
+      - name: Report
+        env:
+          KEY: ${{ needs.base.outputs.key }}
+          CACHED: ${{ needs.base.outputs.cached }}
+        run: |
+          info=build/a55-base/info.txt
+          commit=$(git rev-parse HEAD)
+          changes=$(git status --porcelain)
+          [ -z "$changes" ] || { echo "::error::the tree was changed: $changes"; exit 1; }
+          [ "$commit" = "$GITHUB_SHA" ]
+          [ "$(sed -n 's/^key=//p' $info)" = "$KEY" ]
+          for name in built commit container buildroot legal-info; do
+            grep -q "^$name=." $info || { echo "::error::the base does not say: $name"; exit 1; }
+          done
+          ! grep -qx legal-info=failed $info || echo "::warning::license texts of the base are incomplete"
+          {
+            echo '```'
+            echo "commit=$commit"
+            echo "tree=clean"
+            echo "base from the cache: $([ "$CACHED" = true ] && echo yes || echo no, built in this run)"
+            echo "size of the base: $(stat -c %s build/a55-base/base.tar.zst) bytes"
+            echo "--- the base"
+            cat $info
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"

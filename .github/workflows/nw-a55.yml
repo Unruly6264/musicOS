@@ -75,6 +75,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: ./scripts/guard-private-files-test.sh
 
+      # What a55-image.yml builds on; that workflow itself takes up to 2 hours.
+      - name: Base of the image
+        if: ${{ !cancelled() }}
+        run: ./scripts/a55-ci-base-test.sh
+
   test:
     name: C tests (${{ matrix.device }})
     needs: guard
