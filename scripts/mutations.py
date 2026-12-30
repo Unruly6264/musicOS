@@ -618,6 +618,18 @@ in_file("br2-external/board/musicos/post-build.sh", "profile", mistakes=[
     mistake("lists checked for the others instead of NW-A55", "if [ \"$DEVICE\" = \"a55\" ] && ! python3", "if [ \"$DEVICE\" != \"a55\" ] && ! python3"),
 ])
 
+in_file("br2-external/board/musicos/post-build.sh", "profile", mistakes=[
+    mistake("to be installed unless told otherwise", "${MUSICOS_A55_INSTALL:-no}", "${MUSICOS_A55_INSTALL:-yes}"),
+    mistake("always to be installed", "INSTALL=\"${MUSICOS_A55_INSTALL:-no}\"", "INSTALL=yes"),
+    mistake("never to be installed", "INSTALL=\"${MUSICOS_A55_INSTALL:-no}\"", "INSTALL=no"),
+    mistake("any value goes into the image", "\t\tyes|no) ;;\n", "\t\t*) ;;\n"),
+    mistake("wrong value does not stop the image", "(got '$INSTALL')\" >&2\n\t\t\texit 1\n", "(got '$INSTALL')\" >&2\n"),
+    mistake("ZX300A and WM1A marked too", "INSTALL=\nif [ \"$DEVICE\" = \"a55\" ]; then", "INSTALL=\nif true; then"),
+    mistake("mark not in the image", "[ -z \"$INSTALL\" ] || echo \"install=$INSTALL\" >> \"$TARGET_DIR/etc/musicos-release\"\n", ""),
+    mistake("mark twice in the image", "|| echo \"install=$INSTALL\" >> \"$TARGET_DIR/etc", "|| printf 'install=%s\\n' $INSTALL $INSTALL >> \"$TARGET_DIR/etc"),
+    mistake("mark not in the manifest", "\t\t[ -z \"$INSTALL\" ] || echo \"install=$INSTALL\"\n", ""),
+])
+
 # ov_1291_cew.tbl and tc_1291.tbl, the approved ones; ov_1291.tbl, the louder one, is not.
 CEW_SUM = "b298b76752a2bc194bb13fa37953e493c1647bfc00451b387a7490711df530c5"
 TONE_SUM = "3dfd8d0c30624b2cb9be81699c4fbe717fb2454ea8f7b83839a411ce90971ff7"

@@ -117,6 +117,7 @@ no_radio()  { for s in $RADIO; do [ ! -e "$T/target/etc/init.d/$s" ] || return 1
 for d in zx300a wm1a; do
 	check "$d: post-build passes"      post_build $d
 	check "$d: device recorded"        release "device=$d"
+	check "$d: no word about installing" not grep -q install= "$T/target/etc/musicos-release"
 	check "$d: radio services kept"    all_radio
 	all_sound() { for f in $SOUND; do [ -x "$T/target/$f" ] || return 1; done; }
 	check "$d: sound programs kept"    all_sound
@@ -181,6 +182,36 @@ check "a55: post-build passes"         post_build a55
 check "a55: post-build says so"        grep -q '^post-build: musicOS rootfs .* ready$' "$T/log"
 check "a55: device recorded"           release "device=a55"
 check "a55: board recorded"            release "board=NW-A55 (MT8590)"
+# Not to be put on a player: one line device= and one install= in the image and in
+# the manifest, also when the target tree is used again.
+entries() { # entries FILE DEVICE [yes|no]: exactly these
+	[ "$(grep -E '(device|install)=' "$1")" = "device=$2${3:+
+install=$3}" ]
+}
+marked() { # marked DEVICE [yes|no]
+	rm -f "$T/info"
+	for again in 1 2; do
+		DEVICE=$1 MUSICOS_BUILD_INFO=$T/info "$ROOT/br2-external/board/musicos/post-build.sh" "$T/target" >"$T/log" 2>&1 &&
+			entries "$T/target/etc/musicos-release" "$@" && entries "$T/info" "$@" || return 1
+	done
+}
+allowed() { fake_target; (export MUSICOS_A55_INSTALL="$1"; shift; marked "$@"); }
+refused() { # refused VALUE
+	fake_target
+	! MUSICOS_A55_INSTALL=$1 DEVICE=a55 "$ROOT/br2-external/board/musicos/post-build.sh" "$T/target" >"$T/log" 2>&1 &&
+		grep -q '^post-build: MUSICOS_A55_INSTALL must be yes or no' "$T/log"
+}
+check "a55: not to be installed"       marked a55 no
+check "a55: the same with an empty variable" allowed "" a55 no
+check "a55: to be installed only if asked for" allowed yes a55 yes
+for v in 1 YES "yes no"; do check "a55: MUSICOS_A55_INSTALL=$v is an error" refused "$v"; done
+for d in zx300a wm1a; do check "$d: the variable changes nothing" allowed yes $d; done
+nobody_asks() { # only post-build.sh, this test and its deliberate mistakes know the name
+	[ "$(cd "$ROOT" && grep -rlF MUSICOS_A55_INSTALL .github br2-external scripts initramfs tools --exclude-dir=__pycache__ | LC_ALL=C sort | tr '\n' ' ')" = \
+		"br2-external/board/musicos/post-build.sh scripts/device-profile-test.sh scripts/mutations.py " ]
+}
+check "a55: no workflow or script asks for it" nobody_asks
+post_build a55
 check "a55: radio and EQ services gone" no_radio
 check "a55: other services kept"       test -x "$T/target/etc/init.d/S90musicosd"
 check "a55: trial start is the first service" first_service S00a55-trial

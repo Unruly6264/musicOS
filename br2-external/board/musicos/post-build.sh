@@ -24,6 +24,20 @@ case "$DEVICE" in
 		;;
 esac
 
+# NW-A55: may this image be put on a player?  No, unless whoever builds it says
+# so; nothing in this repository does.  start-musicos.sh is to refuse the others.
+INSTALL=
+if [ "$DEVICE" = "a55" ]; then
+	INSTALL="${MUSICOS_A55_INSTALL:-no}"
+	case "$INSTALL" in
+		yes|no) ;;
+		*)
+			echo "post-build: MUSICOS_A55_INSTALL must be yes or no (got '$INSTALL')" >&2
+			exit 1
+			;;
+	esac
+fi
+
 # --- release identity -----------------------------------------------------
 GIT_REV="$(git -C "$MUSICOS_DIR" describe --always --dirty 2>/dev/null || echo unknown)"
 cat > "$TARGET_DIR/etc/musicos-release" <<EOF
@@ -33,6 +47,7 @@ device=$DEVICE
 buildroot=$BR_VERSION
 git=$GIT_REV
 EOF
+[ -z "$INSTALL" ] || echo "install=$INSTALL" >> "$TARGET_DIR/etc/musicos-release"
 
 
 
@@ -101,6 +116,7 @@ if [ -n "$BUILD_INFO" ]; then
 		echo "board=$BOARD_NAME"
 		echo "buildroot=$BR_VERSION"
 		echo "git=$GIT_REV"
+		[ -z "$INSTALL" ] || echo "install=$INSTALL"
 		for b in musicosd musicos-airplayd musicos-launcher musicos-shell musicos-ui-classic musicos-ctl musicos-webd; do
 				[ -x "$TARGET_DIR/usr/bin/$b" ] || continue
 				printf '%s=%s\n' "$b" \
