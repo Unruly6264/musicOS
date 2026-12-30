@@ -5,6 +5,11 @@ that fits nothing.  The programs are put together here, byte by byte.
 
 With arm-linux-gnueabihf-gcc also real ones, in ARM and Thumb code.  Without it
 that part fails, except on a Mac, where it is left out.
+
+Known limit: a part of the deliberate mistakes in mutations.py for these two
+files goes unnoticed, most of them rare forms of Thumb instructions in arm_elf.py.
+The check is a help to find programs that cannot work, not a proof that the
+others do: that takes the player itself.
 """
 import os
 import shutil
@@ -98,6 +103,7 @@ def test_code():
             ("mov", (0xe3a070f8, svc), [{248}]),
             ("mov, turned", (0xe3a07d06, svc), [{384}]),
             ("movw", (0xe300718d, svc), [{397}]),
+            ("movw, all 16 bits", (0xe301718d, svc), [{0x118d}]),
             ("mvn", (0xe3e07000, svc), [{0xffffffff}]),
             ("constant after the code", (0xe59f7000, svc, 397), [{397}]),
             ("constant before the code", (397, 0xe51f700c, svc), [{397}]),
@@ -136,6 +142,7 @@ def test_code():
     for label, code, expected in (
             ("movs", (0x27f8, svc), [{248}]),
             ("movw", (0xf240, 0x178d, svc), [{397}]),
+            ("movw, all 16 bits", (0xf641, 0x178d, svc), [{0x198d}]),
             ("mov.w", (0xf44f, 0x77c0, svc), [{384}]),
             ("constant after the code", (0x4f00, svc, 397, 0), [{397}]),
             ("wide, constant after the code", (0xf8df, 0x7004, svc, 0, 397, 0), [{397}]),
@@ -171,6 +178,14 @@ def test_code():
             ("not imported", words(0xe300018d, arm_call(4, 1)), dict(imports=("read", "other"), plt=("read", "other")), [])):
         got = numbers(text, **options)
         check("syscall(): " + label, got == expected, "%s, not %s" % (got, expected))
+
+    # Calls to a place further on; the stubs of make() are all before the code.
+    class Code:
+        addr = 0x20000
+    for label, low, step in (("near", 0xf804, 8), ("4 MB", 0xf000, 0x400000), ("8 MB", 0xd800, 0x800000)):
+        Code.data = halves(0xbf00, 0xf000, low)
+        got = arm_elf.Elf._thumb_calls(Code, {Code.addr + 2 + 4 + step})
+        check("Thumb: bl forward, " + label, got == [2], got)
 
 
 def test_file():
@@ -267,6 +282,12 @@ def test_check():
            where + "statx is newer than 3.10 (syscall() 397 at 0x14004)")
     errors("first new number", own(text=words(0xe300717c, 0xef000000)), where + "sched_setattr is")
     errors("number without a name", own(text=words(0xe3007320, 0xef000000)), where + "number 800 is")
+    # As in arch/arm/tools/syscall.tbl of Linux.
+    for n, name in ((403, "clock_gettime64"), (414, "ppoll_time64"), (422, "futex_time64"), (424, "pidfd_send_signal"),
+                    (435, "clone3"), (439, "faccessat2"), (452, "fchmodat2")):
+        errors("number %d" % n, own(text=words(0xe3007000 | n, 0xef000000)), where + name + " is newer than 3.10 (svc %d " % n)
+    _, _, report = run(dict(OURS, **own(text=words(0x1300718d, 0xef000000))), "")
+    check("a number or something else: not determined", "calls: 0 known, 1 not determined, 0 perhaps, newer: statx" in report, report)
     errors("two", own(text=number, imports=("getrandom",)), where + "statx is", where + "getrandom is")
     for label, options in (("last old number", dict(text=words(0xe300717b, 0xef000000))),
                            ("private call of ARM", dict(text=words(0xe3a0780f, 0xe59f7000, 0xef000000, 0xf0002))),
@@ -290,6 +311,15 @@ def test_check():
     part = report.split("--- others that")[1]
     check("other program that a script starts, and its library", "NW-A55 starts" in part and "/usr/bin/other " in part and
           "/usr/lib/libz.so.1.3 " in part, report)
+
+    def is_started(label, files):
+        _, _, report = run(dict(OURS, **files, **other(text=number)), "")
+        check("started: " + label, "/usr/bin/other " in report.split("--- others that")[1], report)
+    for path in ("/usr/bin/tool", "/usr/lib/musicos/tool", "/etc/tool"):
+        is_started("by the script " + path, {path: ("musicOS", b"#!/bin/sh\nexec /usr/bin/other\n")})
+    _, _, report = run({"/usr/bin/musicosd": ("musicos-player", make(needed=("libz.so.1",))),
+                        "/usr/lib/libz.so.1": ("zlib", make(imports=("statx",), interp=False))}, "")
+    check("started: a library of our program", "/usr/lib/libz.so.1 " in report.split("--- others that")[1], report)
 
     fits = own(imports=("getrandom",))
     rc, said, report = run(dict(OURS, **fits), "musicos-ctl | getrandom" + WHERE)
