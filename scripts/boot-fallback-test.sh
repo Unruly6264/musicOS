@@ -1237,8 +1237,10 @@ c_svc_no_gid() { # S00musicos could only mount it in another way: the next servi
 	check "S00b-a55log, /contents without the group: mounted" grep -q '^2 mount /contents rw,umask=0000' "$W/events"
 	check "S00b-a55log, /contents without the group: is in the log" grep -q 'musicos: S15nvp$' "$LD/0001/stage.txt"
 }
-c_svc_slow_write() { # what happens meanwhile is noted all the same
-	svc_world; fault "2 dd conv=fsync 1 slow15"; for i in S15nvp S17dac S90musicosd; do service $i "$LOOKED"; done; svc 60
+c_svc_slow_write() { # what happens meanwhile is noted all the same: it ends only after the loop has gone on for three services
+	svc_world; fault "2 dd conv=fsync 1 until:note_third"; for i in S15nvp S17dac; do service $i "$LOOKED"; done
+	service S90musicosd "$LOOKED"'; $BB note third'; svc 60
+	check "S00b-a55log, slow write: the loop goes on meanwhile" grep -q '^2 note third' "$W/events"
 	check "S00b-a55log, slow write: every service has its stage" [ "$(stages_but S00musicos)" = \
 		"musicos: S15nvp|musicos: S17dac|musicos: S90musicosd|musicos: services done|" ] || cat "$LD/0001/stage.txt"
 }
@@ -1380,8 +1382,8 @@ c_svc_dd_hangs() {
 	check "S00b-a55log, a write hangs: no other one" [ "$(writes)" = 2 ]
 	check "S00b-a55log, a write hangs: no other job" [ "$(grep -c '^2 df' "$W/events")" -le 2 ]
 }
-c_svc_trial_end() {
-	svc_world; service S15nvp '( $BB sleep 12; echo 6 > /run/trial-boot.left; '"$JOB_OVER"'; $BB note end; echo 5 > /run/trial-boot.left; $BB sleep 2; echo 1 > /run/trial-boot.left; $BB sleep 45; $BB note ok; echo ok > /run/trial-boot.ok ) &'
+c_svc_trial_end() { # with 6 s left there is one more sign of life, begun after the job with the last stage was over
+	svc_world; service S15nvp "( $(logged stage.txt "musicos: S90musicosd"); $JOB_OVER"'; echo 6 > /run/trial-boot.left; '"$JOB_OVER"'; $BB note end; echo 5 > /run/trial-boot.left; $BB sleep 2; echo 1 > /run/trial-boot.left; $BB sleep 45; $BB note ok; echo ok > /run/trial-boot.ok ) &'
 	service S90musicosd '$BB sleep 9999'; svc 50
 	check "S00b-a55log, 5 minutes over: last line" [ "$(tail -n 1 "$LD/0001/stage.txt")" = "12.34 END trial timeout" ]
 	check "S00b-a55log, 5 minutes over: nothing big left in memory" [ -z "$(cd "$R/dev/musicos-log" && ls | grep -E '^(dmesg|new|whole|sizes|cut)$')" ]

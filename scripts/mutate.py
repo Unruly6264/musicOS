@@ -27,7 +27,11 @@ Mac: Homebrew with make, pkg-config and the libraries, scripts/mac-shim stands i
 for the Linux headers.  If taglib is somewhere else, PKG_CONFIG_PATH.
 Do not run other start tests meanwhile: they measure time.
 
-Exit code 0: tests pass without a mistake and every mistake was noticed.
+"wrong cases": noticed, but only by all the start tests, which takes ten minutes,
+and not by the cases named in mutations.py.  Correct the test or the entry.
+
+Exit code 0: tests pass without a mistake and every mistake was noticed, by its
+own cases if it names some.
 """
 import argparse
 import hashlib
@@ -59,7 +63,7 @@ PLAYER = ("state", "storage", "pages", "rpc", "ui", "daemon", "launcher")
 FINISHED = {"sh": "boot-fallback-test, a55", "trial": "boot-fallback-test, a55", "build": "boot-unchanged-test, a55",
             "profile": " passed, ", "table": "dac-table-test: ", "menu": "passed,", "ums": "ums_test: ",
             "state": "checks, ", "storage": "checks, ", "guard": "dac_guard_test: ", "out": "out_guard_test: ", "audio": "audio_guard_test: ", "source": "dac-source-check: ", "pages": "wireless_ui_test: ", "classic": "classic_settings_test: ", "jack": "jack_test: ", "rpc": "rpc_test: ", "ui": "checks, ", "daemon": "checks, ", "launcher": "launcher_test: "}
-NOTICED, MISSED, SLOW, BROKEN, SKIPPED = "noticed", "NOT NOTICED", "TIME LIMIT", "NO RESULT", "not done"
+NOTICED, WRONG, MISSED, SLOW, BROKEN, SKIPPED = "noticed", "wrong cases", "NOT NOTICED", "TIME LIMIT", "NO RESULT", "not done"
 
 print_lock = threading.Lock()
 running, running_lock = set(), threading.Lock()
@@ -204,7 +208,7 @@ def attempt(tree, kind, runs, log):
         result = run(tree, kind, command, log)
         if result[0] != MISSED:
             if i and kind in ("sh", "trial"):  # these also fail when the computer stalls
-                result = result[0], "ONLY BY ALL CASES, look at the log: " + result[1]
+                result = WRONG if result[0] == NOTICED else result[0], "ONLY BY ALL CASES, look at the log: " + result[1]
             break
     return result
 
@@ -383,7 +387,7 @@ def main():
         f.write(str(os.getpid()))
     os.chmod(work, 0o755)  # as root the start tests run as another user
     begin = time.time()
-    count = dict.fromkeys((NOTICED, MISSED, SLOW, BROKEN, SKIPPED), 0)
+    count = dict.fromkeys((NOTICED, WRONG, MISSED, SLOW, BROKEN, SKIPPED), 0)
     stopping = threading.Event()
     say("%d mistakes, %d at a time" % (len(todo), args.jobs))
     try:
