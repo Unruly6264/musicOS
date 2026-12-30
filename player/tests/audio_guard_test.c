@@ -877,6 +877,7 @@ int main(int argc, char **argv) {
     run("mix threads", c_mix_threads, FRESH);
     run("suspend, paused", c_suspend_paused, FRESH);
     run("suspend, refused", c_suspend_refused, FRESH);
+    run("suspend, a sound on its way", c_suspend_sound, FRESH);
     run("suspend, unnoticed", c_suspend_unnoticed, FRESH);
     run("suspend, unnoticed, the PCM does not tell", c_suspend_untold, FRESH);
     run("after a crash", c_after_crash, FRESH);

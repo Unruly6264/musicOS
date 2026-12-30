@@ -244,7 +244,7 @@ static inline void drain(void) {
 /* ---- main ---------------------------------------------------------------- */
 /* A test may do more, but calls watch() too. */
 static void (*g_watch)(const char *what, const char *name, long value) = watch;
-enum { FRESH, KEEP };
+enum { FRESH, KEEP, ENOUGH = 20 };
 static const char *g_only;      /* first argument: only this case */
 /* fork() of a program with threads sometimes never returns under ThreadSanitizer
  * on a Mac: it holds a lock of the sanitizer and waits for one of the C library
@@ -261,6 +261,10 @@ static const char *g_only;      /* first argument: only this case */
 static inline void run(const char *name, void (*fn)(void), int keep) {
     int st = 0, chances = HANGS_BY_ITSELF && keep == FRESH ? 2 : 1;
     if (g_only && strcmp(g_only, name)) return;
+    if (atomic_load(&g->failed) >= ENOUGH) {    /* waiting for each of them takes long */
+        printf("%s: left out, too much is wrong already\n", name);
+        return;
+    }
     g_case = name;
 again:
     if (keep == FRESH) files_fresh();

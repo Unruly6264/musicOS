@@ -89,6 +89,33 @@ static void c_good(void) {
     CHECK(dac_guard_unmute() == -1 && silent());
 }
 
+/* The codec is awake, set up and has its tables, but nobody prepared it. */
+static void c_not_prepared(void) {
+    CHECK(play() == 0);
+    stop();
+    int before = g_headphone;
+    CHECK(snd_pcm_open(&g_pcm, DAC_GUARD_PCM, SND_PCM_STREAM_PLAYBACK, 0) == 0);
+    CHECK(fake_value("standby") == 0 && settings_good() && tables_good());
+    CHECK(dac_guard_unmute() == -1 && silent() && g_headphone == before);
+    stop();
+    PLAYS();
+}
+
+/* A control that is gone when the output is to be switched on is not right. */
+static void c_control_goes(void) {
+    static const char *const k[] = { "standby", "l balance volume", "playback latency", "master volume" };
+    for (int i = 0; i < 4; i++) {
+        int before = g_headphone;
+        CHECK(dac_guard_prepare() == 0);
+        CHECK(snd_pcm_open(&g_pcm, DAC_GUARD_PCM, SND_PCM_STREAM_PLAYBACK, 0) == 0);
+        fake_control(k[i])->missing = 1;
+        CHECK(dac_guard_unmute() == -1 && silent() && g_headphone == before);
+        fake_control(k[i])->missing = 0;
+        stop();
+        PLAYS();
+    }
+}
+
 static void c_no_ovt(void) { unlink(OVT); REFUSED(1); CHECK(untouched() && because("volume table")); }
 static void c_no_tct(void) { unlink(TCT); REFUSED(1); CHECK(untouched() && because("tone table")); }
 
@@ -703,8 +730,18 @@ static void c_sha256(void) {
 static atomic_int g_asked;
 static char g_first[64];
 static int g_nap;               /* it falls asleep at this write, from 1 */
+static int g_error, g_drop;     /* this write fails; the driver drops the mute then */
+static int g_handles;           /* opened */
+static struct fake_control *g_broken;
 static void watch_first(const char *what, const char *name, long value) {
     atomic_fetch_add(&g_asked, 1);
+    if (!strcmp(what, "ctl")) g_handles++;
+    if (!strcmp(what, "write")) {
+        if (g_broken) g_broken->write_error = 0;
+        g_broken = NULL;
+        if (g_error > 0 && --g_error == 0) (g_broken = fake_control(name))->write_error = 1;
+        if (g_drop > 0 && --g_drop == 0) fake_control("playback mute")->value = 0;
+    }
     if (!strcmp(what, "write") && !g_first[0]) snprintf(g_first, sizeof(g_first), "%s %ld", name, value);
     watch(what, name, value);
     if (!strcmp(what, "write") && g_nap > 0 && --g_nap == 0) fake_control("standby")->value = 1;
@@ -792,6 +829,13 @@ static void c_clock(void) {
         CHECK(!dac_guard_ok());
         stop();
     }
+    /* So little is no sleep. */
+    CHECK(play() == 0);
+    for (int i = 0; i < 4; i++) {
+        fake_clock_set(i & 1 ? -3 : 3);
+        CHECK(dac_guard_ok());
+    }
+    stop();
     /* A kernel whose CLOCK_BOOTTIME counts sleep, and a wall clock that does not. */
     CHECK(play() == 0);
     fake_boottime_works = 1;
@@ -817,6 +861,7 @@ static void c_clock(void) {
  * order never switches the output on.  The driver itself does when it wakes up
  * with "headphone" remembered; then muted and at step 0, once, and off at once. */
 static void c_start(void) {
+    g_handles = 0;
     for (int k = 0; k < 8; k++) {
         int on = k & 1, asleep = (k & 2) != 0, input = (k & 4) != 0;
         for (int fn = 0; fn < 4; fn++) {
@@ -834,6 +879,8 @@ static void c_start(void) {
             if (fn == 3) dac_guard_close();
         }
     }
+    /* The second attempt, with a new handle, is for a codec that was gone. */
+    CHECK(g_handles == 1);
     left(HEADPHONE, 0, 1);
     dac_guard_start();
     PLAYS();
@@ -862,6 +909,32 @@ static void c_nap(void) {
             fake_wake();
             CHECK(fake_value("output device") == 0 && g_headphone == 0);
         }
+    }
+    /* It slept before and wakes up with "headphone"; and one write fails as well.
+     * Then it may say no, but never a wrong yes. */
+    int yes = 0;
+    for (int n = 1; n <= 12; n++) {
+        for (int e = 0; e <= 12; e++) {
+            left(HEADPHONE, 1, 0);
+            fake_watch = watch_first;
+            g_nap = n;
+            g_error = e;
+            int rc = dac_guard_suspend();
+            g_nap = g_error = 0;
+            if (e == 0) CHECK(rc == 0);
+            fake_wake();
+            if (rc == 0) CHECK(fake_value("output device") == 0 && g_headphone == 0);
+            yes += rc == 0;
+        }
+    }
+    CHECK(yes > 12);
+    /* The driver drops the mute by itself: once more, and then it holds. */
+    for (int n = 1; n <= 12; n++) {
+        left(HEADPHONE, 0, 0);
+        fake_watch = watch_first;
+        g_drop = n;
+        CHECK(dac_guard_suspend() == 0 && fake_value("playback mute") == 1);
+        g_drop = 0;
     }
 }
 
@@ -961,6 +1034,48 @@ static void c_start_old_table_ends(void) {
     CHECK(!dac_guard_stuck());
 }
 
+/* Later it writes a table itself, which is not the old one, however late it is.
+ * And the device sleeps before that table is there: it does not count any more. */
+static void c_own_table_later(void) {
+    put(MARK, "", 0);
+    dac_guard_start();
+    unlink(MARK);
+    usleep((DAC_GUARD_TIMEOUT_MS + 200) * 1000);
+    prepare_begin();
+    until_marked();
+    CHECK(!dac_guard_stuck());
+    sleeps(3000, 0);
+    drain();
+    CHECK(prepare_end() == 0 && dac_guard_armed() && !dac_guard_stuck());
+    CHECK(dac_guard_unmute() == -1 && because("slept") && silent());
+    PLAYS();
+}
+
+/* The main loop does not wait while somebody else turns the output off. */
+static void *suspend_thread(void *arg) {
+    CHECK(dac_guard_suspend() == -1);
+    return arg;
+}
+static void c_poll_waits_for_nobody(void) {
+    int in_time = 0;
+    for (int i = 0; i < 3 && !in_time; i++) {   /* the computer may be slow */
+        pthread_t t;
+        CHECK(play() == 0);
+        put(MARK, "", 0);           /* suspend waits for that, up to a fifth of the limit */
+        if (pthread_create(&t, NULL, suspend_thread, NULL) != 0) exit(2);
+        usleep(100000);
+        sleeps(3000, 0);
+        dac_guard_poll();
+        in_time = dac_guard_reason()[0] == 0;   /* suspend has not come to its end */
+        pthread_join(t, NULL);
+        CHECK(because("cannot turn"));
+        unlink(MARK);
+        stop();
+        CHECK(silent());
+    }
+    CHECK(in_time);
+}
+
 /* Turned off with the handle from before it was gone. */
 static void c_card_back(void) {
     CHECK(play() == 0);
@@ -1035,6 +1150,8 @@ int main(int argc, char **argv) {
     rule_begin(argc, argv);
     run("sha256", c_sha256, FRESH);
     run("good tables", c_good, FRESH);
+    run("not prepared", c_not_prepared, FRESH);
+    run("a control goes away", c_control_goes, FRESH);
     run("no volume table", c_no_ovt, FRESH);
     run("no tone table", c_no_tct, FRESH);
     run("wrong tables", c_wrong_table, FRESH);
@@ -1088,6 +1205,11 @@ int main(int argc, char **argv) {
     run("start while it hangs", c_start_old_table, KEEP);
     close(g_reader);
     run("start, the old table ends", c_start_old_table_ends, FRESH);
+    files_fresh();
+    pipe_instead(PROC_OVT);
+    run("start, then a table of its own", c_own_table_later, KEEP);
+    close(g_reader);
+    run("poll waits for nobody", c_poll_waits_for_nobody, FRESH);
     run("card back", c_card_back, FRESH);
     run("sleep and threads", c_sleep_threads, FRESH);
     return rule_end("dac_guard_test");

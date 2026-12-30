@@ -12,7 +12,9 @@
 
 #define st_mtim st_mtimespec
 #define environ (*_NSGetEnviron())
+#ifndef DAC_GUARD_TEST   /* its made-up device has this clock */
 #define CLOCK_BOOTTIME CLOCK_MONOTONIC
+#endif
 #define SYS_getdents64 0
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0

@@ -870,6 +870,8 @@ in_file("player/daemon/audio/out_alsa_guard.h", "out", mistakes=[
     mistake("volume below 0 with a trim", "    volume = audio_clamp_volume(volume);\n", ""),
     mistake("trim makes it louder", "    if (trim_steps > 0) trim_steps = 0;\n", ""),
     mistake("calibration writes", "static void out_hw_volume_raw_set(int raw) { (void)raw; }", "static void out_hw_volume_raw_set(int raw) { dac_guard_set_volume(raw); }"),
+    mistake("full queue of a suspended PCM", "#define WRITE_OK() (dac_guard_ok() && snd_pcm_state(g_pcm) != SND_PCM_STATE_SUSPENDED)", "#define WRITE_OK() dac_guard_ok()"),
+    mistake("only the PCM is asked before a write", "#define WRITE_OK() (dac_guard_ok() && snd_pcm_state(g_pcm) != SND_PCM_STATE_SUSPENDED)", "#define WRITE_OK() (snd_pcm_state(g_pcm) != SND_PCM_STATE_SUSPENDED)"),
 ])
 
 in_file("player/daemon/audio/out_alsa.c", "out", mistakes=[
@@ -1186,7 +1188,7 @@ in_file("player/daemon/audio/dac_guard.c", "guard", mistakes=[
     mistake("closing: volume stays", "    if (control_set(&k_mute) != 0 || volume_set(0) != 0) return -1;\n", "    if (control_set(&k_mute) != 0) return -1;\n"),
     mistake("closing: error of volume 0 ignored", "    if (control_set(&k_mute) != 0 || volume_set(0) != 0) return -1;\n", "    if (control_set(&k_mute) != 0) return -1;\n    (void)volume_set(0);\n"),
     mistake("closing: no first standby", "    if (control_write(&k_awake) != 0 || control_set(&k_off) != 0) return -1;\n", "    if (control_set(&k_off) != 0) return -1;\n"),
-    mistake("closing: error of the first standby ignored", "    if (control_write(&k_awake) != 0 || control_set(&k_off) != 0) return -1;\n", "    (void)control_write(&k_awake);\n    if (control_set(&k_off) != 0) return -1;\n"),
+    mistake("closing: error of the first standby ignored", "    if (control_write(&k_awake) != 0 || control_set(&k_off) != 0) return -1;\n", "    (void)control_write(&k_awake);\n    if (control_set(&k_off) != 0) return -1;\n", same="the second standby and the look at off after it decide"),
     mistake("closing: no second off", "    if (control_write(&k_awake) != 0 || control_set(&k_off) != 0) return -1;\n", "    if (control_write(&k_awake) != 0) return -1;\n"),
     mistake("closing: error of the second off ignored", "    if (control_write(&k_awake) != 0 || control_set(&k_off) != 0) return -1;\n", "    if (control_write(&k_awake) != 0) return -1;\n    (void)control_set(&k_off);\n"),
     mistake("closing: no second standby", "    if (control_write(&k_awake) != 0 || !control_is(&k_off)) return -1;\n", "    if (!control_is(&k_off)) return -1;\n"),
@@ -1216,7 +1218,7 @@ in_file("player/daemon/audio/dac_guard.c", "guard", mistakes=[
     mistake("poll does nothing", "if (dac_guard_ok() || atomic_load(&g_state) != OPEN) return;", "return;"),
     mistake("poll waits for the lock", "if (pthread_mutex_trylock(&g_mu) != 0) return;", "pthread_mutex_lock(&g_mu);"),
     mistake("poll: no second look at sleep", "if (atomic_load(&g_state) == OPEN && slept()) (void)silence();", "if (atomic_load(&g_state) == OPEN) (void)silence();"),
-    mistake("poll also when not open", "if (dac_guard_ok() || atomic_load(&g_state) != OPEN) return;", "if (dac_guard_ok()) return;"),
+    mistake("poll also when not open", "if (dac_guard_ok() || atomic_load(&g_state) != OPEN) return;", "if (dac_guard_ok()) return;", same="looked at again with the lock"),
     mistake("good although slept", "== OPEN && !slept(); }", "== OPEN; }"),
     mistake("good although not open", "return atomic_load(&g_state) == OPEN && !slept(); }", "return !slept(); }"),
     mistake("suspend does not cancel", "    dac_guard_cancel(1);\n    pthread_mutex_lock(&g_mu);\n    dac_guard_cancel(0);\n", "    pthread_mutex_lock(&g_mu);\n"),
@@ -1230,7 +1232,7 @@ in_file("player/daemon/audio/dac_guard.c", "guard", mistakes=[
     mistake("suspend does not close", "    int rc = silence();\n    pthread_mutex_unlock(&g_mu);\n    return rc;\n", "    int rc = 0;\n    pthread_mutex_unlock(&g_mu);\n    return rc;\n"),
     mistake("suspend hardly waits", "DAC_GUARD_TIMEOUT_MS / 5;", "DAC_GUARD_TIMEOUT_MS / 5000;"),
     mistake("start: no time for the old table", "    if (marked()) g_old_deadline = now_ms() + DAC_GUARD_TIMEOUT_MS;\n", ""),
-    mistake("start: time for an old table without a mark", "if (marked()) g_old_deadline = now_ms() + DAC_GUARD_TIMEOUT_MS;", "g_old_deadline = now_ms() + DAC_GUARD_TIMEOUT_MS;"),
+    mistake("start: time for an old table without a mark", "if (marked()) g_old_deadline = now_ms() + DAC_GUARD_TIMEOUT_MS;", "g_old_deadline = now_ms() + DAC_GUARD_TIMEOUT_MS;", same="later only its own table leaves a mark, and then g_busy is set"),
     mistake("start does not close", "    pthread_mutex_unlock(&g_codec_mu);\n    dac_guard_close();\n", "    pthread_mutex_unlock(&g_codec_mu);\n"),
     mistake("old table never stuck", "    if (g_old_deadline && !g_busy && marked() && now_ms() >= g_old_deadline) g_stuck = 1;\n", ""),
     mistake("own table counts as an old one", "g_old_deadline && !g_busy && ", "g_old_deadline && "),

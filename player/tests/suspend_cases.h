@@ -167,6 +167,13 @@ static void c_suspend_refused(void) {
     g_keep_awake = 0;
     fake_control("output device")->deaf = 1;
     g_cannot_off = 1;
+    /* A sound of the interface that nobody has heard yet is not played later. */
+    sfx_begin();
+    CHECK(audio_settings_ui_sfx_write(1) == 0);
+    sfx_click();
+    CHECK(audio_sfx_pending(AUDIO_SFX_ROUTE_WIRED));
+    CHECK(ph_prepare_suspend(&g_d) == 1 && !audio_sfx_pending(AUDIO_SFX_ROUTE_WIRED));
+    CHECK(audio_settings_ui_sfx_write(0) == 0);
     screen_off();
     loop(30000);
     CHECK(!g_autosleep && g_locked && !fake_pcm_open && !dac_guard_ok());
@@ -175,6 +182,25 @@ static void c_suspend_refused(void) {
     g_cannot_off = 0;
     loop(75000);                                /* it tries again by itself */
     CHECK(g_autosleep && closed() && g_wifi_down == 1);
+    sfx_end();
+}
+
+/* A sound of the interface is on its way, by a thread that is slow: that one is
+ * gone too before the device gets ready to sleep. */
+static void slow_until_wifi(void) {
+    for (int i = 0; i < 300 && g_wifi_down == 0; i++) usleep(1000);
+}
+static void c_suspend_sound(void) {
+    device_new();
+    sfx_begin();
+    CHECK(audio_settings_ui_sfx_write(1) == 0);
+    atomic_store(&fake_before_write, slow_until_wifi);
+    sfx_click();
+    sfx_ticks(1);
+    CHECK(UNTIL(!atomic_load(&fake_before_write), 5000) && fake_pcm_open);
+    CHECK(ph_prepare_suspend(&g_d) == 0 && g_wifi_down == 1 && g_hci_down == 1 && closed());
+    CHECK(audio_settings_ui_sfx_write(0) == 0);
+    sfx_end();
 }
 
 /* The thread that writes has closed the output and ends. */
