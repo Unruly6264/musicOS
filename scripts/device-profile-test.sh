@@ -124,9 +124,11 @@ for d in zx300a wm1a; do
 	check "$d: no trial start"         not test -e "$T/target/etc/init.d/S00a55-trial"
 	check "$d: no log of the start"    not test -e "$T/target/etc/init.d/S00b-a55log"
 done
+# The image of NW-A55 is blocked anyway, further down: the check itself has to stop it.
+stopped() { grep -qx "post-build: rootfs sanity check failed" "$T/log" && ! grep -q BLOCKED "$T/log"; }
 without() { # without DEVICE FILE: post-build says that it is missing
 	fake_target; rm "$T/target/$2"
-	! DEVICE=$1 "$ROOT/br2-external/board/musicos/post-build.sh" "$T/target" >"$T/log" 2>&1 && grep -qx "post-build: missing /$2" "$T/log"
+	! DEVICE=$1 "$ROOT/br2-external/board/musicos/post-build.sh" "$T/target" >"$T/log" 2>&1 && grep -qx "post-build: missing /$2" "$T/log" && stopped
 }
 for d in zx300a wm1a; do check "$d: aplay is required" without $d usr/bin/aplay; done
 stale() { # stale DEVICE SERVICE: a target tree that an a55 build has used
@@ -175,7 +177,7 @@ only_daemon() {
 check "nobody but out_alsa.c calls one" only_daemon
 sound_left() { # one that a package puts somewhere else
 	fake_target; mkdir -p "$T/target/usr/libexec"; echo fake >"$T/target/usr/libexec/aplay"
-	! DEVICE=a55 "$ROOT/br2-external/board/musicos/post-build.sh" "$T/target" >"$T/log" 2>&1 && grep -q "sound program in the image: .*/usr/libexec/aplay" "$T/log"
+	! DEVICE=a55 "$ROOT/br2-external/board/musicos/post-build.sh" "$T/target" >"$T/log" 2>&1 && grep -q "sound program in the image: .*/usr/libexec/aplay" "$T/log" && stopped
 }
 check "a55: a sound program left over is an error" sound_left
 check "a55: sha256sum is required"     without a55 usr/bin/sha256sum

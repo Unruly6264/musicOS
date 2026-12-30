@@ -609,6 +609,7 @@ in_file("br2-external/board/musicos/post-build.sh", "profile", mistakes=[
     mistake("sound programs stay", "\t\trm -f \"$TARGET_DIR/bin/$p\"", "\t\t: \"$TARGET_DIR/bin/$p\""),
     mistake("amixer not in the list", "aplay arecord amixer ", "aplay arecord "),
     mistake("sound programs not looked for", "\t\t\tfail=1\n\t\t}\n", "\t\t}\n"),
+    mistake("missing program is no error", "echo \"post-build: missing /$f\" >&2\n\t\tfail=1\n", "echo \"post-build: missing /$f\" >&2\n"),
     mistake("sound programs looked for in usr/bin only", "find \"$TARGET_DIR\" -name \"$p\"", "find \"$TARGET_DIR/usr/bin\" -name \"$p\""),
     mistake("aplay needed on NW-A55, sha256sum on the others", "[ \"$DEVICE\" = \"a55\" ] && own=", "[ \"$DEVICE\" != \"a55\" ] && own="),
     mistake("image not blocked", "not approved yet (S17dac, dac_guard.c)\" >&2\n\texit 1\n", "not approved yet (S17dac, dac_guard.c)\" >&2\n"),
