@@ -53,12 +53,12 @@ MAKE = "gmake" if shutil.which("gmake") else "make"
 # Seconds for one run of the tests.  Reaching it is a result of its own, not
 # "noticed": a test must say what is wrong.
 LIMIT = {"sh": 1200, "trial": 1200, "build": 450, "profile": 240, "menu": 300, "ums": 120,
-         "state": 120, "storage": 120, "guard": 300, "out": 180, "audio": 400, "source": 120, "ui": 300, "daemon": 300, "launcher": 300}
-PLAYER = ("state", "storage", "ui", "daemon", "launcher")
+         "state": 120, "storage": 120, "guard": 300, "out": 180, "audio": 400, "source": 120, "pages": 300, "classic": 60, "rpc": 400, "ui": 300, "daemon": 300, "launcher": 300}
+PLAYER = ("state", "storage", "pages", "rpc", "ui", "daemon", "launcher")
 # A run without this line did not get as far as testing.
 FINISHED = {"sh": "boot-fallback-test, a55", "trial": "boot-fallback-test, a55", "build": "boot-unchanged-test, a55",
             "profile": " passed, ", "menu": "passed,", "ums": "ums_test: ",
-            "state": "checks, ", "storage": "checks, ", "guard": "dac_guard_test: ", "out": "out_guard_test: ", "audio": "audio_guard_test: ", "source": "dac-source-check: ", "ui": "checks, ", "daemon": "checks, ", "launcher": "launcher_test: "}
+            "state": "checks, ", "storage": "checks, ", "guard": "dac_guard_test: ", "out": "out_guard_test: ", "audio": "audio_guard_test: ", "source": "dac-source-check: ", "pages": "wireless_ui_test: ", "classic": "classic_settings_test: ", "rpc": "rpc_test: ", "ui": "checks, ", "daemon": "checks, ", "launcher": "launcher_test: "}
 NOTICED, MISSED, SLOW, BROKEN, SKIPPED = "noticed", "NOT NOTICED", "TIME LIMIT", "NO RESULT", "not done"
 
 print_lock = threading.Lock()
@@ -110,6 +110,9 @@ def commands(kind, cases):
         "out": [(fake + ["out-guard-test"], ".", {})],
         "audio": [(fake + ["audio-guard-test"], ".", {})],
         "source": [(fake + ["dac-source-check"], ".", {})],
+        "pages": [(player + ["wireless-ui-test"], ".", {})],
+        "classic": [(fake + ["classic-settings-test"], ".", {})],
+        "rpc": [(player + ["rpc-test"], ".", {})],     # Linux: not all of it passes on a Mac
         "ui": [ui],
         "daemon": [daemon],
         # launcher-test itself also starts the real interfaces, which need a display.

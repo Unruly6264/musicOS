@@ -161,6 +161,9 @@ I18N_TOKEN(STR_DM_UAC_START_ERR, "UAC_START_ERR", "USB 声卡启动失败", "Fai
 I18N_TOKEN(STR_DM_UAC_USB_BUSY, "UAC_USB_BUSY", "USB 模式正被占用（U 盘？）", "USB mode busy (USB storage?)")
 I18N_TOKEN(STR_DM_UAC_THREAD_ERR, "UAC_THREAD_ERR", "无法创建 USB 音频线程", "Failed to create USB audio thread")
 I18N_TOKEN(STR_DM_UAC_STUB, "UAC_STUB", "桌面构建没有 UAC gadget 与本地音频桥接。", "Desktop build has no UAC gadget.")
+#if MUSICOS_FEATURE_DAC_GUARD   /* a real player, not a desktop */
+I18N_TOKEN(STR_DM_UAC_NONE, "UAC_NONE", "此播放器不支持 USB DAC", "USB DAC is not available on this player")
+#endif
 I18N_TOKEN(STR_DM_UAC_NON_PCM_FMT, "UAC_NON_PCM_FMT", "主机切换到 {0}；当前仅支持 PCM", "Host switched to {0}; only PCM is supported")
 I18N_TOKEN(STR_DM_UAC_NON_PCM, "UAC_NON_PCM", "非 PCM", "Non-PCM")
 I18N_TOKEN(STR_DM_UAC_NO_RATE, "UAC_NO_RATE", "主机没有提供有效的采样率", "Host provided no valid sample rate")

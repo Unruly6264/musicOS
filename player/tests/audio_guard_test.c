@@ -23,6 +23,7 @@
 #include "daemon/core/queue.h"
 #include "daemon/core/route.h"
 #include "daemon/core/session.h"
+#include "daemon/usbdac/backend.h"
 #include "shared/fsutil.h"
 #include "shared/pathcfg.h"
 #include "shared/wire/sfx_shm.h"
@@ -610,6 +611,15 @@ static void c_volume(void) {
     CHECK(closes_at_once());
 }
 
+/* It would open the codec by itself, so it is only a text for the page. */
+static void c_usb_dac(void) {
+    UsbDacStatus st;
+    CHECK(!usbdac_backend_available() && usbdac_backend_activate() == -1);
+    usbdac_backend_get_status(&st);
+    CHECK(st.state == USB_DAC_OFF && !strcmp(st.error, "@i18n:UAC_NONE"));
+    CHECK(fake_writes == 0 && fake_out.opened == 0);
+}
+
 /* ---- the mix session ----------------------------------------------------- */
 static const OutputSpec k_mix = { 48000, 2, 24 };
 static void c_mix_enter(void) {
@@ -852,6 +862,7 @@ int main(int argc, char **argv) {
     unlink(DAC_GUARD_TEST_DIR "/audio.conf");
     run("volume", c_volume, FRESH);
     put(JACK, "2\n", 2);
+    run("usb dac", c_usb_dac, FRESH);
     run("mix enter", c_mix_enter, FRESH);
     run("mix", c_mix, FRESH);
     run("mix closed when opened", c_mix_close_opened, FRESH);

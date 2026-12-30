@@ -25,7 +25,7 @@ run() {
   timeout 600 "${@:2}" || failed="$failed $1"
   echo "::endgroup::"
 }
-for t in airplay artwork audio-policy classic-wheel eq frontend-prefs \
+for t in airplay artwork audio-policy classic-settings classic-wheel eq frontend-prefs \
          jack json loudness-calc loudness-target loudness mf mix \
          platform png queue-order rpc settings settings-features \
          sfx-shm sink tap tone visualizer volume volume-cal \

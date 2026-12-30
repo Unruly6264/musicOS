@@ -8,6 +8,7 @@
  * files contain no host #ifdefs and can be read as one thing.
  */
 #include "daemon/usbdac/backend.h"
+#include "shared/platform.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -35,5 +36,5 @@ void usbdac_backend_get_status(UsbDacStatus *out) {
     memset(out, 0, sizeof(*out));
     out->state = USB_DAC_OFF;
     snprintf(out->error, sizeof(out->error),
-             "@i18n:UAC_STUB");
+             MUSICOS_FEATURE_DAC_GUARD ? "@i18n:UAC_NONE" : "@i18n:UAC_STUB");
 }

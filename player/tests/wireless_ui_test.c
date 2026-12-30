@@ -4,7 +4,8 @@
  * display and reads the text of every label.  The same source runs for each
  * DEVICE: with the switch off (a55) no Bluetooth, Wi-Fi, AirPlay or Web entry
  * may be left; with it on (zx300a, wm1a) every one of them must still be there.
- * The Equalizer tile follows MUSICOS_FEATURE_EQ the same way.
+ * The Equalizer tile follows MUSICOS_FEATURE_EQ the same way, and High Gain on
+ * the sound page MUSICOS_FEATURE_HIGH_GAIN.
  *
  * The language is the one an unconfigured player starts with, and no page may
  * then show Chinese, except the list to pick a language from.
@@ -22,8 +23,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if !defined(EXPECT_WIRELESS) || !defined(EXPECT_EQ)
-#error "the Makefile passes EXPECT_WIRELESS and EXPECT_EQ per DEVICE"
+#if !defined(EXPECT_WIRELESS) || !defined(EXPECT_EQ) || !defined(EXPECT_HIGH_GAIN)
+#error "the Makefile passes EXPECT_WIRELESS, EXPECT_EQ and EXPECT_HIGH_GAIN per DEVICE"
 #endif
 
 static int failures;
@@ -159,6 +160,9 @@ static void test_settings(lv_obj_t *screen, const UiFonts *fonts) {
     settings_ui_open(s, "sound");
     expect(host, "sound", TR(STR_SET_PAGE_USB_DAC), 1);
     expect(host, "sound", TR(STR_SET_PAGE_BT_SINK), EXPECT_WIRELESS);
+    expect(host, "sound", TR(STR_SET_SND_HIGH_GAIN), EXPECT_HIGH_GAIN);
+    expect(host, "sound", TR(STR_SET_SND_SEC_HEADPHONE), EXPECT_HIGH_GAIN);
+    expect(host, "sound", TR(STR_SET_SND_LOUDNESS), 1);
 
     settings_ui_open(s, "region");
     expect(host, "region", TR(STR_SET_REGION_MANUAL_TIME), 1);
@@ -207,6 +211,8 @@ int main(void) {
           "MUSICOS_FEATURE_WIRELESS is %d", MUSICOS_FEATURE_WIRELESS);
     CHECK(MUSICOS_FEATURE_EQ == EXPECT_EQ,
           "MUSICOS_FEATURE_EQ is %d", MUSICOS_FEATURE_EQ);
+    CHECK(MUSICOS_FEATURE_HIGH_GAIN == EXPECT_HIGH_GAIN,
+          "MUSICOS_FEATURE_HIGH_GAIN is %d", MUSICOS_FEATURE_HIGH_GAIN);
     lv_init();
     lv_display_t *d = lv_display_create(UI_SCREEN_W, UI_SCREEN_H);
     lv_display_set_flush_cb(d, flush_cb);

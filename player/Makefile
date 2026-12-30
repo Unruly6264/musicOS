@@ -272,7 +272,7 @@ $(EGL_STUB_STAMP): ../scripts/gen-egl-stub.sh platform/include/musicos_platform/
 
 clean:
 	rm -rf build build-wm1a build-a55 build-host build-host-wm1a build-host-a55 build-host-asan build-wasm build-wasm-a55 dist .tmp
-	rm -f $(HOST_BIN) musicos-player-host-wm1a musicos-player-host-a55 musicos-ui-ref-host musicos-ui-classic-host 	      musicos-shell-host musicos-shell-min-host musicosd-host musicos-airplayd-host musicos-ctl 	      $(REF_DEV_BIN) $(CLASSIC_DEV_BIN) $(CLASSIC_WHEEL_TEST_BIN) $(RPC_TEST_BIN) $(RPC_INPROC_TEST_BIN) $(MF_TEST_BIN) 	      $(TAP_LIVE_TEST_BIN) $(SESSION_TEST_BIN) $(TAP_TEST_BIN) 	      $(LAUNCHER_TEST_BIN) $(JSON_TEST_BIN) $(PNG_TEST_BIN) $(ARTWORK_TEST_BIN) 	      $(SETTINGS_TEST_BIN) $(SETTINGS_FEATURES_TEST_BIN) $(POWER_TEST_BIN) $(WIFI_TEST_BIN) $(AIRPLAY_TEST_BIN) $(DISPLAY_CONFIG_TEST_BIN) $(JACK_TEST_BIN) 	      $(AUDIO_TEST_BIN) $(MIX_ENGINE_TEST_BIN) $(SINK_TEST_BIN) 	      $(VOLUME_TEST_BIN) $(LOUDNESS_TARGET_TEST_BIN) $(VOLUME_CAL_TEST_BIN) 	      $(TONE_TEST_BIN) $(LOUDNESS_CALC_TEST_BIN) $(LOUDNESS_TEST_BIN) 	      $(MIX_TEST_BIN) $(VOLUME_FADER_TEST_BIN) $(VISUALIZER_TEST_BIN) 	      $(EQ_TEST_BIN) $(QUEUE_ORDER_TEST_BIN) $(AUDIO_POLICY_TEST_BIN) 	      $(RATE_PROBE_BIN) $(RATE_PROBE_HOST_BIN) $(PLATFORM_TEST_BIN) wireless_ui_test wireless_ui_test-wm1a wireless_ui_test-a55 $(TRIAL_UI_TEST_BIN) default_lang_test default_lang_test-wm1a default_lang_test-a55
+	rm -f $(HOST_BIN) musicos-player-host-wm1a musicos-player-host-a55 musicos-ui-ref-host musicos-ui-classic-host 	      musicos-shell-host musicos-shell-min-host musicosd-host musicos-airplayd-host musicos-ctl 	      $(REF_DEV_BIN) $(CLASSIC_DEV_BIN) $(CLASSIC_WHEEL_TEST_BIN) $(CLASSIC_SETTINGS_TEST_BIN) $(RPC_TEST_BIN) $(RPC_INPROC_TEST_BIN) $(MF_TEST_BIN) 	      $(TAP_LIVE_TEST_BIN) $(SESSION_TEST_BIN) $(TAP_TEST_BIN) 	      $(LAUNCHER_TEST_BIN) $(JSON_TEST_BIN) $(PNG_TEST_BIN) $(ARTWORK_TEST_BIN) 	      $(SETTINGS_TEST_BIN) $(SETTINGS_FEATURES_TEST_BIN) $(POWER_TEST_BIN) $(WIFI_TEST_BIN) $(AIRPLAY_TEST_BIN) $(DISPLAY_CONFIG_TEST_BIN) $(JACK_TEST_BIN) 	      $(AUDIO_TEST_BIN) $(MIX_ENGINE_TEST_BIN) $(SINK_TEST_BIN) 	      $(VOLUME_TEST_BIN) $(LOUDNESS_TARGET_TEST_BIN) $(VOLUME_CAL_TEST_BIN) 	      $(TONE_TEST_BIN) $(LOUDNESS_CALC_TEST_BIN) $(LOUDNESS_TEST_BIN) 	      $(MIX_TEST_BIN) $(VOLUME_FADER_TEST_BIN) $(VISUALIZER_TEST_BIN) 	      $(EQ_TEST_BIN) $(QUEUE_ORDER_TEST_BIN) $(AUDIO_POLICY_TEST_BIN) 	      $(RATE_PROBE_BIN) $(RATE_PROBE_HOST_BIN) $(PLATFORM_TEST_BIN) wireless_ui_test wireless_ui_test-wm1a wireless_ui_test-a55 $(TRIAL_UI_TEST_BIN) default_lang_test default_lang_test-wm1a default_lang_test-a55
 	rm -f *.rgba *.ppm sdlaudio.raw
 
 # ---------------------------------------------------------------------------
@@ -814,7 +814,7 @@ out-guard-test: tests/out_guard_test.c daemon/audio/out_alsa.c daemon/audio/out_
 # The real player around it: mix.c, volume.c, audio.c, sfx.c, playback.c...
 AUDIO_GUARD_TEST_SRCS := $(addprefix daemon/audio/,audio.c writer.c decoder.c tap.c mix.c sfx.c volume.c \
                            volume_cal.c volume_state.c audio_policy.c audio_settings.c) \
-                         $(addprefix daemon/core/,playback.c player.c queue.c queue_order.c route.c)
+                         $(addprefix daemon/core/,playback.c player.c queue.c queue_order.c route.c) daemon/usbdac/stub.c
 audio-guard-test: DAC_GUARD_TEST_CC += -Itests/fake_av -Iplatform/include
 audio-guard-test: tests/audio_guard_test.c $(AUDIO_GUARD_TEST_SRCS) daemon/audio/out_alsa.c daemon/audio/jack.c shared/wire/sfx_shm.c \
                   $(DAC_GUARD_TEST_SRCS) $(DAC_GUARD_TEST_HDRS) $(ALL_HEADERS) $(wildcard tests/fake_av/*/*.h)
@@ -1412,6 +1412,17 @@ classic-wheel-test: tests/classic_wheel_test.c frontends/classic/classic_wheel.c
 	  frontends/classic/classic_wheel.c -lm
 	./$(CLASSIC_WHEEL_TEST_BIN)
 
+CLASSIC_SETTINGS_TEST_BIN := classic_settings_test
+classic-settings-test: tests/classic_settings_test.c frontends/classic/classic_lists.c \
+                       $(wildcard frontends/classic/*.h)
+	$(HOST_CC) -O1 -g -std=c99 -Wall -Wextra -Werror -D_GNU_SOURCE $(PROFILE_FLAGS) \
+	  -DEXPECT_HIGH_GAIN=$(if $(filter a55,$(DEVICE)),0,1) \
+	  -Ifrontends/classic -Isdk/include -Ishared/wire/include -Iplatform/include \
+	  -o $(CLASSIC_SETTINGS_TEST_BIN) tests/classic_settings_test.c \
+	  frontends/classic/classic_lists.c
+	./$(CLASSIC_SETTINGS_TEST_BIN)
+.PHONY: classic-settings-test
+
 # Frame-level regression for the split frontend (record once with
 # SHELL_DUMP_RECORD=1, then compare byte for byte).
 shell-dump-check: $(SHELL_BIN) $(DAEMON_BIN)
@@ -1575,7 +1586,7 @@ ums-storage-test: tests/ums_storage_test.c daemon/storage/storage.c daemon/stora
 
 rpc-test: rpc-inproc-test tests/rpc_test.c $(CLIENT_CORE_SRCS) tests/raw_client.h \
           $(DAEMON_BIN)
-	$(HOST_CC) -O1 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST -I. \
+	$(HOST_CC) -O1 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST $(PROFILE_FLAGS) -I. \
 	  -o $(RPC_TEST_BIN) tests/rpc_test.c $(CLIENT_CORE_SRCS) shared/wire/json.c -lm
 	./$(RPC_TEST_BIN)
 
@@ -1676,6 +1687,7 @@ wireless-ui-test: tests/wireless_ui_test.c $(WIRELESS_UI_TEST_OBJS) $(HOST_LIBFR
 	$(HOST_CC) $(HOST_CFLAGS) $(HOST_FRONTEND_INCLUDES) \
 	  -DEXPECT_WIRELESS=$(if $(filter a55,$(DEVICE)),0,1) \
 	  -DEXPECT_EQ=$(if $(filter a55,$(DEVICE)),0,1) \
+	  -DEXPECT_HIGH_GAIN=$(if $(filter a55,$(DEVICE)),0,1) \
 	  -o $(WIRELESS_UI_TEST_BIN) tests/wireless_ui_test.c $(WIRELESS_UI_TEST_OBJS) \
 	  $(HOST_LIBFRONTEND) $(HOST_LIBWIRE) $(HOST_BUILD)/liblvgl.a \
 	  $(shell pkg-config --libs freetype2) -lz -lpthread -lm
