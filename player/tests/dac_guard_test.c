@@ -503,8 +503,12 @@ static void c_volume(void) {
     int writes = fake_writes;
     dac_guard_set_volume(30);
     CHECK(fake_writes == writes);
+    dac_guard_set_volume(39);
+    CHECK(HEARD(39));
+    dac_guard_set_volume(41);
+    CHECK(HEARD(40));
     dac_guard_set_volume(500);
-    CHECK(HEARD(120));
+    CHECK(HEARD(40));
     dac_guard_set_volume(-3);
     CHECK(fake_value("output device") == 0 && dac_guard_ok());
     dac_guard_set_volume(0);
@@ -587,7 +591,6 @@ static void *volume_thread(void *arg) {
 /* None is lost, also not one that comes while the output is being opened. */
 static void c_volume_threads(void) {
     pthread_t t[2];
-    g_volume_max = 40;
     alarm(60);
     for (int i = 0; i < 60; i++) {
         wipe();
@@ -647,7 +650,6 @@ static void *other_thread(void *arg) {
 static void c_threads(void) {
     pthread_t t;
     int opened = 0, tables = atomic_load(&g->written);
-    g_volume_max = 40;
     alarm(60);
     if (pthread_create(&t, NULL, other_thread, NULL) != 0) exit(2);
     /* The other thread often gets in between, more so on a slow computer. */

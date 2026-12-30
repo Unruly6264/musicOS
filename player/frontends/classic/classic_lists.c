@@ -12,6 +12,19 @@
 
 #define NAV_QUEUE_CAP 2048
 
+/* Same switch as shared/platform.h, which this frontend must not include;
+ * player/Makefile passes 0 for DEVICE=a55. */
+#ifndef MUSICOS_FEATURE_HIGH_GAIN
+#define MUSICOS_FEATURE_HIGH_GAIN 1
+#endif
+
+/* The rows below are numbered with High Gain, row 3. */
+#if MUSICOS_FEATURE_HIGH_GAIN
+#define settings_row(row) (row)
+#else
+#define settings_row(row) ((row) >= 3 ? (row) + 1 : (row))
+#endif
+
 static void copy_str(char *dst, size_t cap, const char *src) {
     if (!dst || cap == 0) return;
     if (!src) { dst[0] = '\0'; return; }
@@ -70,7 +83,7 @@ int classic_nav_row_count(ClassicApp *app) {
         return n;
     }
     case SCR_QUEUE:       return mf_queue_row_count(app->mf);
-    case SCR_SETTINGS:    return 9;
+    case SCR_SETTINGS:    return MUSICOS_FEATURE_HIGH_GAIN ? 9 : 8;
     default:              return 0;
     }
 }
@@ -252,6 +265,7 @@ void classic_nav_row_info(ClassicApp *app, int row,
             "Shuffle", "Repeat", "Loudness", "High Gain", "Clicker",
             "Appearance", "Language", "Rescan Library", "Switch to musicOS"
         };
+        row = settings_row(row);
         const char *on_s = classic_tr("开", "On");
         const char *off_s = classic_tr("关", "Off");
         if (row >= 0 && row < 9)
@@ -561,7 +575,7 @@ void classic_nav_activate_row(ClassicApp *app, uint32_t now_ms) {
         break;
     }
     case SCR_SETTINGS:
-        activate_settings(app, row, now_ms);
+        activate_settings(app, settings_row(row), now_ms);
         break;
     default: break;
     }

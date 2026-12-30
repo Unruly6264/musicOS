@@ -39,6 +39,8 @@ check "a55: not built as ZX300A"       not has a55 CFLAGS -DMUSICOS_DEVICE_ZX300
 for v in CFLAGS HOST_CFLAGS WASM_FLAGS; do
 	check "a55: no 4.4 mm in $v"       has a55 $v -DMUSICOS_FEATURE_BALANCED=0
 	check "zx300a: 4.4 mm kept in $v"  not has zx300a $v -DMUSICOS_FEATURE_BALANCED=0
+	check "a55: no high gain in $v"    has a55 $v -DMUSICOS_FEATURE_HIGH_GAIN=0
+	check "zx300a: high gain kept in $v" not has zx300a $v -DMUSICOS_FEATURE_HIGH_GAIN=0
 done
 # Which entries that hides is checked on the real pages: make wireless-ui-test.
 for v in CFLAGS HOST_CFLAGS WASM_FLAGS CLASSIC_CFLAGS CLASSIC_DEV_CFLAGS; do

@@ -23,6 +23,13 @@
 #define MUSICOS_FEATURE_BALANCED    1
 #endif
 
+/* High gain and the volume calibration.  Also a property of the player model: 0
+ * hides them, the daemon refuses both, and what audio.conf or a calibration
+ * file says about them is ignored. */
+#ifndef MUSICOS_FEATURE_HIGH_GAIN
+#define MUSICOS_FEATURE_HIGH_GAIN   1
+#endif
+
 /* Bluetooth, Wi-Fi, AirPlay and Web entries in the UI.  Also a property of the
  * player model: 0 hides them (and what only works over Wi-Fi: SSH, NTP), the
  * pages, the daemon and the RPC protocol stay compiled in. */
@@ -58,6 +65,18 @@
 #endif
 #ifndef MUSICOS_FEATURE_DAC_GUARD
 #define MUSICOS_FEATURE_DAC_GUARD   0
+#endif
+
+/* Volume, on the 0..120 axis of the volume table.  Behind the DAC guard nobody
+ * has measured yet how loud a step is: every start of the daemon begins with 5,
+ * whatever was saved, and 40 is the end for the keys, the screen, RPC and all
+ * trims together (dac_guard_set_volume() has the last word). */
+#if MUSICOS_FEATURE_DAC_GUARD
+#define MUSICOS_VOLUME_MAX          40
+#define MUSICOS_VOLUME_START        5
+#else
+#define MUSICOS_VOLUME_MAX          120
+#define MUSICOS_VOLUME_START        42
 #endif
 
 #if defined(MUSICOS_SIM)

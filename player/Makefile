@@ -24,7 +24,7 @@ PANEL_H    ?= 800
 endif
 # Hardware differences every target needs (device, desktop and wasm), so the
 # simulator shows the same UI as the player.  Defaults: shared/platform.h.
-PROFILE_FLAGS := $(if $(filter a55,$(DEVICE)),-DMUSICOS_FEATURE_BALANCED=0 -DMUSICOS_FEATURE_WIRELESS=0 -DMUSICOS_FEATURE_EQ=0 -DMUSICOS_FEATURE_TRIAL=1 -DMUSICOS_FEATURE_UMS_STRICT=1 -DMUSICOS_FEATURE_DAC_GUARD=1)
+PROFILE_FLAGS := $(if $(filter a55,$(DEVICE)),-DMUSICOS_FEATURE_BALANCED=0 -DMUSICOS_FEATURE_HIGH_GAIN=0 -DMUSICOS_FEATURE_WIRELESS=0 -DMUSICOS_FEATURE_EQ=0 -DMUSICOS_FEATURE_TRIAL=1 -DMUSICOS_FEATURE_UMS_STRICT=1 -DMUSICOS_FEATURE_DAC_GUARD=1)
 # Suffix of the per-device build directories; zx300a keeps the plain names.
 DEVICE_SUFFIX := $(if $(filter zx300a,$(DEVICE)),,-$(DEVICE))
 
@@ -813,8 +813,8 @@ out-guard-test: tests/out_guard_test.c daemon/audio/out_alsa.c daemon/audio/out_
 
 # The real player around it: mix.c, volume.c, audio.c, sfx.c, playback.c...
 AUDIO_GUARD_TEST_SRCS := $(addprefix daemon/audio/,audio.c writer.c decoder.c tap.c mix.c sfx.c volume.c \
-                           volume_cal.c audio_policy.c audio_settings.c) \
-                         $(addprefix daemon/core/,playback.c player.c queue.c queue_order.c)
+                           volume_cal.c volume_state.c audio_policy.c audio_settings.c) \
+                         $(addprefix daemon/core/,playback.c player.c queue.c queue_order.c route.c)
 audio-guard-test: DAC_GUARD_TEST_CC += -Itests/fake_av -Iplatform/include
 audio-guard-test: tests/audio_guard_test.c $(AUDIO_GUARD_TEST_SRCS) daemon/audio/out_alsa.c daemon/audio/jack.c shared/wire/sfx_shm.c \
                   $(DAC_GUARD_TEST_SRCS) $(DAC_GUARD_TEST_HDRS) $(ALL_HEADERS) $(wildcard tests/fake_av/*/*.h)

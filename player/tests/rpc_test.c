@@ -8,6 +8,7 @@
  *   make rpc-test
  */
 #define _GNU_SOURCE
+#include "shared/platform.h"
 #include "tests/raw_client.h"
 
 #include <errno.h>
@@ -449,7 +450,7 @@ int main(void) {
     /* Settings schema advertises the real registry rows. */
     CHECK(musicos_client_call(c, "settings.schema", NULL, res, sizeof(res), err,
                               sizeof(err)) == 1);
-    CHECK(strstr(res, "sound.high_gain") != NULL);
+    CHECK((strstr(res, "sound.high_gain") != NULL) == MUSICOS_FEATURE_HIGH_GAIN);
     CHECK(strstr(res, "playback.persist") != NULL);
     CHECK(musicos_client_call(c, "settings.set",
                               "{\"key\":\"sound.volume_step\",\"value\":3}", res,

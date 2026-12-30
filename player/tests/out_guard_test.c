@@ -31,7 +31,7 @@ static int test_prepare(void) {
 
 /* The rest of the player. */
 AudioEngine g_eng = { .pcm_device = "hw:0,0" };
-int audio_clamp_volume(int v) { return v < 0 ? 0 : v > 120 ? 120 : v; }
+int audio_clamp_volume(int v) { return v < 0 ? 0 : v > 40 ? 40 : v; }
 int audio_settings_mono(void) { return 0; }
 int audio_settings_balance(void) { return 0; }
 
@@ -352,8 +352,9 @@ static void c_guard_lost(void) {
 /* ---- volume -------------------------------------------------------------- */
 static void c_volume(void) {
     static const struct { int volume, trim; long step; } k[] = {
-        { 10, 0, 10 }, { 10, 3, 13 }, { 10, -3, 7 }, { 0, 0, 0 }, { 0, 12, 0 }, { -4, 12, 0 }, { 3, -3, 0 },
-        { 3, -9, 0 }, { 1, 0, 1 }, { 120, 9, 120 }, { 500, 0, 120 },
+        { 10, 0, 10 }, { 10, 3, 10 }, { 10, -3, 7 }, { 0, 0, 0 }, { 0, 12, 0 }, { -4, 12, 0 }, { 3, -3, 0 },
+        { 3, -9, 0 }, { 1, 0, 1 }, { 39, 9, 39 }, { 40, 0, 40 }, { 41, 0, 40 },
+        { 120, 9, 40 }, { 500, 0, 40 }, { 120, -3, 37 },
     };
     CHECK(open_as(24) == 0 && fake_value("master volume") == 5);
     for (size_t i = 0; i < sizeof(k) / sizeof(k[0]); i++) {
@@ -440,7 +441,6 @@ static void *other_thread(void *arg) {
 static void c_threads(void) {
     pthread_t t;
     int opened = 0, tries = 0;
-    g_volume_max = 40;
     alarm(60);
     if (pthread_create(&t, NULL, other_thread, NULL) != 0) exit(2);
     for (int64_t end = now_ms() + 40000; (tries < 60 || opened < 30) && now_ms() < end; tries++) {

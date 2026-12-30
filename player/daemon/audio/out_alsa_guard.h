@@ -21,9 +21,10 @@
  * out_open() is what writes it. */
 static int out_volume_table_ready(void) { return 0; }
 
-/* Volume 0 stays 0 whatever the trim. */
+/* Volume 0 stays 0 whatever the trim, and a trim can only make it quieter. */
 static void out_hw_volume_set(int volume, int trim_steps) {
     volume = audio_clamp_volume(volume);
+    if (trim_steps > 0) trim_steps = 0;
     dac_guard_set_volume(volume > 0 ? volume + trim_steps : 0);
 }
 

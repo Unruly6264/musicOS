@@ -30,7 +30,7 @@
  * through audio_volume_snapshot() instead of touching g_volume directly. */
 static pthread_mutex_t g_vol_mu = PTHREAD_MUTEX_INITIALIZER;
 
-int g_volume = 42;
+int g_volume = MUSICOS_VOLUME_START;
 int g_hw_volume;
 int g_mixer_ready;
 int g_volume_table_state = -1;
@@ -81,7 +81,7 @@ static int g_external_bt;
 
 int audio_clamp_volume(int v) {
     if (v < 0) return 0;
-    if (v > 120) return 120;
+    if (v > MUSICOS_VOLUME_MAX) return MUSICOS_VOLUME_MAX;
     return v;
 }
 
@@ -109,7 +109,7 @@ static void policy_input_locked(AudioPolicyInput *in) {
     in->sink_mode = g_sink_mode;
     in->external = g_external;
     in->cal_steps = -1;
-    if (in->hw_volume && !in->mix_open) {
+    if (MUSICOS_FEATURE_HIGH_GAIN && in->hw_volume && !in->mix_open) {
         /* The calibration table is I/O-backed, so it stays here; the solver
          * only applies the clamp. */
         int raw = in->volume + in->eq_trim_steps;
@@ -181,6 +181,9 @@ double audio_set_eq_trim_db(double db) {
     if (!isfinite(db)) return g_eq_trim_db;
     if (db < -24.0) db = -24.0;
     if (db > 24.0) db = 24.0;
+#if MUSICOS_FEATURE_DAC_GUARD
+    if (db > 0.0) db = 0.0;     /* a trim may only make it quieter */
+#endif
 
     pthread_mutex_lock(&g_vol_mu);
     /* Store the *requested* trim.  It used to be clamped against the volume at
@@ -383,6 +386,7 @@ void audio_hw_volume_prepare(int is_bt) {
  * tone starts.  Without this, a missing ovt.bin would let the tone play at
  * full scale until audio_cal_hw_available() is checked after start. */
 int audio_cal_ready(void) {
+    if (!MUSICOS_FEATURE_HIGH_GAIN) return 0;
     pthread_mutex_lock(&g_vol_mu);
     int ok = ensure_volume_table() == 0;
     pthread_mutex_unlock(&g_vol_mu);
@@ -632,6 +636,7 @@ void audio_request_next_loudness(void) {
 }
 
 int audio_cal_set_raw_step(int raw) {
+    if (!MUSICOS_FEATURE_HIGH_GAIN && raw >= 0) return -1;
     pthread_mutex_lock(&g_vol_mu);
     if (raw < 0) {
         g_cal_raw = -1;

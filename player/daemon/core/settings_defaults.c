@@ -16,6 +16,7 @@
 #include "daemon/core/route.h"
 #include "daemon/core/session.h"
 #include "shared/log.h"
+#include "shared/platform.h"
 #include "daemon/storage/storage.h"
 #include "daemon/audio/volume_state.h"
 
@@ -45,6 +46,7 @@ static int set_volume_step(void *ctx, int step) {
     return volume_state_set_step(step) == 0 ? 1 : -1;
 }
 
+#if MUSICOS_FEATURE_HIGH_GAIN
 /* --- sound.high_gain -------------------------------------------------- */
 
 static int get_high_gain(void *ctx) {
@@ -72,6 +74,7 @@ static int set_high_gain(void *ctx, int on) {
     }
     return 1;
 }
+#endif
 
 /* --- sound.loudness --------------------------------------------------- */
 
@@ -202,8 +205,10 @@ void core_settings_register_defaults(PlayerCore *core) {
                  SETTINGS_BOOL, 0, 1, get_persist, set_persist),
         ROW_CORE("@i18n:SET_GRP_SOUND", "sound.volume_step", "@i18n:SET_VOL_STEP", SETTINGS_INT, 1, 10,
                  get_volume_step, set_volume_step),
+#if MUSICOS_FEATURE_HIGH_GAIN
         ROW_CORE("@i18n:SET_GRP_SOUND", "sound.high_gain", "@i18n:SET_HIGH_GAIN", SETTINGS_BOOL, 0, 1,
                  get_high_gain, set_high_gain),
+#endif
         ROW_CORE("@i18n:SET_GRP_SOUND", "sound.loudness", "@i18n:SET_LOUDNESS", SETTINGS_BOOL, 0, 1,
                  get_loudness, set_loudness),
         ROW_STATIC("@i18n:SET_GRP_SOUND", "sound.loudness_target.player", "@i18n:SET_LOUD_PLAYER",

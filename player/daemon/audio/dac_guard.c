@@ -3,6 +3,7 @@
 #include "daemon/audio/dac_guard.h"
 #include "daemon/audio/sha256.h"
 #include "shared/log.h"
+#include "shared/platform.h"
 
 #include <alsa/asoundlib.h>
 #include <errno.h>
@@ -501,7 +502,7 @@ void dac_guard_close(void) {
 
 void dac_guard_set_volume(int step) {
     if (step < 0) step = 0;
-    if (step > 120) step = 120;
+    if (step > MUSICOS_VOLUME_MAX) step = MUSICOS_VOLUME_MAX;
     atomic_store(&g_want, step);
     volume_catch_up();
 }

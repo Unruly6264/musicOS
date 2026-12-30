@@ -71,6 +71,7 @@ int volume_state_load(void) {
         char *key = NULL, *value = NULL;
         if (fsutil_split_kv(line, &key, &value) != 0) continue;
         if (!strcmp(key, "volume")) {
+            if (MUSICOS_FEATURE_DAC_GUARD) continue;    /* starts with the default */
             char *end = NULL;
             long v = strtol(value, &end, 10);
             if (end != value && v >= 0 && v <= 120) found = (int)v;

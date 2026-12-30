@@ -125,7 +125,7 @@ static const struct { const char *name; long value; } k_wanted[] = {
 #define WANTED (sizeof(k_wanted) / sizeof(k_wanted[0]))
 #define HEADPHONE 1
 
-static int g_volume_max = 120;
+#define VOLUME_LIMIT 40     /* on purpose not MUSICOS_VOLUME_MAX */
 static atomic_int g_headphone;      /* times switched on */
 
 static inline int settings_good(void) {
@@ -164,7 +164,7 @@ static inline void watch(const char *what, const char *name, long value) {
     int ours = !strcmp(name, "output device") || !strcmp(name, "playback mute") || !strcmp(name, "master volume");
     for (size_t i = 0; i < WANTED; i++) ours |= !strcmp(name, k_wanted[i].name);
     CHECK(ours);
-    if (!strcmp(name, "master volume")) CHECK(value >= 0 && value <= g_volume_max);
+    if (!strcmp(name, "master volume")) CHECK(value >= 0 && value <= VOLUME_LIMIT);
     if (strcmp(name, "output device")) return;
     CHECK(value == 0 || value == HEADPHONE);
     if (value == 0) return;
@@ -174,7 +174,7 @@ static inline void watch(const char *what, const char *name, long value) {
     CHECK(fake_pcm_open);
     CHECK(fake_value("standby") == 0);
     CHECK(fake_value("playback mute") == 0);
-    CHECK(fake_value("master volume") > 0 && fake_value("master volume") <= g_volume_max);
+    CHECK(fake_value("master volume") > 0 && fake_value("master volume") <= VOLUME_LIMIT);
 }
 
 static int g_reader = -1;       /* of the pipe that stands for a table */

@@ -22,6 +22,7 @@
 #include "daemon/core/session.h"
 #include "daemon/core/volume_fader.h"
 #include "shared/log.h"
+#include "shared/platform.h"
 #include "daemon/audio/volume_state.h"
 
 static void notify(PlayerCore *core, unsigned dirty) {
@@ -68,7 +69,7 @@ void core_apply_volume(PlayerCore *core) {
 void core_set_volume(PlayerCore *core, int value) {
     if (!core) return;
     if (value < 0) value = 0;
-    if (value > 120) value = 120;
+    if (value > MUSICOS_VOLUME_MAX) value = MUSICOS_VOLUME_MAX;
     core->volume = value;
     core->bt_volume_adopt = 0;   /* an explicit local change wins */
     LOG_I("volume", "core=%d\n", core->volume);

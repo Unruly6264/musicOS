@@ -13,6 +13,7 @@
 #include "frontends/lvgl/ui/ui_volume_types.h"
 #include "shared/i18n.h"
 #include "shared/log.h"
+#include "shared/platform.h"
 #include "frontends/lvgl/ui/ui_theme.h"
 #include "frontends/lvgl/ui/ui_widgets.h"
 
@@ -373,7 +374,7 @@ VolumePop *volume_pop_create(lv_obj_t *parent, const UiFonts *fonts,
     lv_obj_set_style_border_color(chip, C_LINE, 0);
     lv_obj_add_event_cb(chip, chip_cb, LV_EVENT_CLICKED, v);
     v->master_chip = chip;
-    v->master_slider = slider_new(v, mrow, 0, 120);
+    v->master_slider = slider_new(v, mrow, 0, MUSICOS_VOLUME_MAX);
     lv_obj_add_event_cb(v->master_slider, master_cb, LV_EVENT_VALUE_CHANGED, v);
     lv_obj_add_event_cb(v->master_slider, slider_press_cb, LV_EVENT_PRESSED, v);
     v->master_val = ui_label_new_overflow(mrow, "60", fonts->text_md,

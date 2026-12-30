@@ -9,6 +9,8 @@
 #ifndef PLAYER_VOLUME_STATE_H
 #define PLAYER_VOLUME_STATE_H
 
+#include "shared/platform.h"
+
 /* UI volume axis: 0..120, the same index as the DAC master-volume table. */
 #define VOLUME_STATE_MAX 120
 
@@ -16,6 +18,9 @@
 /* Browser output already sits behind the host OS and tab mixer; start loud
  * enough that the demo is clearly audible without reaching for Vol+ first. */
 #define VOLUME_STATE_DEFAULT 110
+#elif MUSICOS_FEATURE_DAC_GUARD
+/* Every start: volume_state_load() does not read the saved volume there. */
+#define VOLUME_STATE_DEFAULT MUSICOS_VOLUME_START
 #else
 /* Default when no valid file exists.  This is the old 35% (0..100) mapped to
  * the raw axis: 35 * 120 / 100 = 42. */

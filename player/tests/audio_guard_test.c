@@ -18,8 +18,10 @@
 #include "daemon/audio/loudness.h"
 #include "daemon/audio/mix.h"
 #include "daemon/audio/sfx.h"
+#include "daemon/audio/volume_state.h"
 #include "daemon/core/playback.h"
 #include "daemon/core/queue.h"
+#include "daemon/core/route.h"
 #include "daemon/core/session.h"
 #include "shared/fsutil.h"
 #include "shared/pathcfg.h"
@@ -66,11 +68,22 @@ static FILE *test_fopen(const char *path, const char *mode) {
 /* ---- the rest of the player ---------------------------------------------- */
 const AudioOutputOps audio_out_airplay_ops = { 0 };
 const char *music_config_dir(void) { return DAC_GUARD_TEST_DIR; }
-int fsutil_read_text(const char *path, char *out, size_t cap) { return -1; }
+static atomic_int g_texts_read;      /* only calibration files are read this way */
+int fsutil_read_text(const char *path, char *out, size_t cap) { g_texts_read++; return -1; }
 int fsutil_write_atomic(const char *path, const void *data, size_t len) { return 0; }
 int fsutil_write_atomic_fmt(const char *path, const char *fmt, ...) { return 0; }
 int fsutil_mkdir_p(const char *path) { return 0; }
-int fsutil_split_kv(char *line, char **key, char **value) { return -1; }
+int fsutil_split_kv(char *line, char **key, char **value) {
+    char *eq = strchr(line, '=');
+    if (!eq) return -1;
+    *eq = 0, *key = line, *value = eq + 1;
+    (*value)[strcspn(*value, "\n")] = 0;
+    return 0;
+}
+int bt_backend_set_volume(int volume) { return 0; }
+int bt_backend_sink_set_volume(int volume) { return 0; }
+int bt_backend_sink_set_avrcp_level(int level) { return 0; }
+int airplay_backend_set_volume(int volume) { return 0; }
 int loudness_request(const char *path) { return 0; }
 int loudness_lookup(const char *path, double *lufs) { return -1; }
 void session_save(PlayerCore *core) {}
@@ -530,6 +543,43 @@ static void c_sfx_hangs(void) {
     sfx_end();
 }
 
+/* ---- the limits of the volume -------------------------------------------- */
+#define AT(v) (fake_value("output device") == HEADPHONE && fake_value("master volume") == (v))
+static void c_limits(void) {
+    static const char k_volume[] = "volume=110\nstep=3\nscale=120\n", k_audio[] = "high_gain=1\nmono=1\n";
+    put(DAC_GUARD_TEST_DIR "/volume.conf", k_volume, sizeof(k_volume) - 1);
+    put(DAC_GUARD_TEST_DIR "/audio.conf", k_audio, sizeof(k_audio) - 1);
+    CHECK(audio_volume_snapshot() == 5);
+    /* What daemon_create() does: the saved volume does not count, the step does. */
+    int saved = volume_state_load();
+    CHECK(saved == -1 && VOLUME_STATE_DEFAULT == 5 && volume_state_step() == 3);
+    core_new();
+    g_core.volume = VOLUME_STATE_DEFAULT;
+    core_play_index(&g_core, LONG44);
+    CHECK(samples_come() && AT(5));
+    /* Keys, screen and RPC. */
+    core_set_volume(&g_core, 120);
+    CHECK(g_core.volume == 40 && audio_volume_snapshot() == 40 && AT(40));
+    core_adjust_volume(&g_core, 1);
+    CHECK(g_core.volume == 40 && AT(40));
+    core_adjust_volume(&g_core, -1);
+    CHECK(g_core.volume == 37 && AT(37));
+    CHECK(audio_set_volume(500) == 0 && audio_volume_snapshot() == 40 && AT(40));
+    /* A trim only makes it quieter. */
+    CHECK(audio_set_volume(20) == 0 && audio_set_eq_trim_db(6.0) == 0.0 && audio_eq_trim_db() == 0.0 && AT(20));
+    CHECK(audio_set_eq_trim_db(-2.0) == 0.0 && audio_eq_trim_db() == -2.0 && AT(16));
+    audio_set_eq_trim_db(0.0);
+    /* No high gain, saved or not. */
+    CHECK(audio_settings_mono() == 1 && audio_high_gain() == 0);
+    CHECK(audio_high_gain_set(1) == -1 && audio_high_gain() == 0 && audio_high_gain_set(0) == 0);
+    /* No calibration, saved or not. */
+    CHECK(audio_cal_ready() == 0 && audio_cal_set_raw_step(90) == -1);
+    CHECK(audio_cal_raw_step() == -1 && audio_cal_set_raw_step(-1) == 0 && AT(20));
+    CHECK(g_texts_read == 0);
+    core_stop(&g_core);
+    CHECK(closed());
+}
+
 /* ---- volume and jack ----------------------------------------------------- */
 static void c_volume(void) {
     CHECK(audio_start(g_track[LONG44].path) == 0);
@@ -741,7 +791,6 @@ static void *keys_main(void *arg) {
 static void c_threads(void) {
     pthread_t t;
     unsigned seed = 7;
-    g_volume_max = 40;
     alarm(60);
     core_new();
     sfx_begin();
@@ -775,7 +824,6 @@ static void c_threads(void) {
 
 static void c_mix_threads(void) {
     pthread_t t;
-    g_volume_max = 40;
     if (pthread_create(&t, NULL, keys_main, NULL) != 0) exit(2);
     for (int i = 0; i < 40; i++) {
         CHECK(mix_open(&k_mix) == 0 && mix_plays());
@@ -799,6 +847,9 @@ int main(int argc, char **argv) {
     run("pause", c_pause, FRESH);
     run("stop and play", c_stop_and_play, FRESH);
     run("sounds", c_sfx, FRESH);
+    run("limits", c_limits, FRESH);
+    unlink(DAC_GUARD_TEST_DIR "/volume.conf");
+    unlink(DAC_GUARD_TEST_DIR "/audio.conf");
     run("volume", c_volume, FRESH);
     put(JACK, "2\n", 2);
     run("mix enter", c_mix_enter, FRESH);

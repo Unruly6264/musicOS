@@ -10,6 +10,7 @@
 #include "shared/fsutil.h"
 #include "shared/log.h"
 #include "shared/pathcfg.h"
+#include "shared/platform.h"
 
 #include <math.h>
 #include <pthread.h>
@@ -148,7 +149,7 @@ static void load_once(void) {
             if (!strcmp(key, "high_gain")) {
                 char *end = NULL;
                 long v = strtol(value, &end, 10);
-                if (end != value && (v == 0 || v == 1))
+                if (MUSICOS_FEATURE_HIGH_GAIN && end != value && (v == 0 || v == 1))
                     atomic_store(&g_high_gain, (int)v);
                 continue;
             }
@@ -281,6 +282,7 @@ static int write_settings(void) {
 }
 
 int audio_high_gain_set(int on) {
+    if (!MUSICOS_FEATURE_HIGH_GAIN && on) return -1;
     load_once();
     pthread_mutex_lock(&g_mu);
     int old = atomic_load(&g_high_gain);

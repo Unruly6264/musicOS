@@ -89,6 +89,7 @@ static void mix_switch_cb(lv_event_t *e) {
     show_toast(s, TR(on ? STR_SET_SND_MIX_ON : STR_SET_SND_MIX_OFF));
 }
 
+#if MUSICOS_FEATURE_HIGH_GAIN
 static void high_gain_switch_cb(lv_event_t *e) {
     SettingsUI *s = (SettingsUI *)lv_event_get_user_data(e);
     if (!s || !s->pg.sound.high_gain || s->pg.sound.gain_updating) return;
@@ -109,6 +110,7 @@ static void high_gain_switch_cb(lv_event_t *e) {
     }
     show_toast(s, TR(on ? STR_SET_SND_GAIN_ON : STR_SET_SND_GAIN_OFF));
 }
+#endif
 
 static void balance_format(char *buf, size_t cap, int bal) {
     if (bal == 0) snprintf(buf, cap, "%s", TR(STR_SET_SND_BAL_CENTER));
@@ -338,6 +340,7 @@ void build_sound(SettingsUI *s) {
     if (r.value) ui_label_set_if_changed(r.value, step_buf);
     y += 84;
 
+#if MUSICOS_FEATURE_HIGH_GAIN
     y = add_section(s, y + 16, TR(STR_SET_SND_SEC_HEADPHONE));
     SettingsRow gain_row = add_row(
         s, y, 84, LV_SYMBOL_AUDIO, TR(STR_SET_SND_HIGH_GAIN),
@@ -347,6 +350,7 @@ void build_sound(SettingsUI *s) {
     s->pg.sound.high_gain = settings_make_switch(
         s, &gain_row, high, high_gain_switch_cb);
     y += 84;
+#endif
 
     y = add_section(s, y + 16, TR(STR_SET_SND_LOUDNESS));
     SettingsRow loud = add_row(s, y, 84, LV_SYMBOL_AUDIO, TR(STR_SET_SND_LOUDNESS),

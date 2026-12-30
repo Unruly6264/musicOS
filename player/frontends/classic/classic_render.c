@@ -14,6 +14,13 @@
 
 #define SW_ANIM_DUR_MS 180u
 
+/* MUSICOS_VOLUME_MAX of shared/platform.h, which this frontend must not include. */
+#if MUSICOS_FEATURE_DAC_GUARD && defined(MUSICOS_DEVICE)
+#define VOLUME_MAX 40
+#else
+#define VOLUME_MAX 120
+#endif
+
 static void fmt_time_ms(int64_t ms, bool neg, char *out, size_t cap) {
     if (ms < 0) ms = 0;
     int s = (int)(ms / 1000);
@@ -285,7 +292,7 @@ static void draw_np_bottom_bar(ClassicApp *app, ClassicCanvas *c,
     if (app->np_mode == NP_BAR_VOLUME) {
         int vol = v->volume.value;
         if (vol < 0) vol = 0;
-        if (vol > 120) vol = 120;
+        if (vol > VOLUME_MAX) vol = VOLUME_MAX;
         bool hg = classic_nav_setting_bool(app->mf, "sound.high_gain");
         char vr[16];
         snprintf(vr, sizeof(vr), "%d%s", vol, hg ? "H" : "");
@@ -297,7 +304,7 @@ static void draw_np_bottom_bar(ClassicApp *app, ClassicCanvas *c,
         int rw_v = classic_font_measure(app->font, 18, vr) + 12;
         int bx = x + lw_v;
         int bw = w - lw_v - rw_v;
-        if (bw > 40) draw_aqua_bar_refl(c, bx, y, bw, 20, (bw * vol) / 120, false);
+        if (bw > 40) draw_aqua_bar_refl(c, bx, y, bw, 20, (bw * vol) / VOLUME_MAX, false);
         classic_font_set_bold(app->font, false);
         return;
     }
