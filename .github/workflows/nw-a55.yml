@@ -46,7 +46,7 @@ jobs:
           export DEBIAN_FRONTEND=noninteractive
           apt-get update -q
           apt-get install -yq --no-install-recommends \
-            gcc g++ make git python3 pkg-config ca-certificates curl \
+            gcc g++ make git python3 pkg-config ca-certificates curl e2fsprogs \
             libsdl3-dev libfreetype-dev libgles-dev libegl-dev libssl-dev \
             libavformat-dev libavcodec-dev libswresample-dev libavutil-dev \
             libsqlite3-dev libjpeg-dev libtag-dev libunistring-dev zlib1g-dev
@@ -79,6 +79,10 @@ jobs:
       - name: Base of the image
         if: ${{ !cancelled() }}
         run: ./scripts/a55-ci-base-test.sh
+
+      - name: Check of the finished image
+        if: ${{ !cancelled() }}
+        run: python3 scripts/image-guard-test.py
 
   test:
     name: C tests (${{ matrix.device }})
