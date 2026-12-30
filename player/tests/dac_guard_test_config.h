@@ -17,6 +17,10 @@
 struct timespec;
 int fake_clock(int id, struct timespec *ts);
 #define DAC_GUARD_CLOCK(id, ts) fake_clock((int)(id), ts)
+/* So that something can happen right before it (fake_before_trylock). */
+#include <pthread.h>
+int fake_trylock(pthread_mutex_t *m);
+#define pthread_mutex_trylock fake_trylock
 
 /* d93b62fb5422e145f28e7847d3d364d40ecd1bef53af29ce42e186c76d659a70 */
 #define TEST_OVT_SUM { \

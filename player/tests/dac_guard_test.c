@@ -950,10 +950,13 @@ static void c_suspend(void) {
     PLAYS();
     /* Not off: no sleep, and never a word of success. */
     static const char *const k[] = { "output device", "playback mute", "standby" };
+    fake_watch = watch_first;
     for (int i = 0; i < 3; i++) {
         left(HEADPHONE, 0, 0);
         fake_control(k[i])->write_error = 1;
+        g_handles = 0;
         CHECK(dac_guard_suspend() == -1 && because("cannot turn"));
+        CHECK(g_handles == (i ? 2 : 1));    /* two attempts; the first with the handle from above */
         left(HEADPHONE, 0, 0);
         fake_control(k[i])->missing = 1;
         CHECK(dac_guard_suspend() == -1);
@@ -1074,6 +1077,24 @@ static void c_poll_waits_for_nobody(void) {
         CHECK(silent());
     }
     CHECK(in_time);
+}
+
+/* It slept, and before the main loop has the lock, somebody else has closed the
+ * output and opened it again: that one did not sleep and goes on. */
+static void closed_and_opened(void) {
+    stop();
+    CHECK(play() == 0);
+}
+static void c_poll_too_late(void) {
+    CHECK(play() == 0);
+    sleeps(3000, 0);
+    fake_wake();
+    fake_before_trylock = closed_and_opened;
+    dac_guard_poll();
+    CHECK(!fake_before_trylock);
+    CHECK(dac_guard_ok() && fake_value("output device") == HEADPHONE);
+    stop();
+    CHECK(silent());
 }
 
 /* Turned off with the handle from before it was gone. */
@@ -1210,6 +1231,7 @@ int main(int argc, char **argv) {
     run("start, then a table of its own", c_own_table_later, KEEP);
     close(g_reader);
     run("poll waits for nobody", c_poll_waits_for_nobody, FRESH);
+    run("poll too late", c_poll_too_late, FRESH);
     run("card back", c_card_back, FRESH);
     run("sleep and threads", c_sleep_threads, FRESH);
     return rule_end("dac_guard_test");

@@ -147,6 +147,7 @@ static inline int settings_good(void) {
  * PCM, read under the lock of the fake. */
 static atomic_int g_unmuted;
 static __thread int g_asked_at = -1;    /* fake_sleeps when this thread was told to go on */
+static __thread int g_awake_at = -1;    /* fake_sleeps when this thread last saw that the codec is awake */
 static atomic_int g_samples;        /* frames taken */
 static atomic_int g_cannot_off;     /* the case breaks "off" on purpose */
 
@@ -200,6 +201,7 @@ static inline void watch(const char *what, const char *name, long value) {
         CHECK(settings_good());
         CHECK(fake_value("output device") == 0);
     }
+    if (!strcmp(what, "read") && !strcmp(name, "standby")) g_awake_at = fake_value(name) == 0 ? fake_sleeps : -1;
     if (strcmp(what, "write")) return;
     int ours = !strcmp(name, "output device") || !strcmp(name, "playback mute") || !strcmp(name, "master volume");
     for (size_t i = 0; i < WANTED; i++) ours |= !strcmp(name, k_wanted[i].name);
@@ -213,7 +215,8 @@ static inline void watch(const char *what, const char *name, long value) {
     CHECK(tables_good());
     CHECK(settings_good());
     CHECK(fake_pcm_open);
-    CHECK(fake_value("standby") == 0);
+    /* Awake, unless it fell asleep right after this thread had looked. */
+    CHECK(g_awake_at >= 0 && (fake_value("standby") == 0 || g_awake_at < fake_sleeps));
     CHECK(fake_value("playback mute") == 0);
     CHECK(fake_value("master volume") > 0 && fake_value("master volume") <= VOLUME_LIMIT);
 }

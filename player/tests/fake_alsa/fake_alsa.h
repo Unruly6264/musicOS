@@ -49,6 +49,9 @@ extern int fake_pcm_told;               /* pcm_tells of the last time */
  * to ask before. */
 typedef void (*fake_hook)(void);
 extern _Atomic(fake_hook) fake_before_write;
+/* Called once, by the thread that is about to try a lock: whatever it has seen
+ * until then may be over when it has the lock. */
+extern _Atomic(fake_hook) fake_before_trylock;
 /* How long the calling thread asked usleep() to wait so far.  Unlike the clock it
  * does not count how slow the computer is. */
 long fake_slept_ms(void);

@@ -59,7 +59,7 @@ int fake_item(const char *name, const char *item) {
 static struct snd_pcm *opened;
 _Atomic int fake_sleeps;
 int fake_pcm_told;
-_Atomic(fake_hook) fake_before_write;
+_Atomic(fake_hook) fake_before_write, fake_before_trylock;
 /* Everybody reads the time under it, and only sleep writes.  Taken after `lock`.
  * Readers do not wait for each other, so ThreadSanitizer still sees their races. */
 static pthread_rwlock_t awake = PTHREAD_RWLOCK_INITIALIZER;
@@ -79,6 +79,12 @@ int fake_clock(int id, struct timespec *ts) {
 }
 void fake_clock_set(long ms) { g_wall_ms += ms; }
 
+int fake_trylock(pthread_mutex_t *m) {
+    fake_hook hook = atomic_exchange(&fake_before_trylock, NULL);
+    if (hook) hook();
+    return pthread_mutex_trylock(m);
+}
+
 /* Instead of the one of the C library, for the player as well. */
 static _Thread_local long long t_slept_us;
 int usleep(useconds_t us) {
@@ -93,7 +99,7 @@ long fake_slept_ms(void) { return (long)(t_slept_us / 1000); }
 
 void fake_reset(void) {
     opened = NULL;
-    fake_before_write = NULL;
+    fake_before_write = fake_before_trylock = NULL;
     fake_pcm_told = fake_boottime_works = 0;
     fake_clock_slow_ms = 0;
     memcpy(controls, k_first, sizeof(controls));
