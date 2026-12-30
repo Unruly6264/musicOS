@@ -158,6 +158,7 @@ static void c_suspend_paused(void) {
  * turned off: closed, no sleep, and Wi-Fi and Bluetooth stay up. */
 static void c_suspend_refused(void) {
     device_new();
+    sfx_begin();                                /* like the daemon, before anything plays */
     core_play_index(&g_d.core, LONG44);
     CHECK(samples_come());
     core_toggle_play(&g_d.core);
@@ -168,7 +169,6 @@ static void c_suspend_refused(void) {
     fake_control("output device")->deaf = 1;
     g_cannot_off = 1;
     /* A sound of the interface that nobody has heard yet is not played later. */
-    sfx_begin();
     CHECK(audio_settings_ui_sfx_write(1) == 0);
     sfx_click();
     CHECK(audio_sfx_pending(AUDIO_SFX_ROUTE_WIRED));
