@@ -962,6 +962,20 @@ in_file("player/daemon/audio/jack.c", "audio", mistakes=[
     mistake("refused counts as read", "if (!dac_guard_codec_enter()) return -1;", "if (!dac_guard_codec_enter()) return 0;", same="the value stays -1, which is no position of the switch"),
 ])
 
+in_file("player/daemon/audio/jack.c", "jack", mistakes=[
+    mistake("no raw code is of the 4.4 mm jack", "(!MUSICOS_FEATURE_BALANCED && ((raw) == 3 || (raw) == 4))", "0"),
+    mistake("only raw 3 is of the 4.4 mm jack", "((raw) == 3 || (raw) == 4)", "((raw) == 3)"),
+    mistake("only raw 4 is of the 4.4 mm jack", "((raw) == 3 || (raw) == 4)", "((raw) == 4)"),
+    mistake("host ports made from a 4.4 mm code", "if (raw < 0 || RAW_OF_BTL(raw)) return -1;", "if (raw < 0) return -1;"),
+    mistake("4.4 mm status counts without balanced", "        if (!MUSICOS_FEATURE_BALANCED) ports.btl = JACK_BTL_NONE;\n", ""),
+    mistake("route from a 4.4 mm code", "if (raw < 0 || RAW_OF_BTL(raw)) return JACK_ROUTE_UNKNOWN;", "if (raw < 0) return JACK_ROUTE_UNKNOWN;"),
+    mistake("a 4.4 mm code means no jack", "if (raw < 0 || RAW_OF_BTL(raw)) return JACK_ROUTE_UNKNOWN;", "if (raw < 0 || RAW_OF_BTL(raw)) return JACK_ROUTE_NONE;"),
+])
+
+in_file("player/daemon/audio/jack.c", "audio", mistakes=[
+    mistake("asks about the 4.4 mm jack without balanced", "#if MUSICOS_FEATURE_BALANCED\n", "#if 1\n"),
+])
+
 in_file("player/daemon/audio/volume.c", "audio", mistakes=[
     mistake("balanced calibration without balanced", "audio_high_gain(), MUSICOS_FEATURE_BALANCED && ", "audio_high_gain(), ", same="nothing asks for the calibration without MUSICOS_FEATURE_HIGH_GAIN"),
     mistake("balanced gain step without balanced", "int btl = MUSICOS_FEATURE_BALANCED && ", "int btl = "),
