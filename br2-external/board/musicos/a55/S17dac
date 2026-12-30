@@ -21,10 +21,14 @@
 PATH=/sbin:/bin:/usr/sbin:/usr/bin
 export PATH
 
-# SHA-256, one per line.  None yet: always silent.
+# SHA-256, one per line: ov_1291_cew.tbl and tc_1291.tbl.  ov_1291.tbl, the louder
+# one, is not approved.  Once it is, its sum replaces the other one: a table that
+# is no longer in the list is removed.
 OVT_SUMS="
+b298b76752a2bc194bb13fa37953e493c1647bfc00451b387a7490711df530c5
 "
 TCT_SUMS="
+3dfd8d0c30624b2cb9be81699c4fbe717fb2454ea8f7b83839a411ce90971ff7
 "
 DIR=/opt3/musicOS/data/dac
 SONY=/system/usr/share/audio_dac

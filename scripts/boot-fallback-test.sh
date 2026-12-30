@@ -1606,16 +1606,16 @@ a55_cases() {
 		usb_late "usb_stays_on refuse" "usb_stays_on hang" usb_unreadable usb_dog
 }
 # The services of the finished image: post-build.sh on the overlay, with
-# made-up programs.  It stops at its block of the A55 image, after all that.
+# made-up programs.
 image() {
 	mkdir -p "$T/image/usr/bin" "$T/image/bin" "$T/image/sbin" "$T/image/lib"
 	cp -R "$BOARD/rootfs-overlay/etc" "$T/image/etc"
 	for f in usr/bin/musicosd usr/bin/musicos-airplayd usr/bin/musicos-launcher usr/bin/musicos-shell \
 		usr/bin/musicos-ui-classic usr/bin/musicos-ctl usr/bin/sha256sum bin/busybox sbin/init sbin/mkfs.ext4 \
 		etc/init.d/rcS lib/ld-linux-armhf.so.3; do echo fake >"$T/image/$f"; chmod +x "$T/image/$f"; done
-	DEVICE=a55 "$BOARD/post-build.sh" "$T/image" >"$T/image.log" 2>&1
+	DEVICE=a55 "$BOARD/post-build.sh" "$T/image" >"$T/image.log" 2>&1 || return 1
 	rm "$T/image/etc/init.d/rcS"
-	grep -q BLOCKED "$T/image.log" && [ -f "$T/image/etc/init.d/S17dac" ]
+	[ -f "$T/image/etc/init.d/S17dac" ]
 }
 # A shell may have a command built in and not look for the stand-in at all, as
 # the ash of busybox 1.36.1 in Ubuntu does with sleep: 5 minutes would then be

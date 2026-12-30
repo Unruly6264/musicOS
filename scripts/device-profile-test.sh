@@ -124,7 +124,7 @@ for d in zx300a wm1a; do
 	check "$d: no trial start"         not test -e "$T/target/etc/init.d/S00a55-trial"
 	check "$d: no log of the start"    not test -e "$T/target/etc/init.d/S00b-a55log"
 done
-# The image of NW-A55 is blocked anyway, further down: the check itself has to stop it.
+# The check itself has to stop it, not the one of the volume tables further down.
 stopped() { grep -qx "post-build: rootfs sanity check failed" "$T/log" && ! grep -q BLOCKED "$T/log"; }
 without() { # without DEVICE FILE: post-build says that it is missing
 	fake_target; rm "$T/target/$2"
@@ -142,8 +142,43 @@ for d in zx300a wm1a; do
 done
 check "unknown device: post-build fails" not post_build a-55
 
-check "a55: image blocked until the volume table is safe" not post_build a55
-check "a55: blocked for that reason only" grep -q 'BLOCKED, volume table' "$T/log"
+# The lists of approved volume tables, wrong ones in a copy of what post-build.sh needs.
+BOARD=br2-external/board/musicos SERVICE=$T/tree/br2-external/board/musicos/a55/S17dac GUARD=$T/tree/player/daemon/audio/dac_guard.c
+tree() { # tree DEVICE COMMAND...: post-build.sh there, after COMMAND
+	rm -rf "$T/tree"; mkdir -p "$T/tree/$BOARD" "$T/tree/scripts" "${GUARD%/*}"
+	cp -R "$ROOT/$BOARD/." "$T/tree/$BOARD"
+	cp "$ROOT/scripts/dac-table-test.py" "$T/tree/scripts"
+	cp "$ROOT/player/daemon/audio/dac_guard.c" "$GUARD"
+	fake_target; d=$1; shift; "$@"
+	DEVICE=$d "$T/tree/$BOARD/post-build.sh" "$T/target" >"$T/log" 2>&1
+}
+script_list() { # script_list NAME [SUM]: this list of S17dac has only SUM, or nothing
+	awk -v n="$1" -v sum="${2-}" '$0 == n "=\"" { print; if (sum) print sum; skip = 1; next } $0 == "\"" { skip = 0 } !skip' "$SERVICE" >"$T/list"
+	! cmp -s "$T/list" "$SERVICE" && cat "$T/list" >"$SERVICE"
+}
+guard_list() { # guard_list NAME: this list of dac_guard.c is empty
+	awk -v n="DAC_GUARD_$1" '$2 == n { print "#define " n " { { 0 } }"; skip = 1 } !skip { print } !/\\$/ { skip = 0 }' "$GUARD" >"$T/list"
+	! cmp -s "$T/list" "$GUARD" && cat "$T/list" >"$GUARD"
+}
+both_lists() { script_list "$1" && guard_list "$1"; }
+blocked() { # blocked REASON COMMAND...
+	why=$1; shift
+	! tree a55 "$@" && grep -q '^post-build: a55: BLOCKED, wrong lists' "$T/log" && grep -q "^dac-table-test: lists: $why" "$T/log" &&
+		! grep -q 'rootfs .* ready$' "$T/log"
+}
+check "a55: the copy itself passes"    tree a55 true
+for l in OVT_SUMS TCT_SUMS; do
+	check "a55: blocked, $l empty in S17dac" blocked different script_list $l
+	check "a55: blocked, $l empty in dac_guard.c" blocked different guard_list $l
+	check "a55: blocked, $l empty in both" blocked "$l: 0 tables" both_lists $l
+	check "a55: blocked, another table in $l" blocked different script_list $l "$(printf '%064d' 7)"
+done
+check "a55: blocked if the lists cannot be compared" not tree a55 rm "$T/tree/scripts/dac-table-test.py"
+check "a55: blocked for that reason"   grep -q '^post-build: a55: BLOCKED, wrong lists' "$T/log"
+for d in zx300a wm1a; do check "$d: does not depend on these lists" tree $d both_lists OVT_SUMS; done
+
+check "a55: post-build passes"         post_build a55
+check "a55: post-build says so"        grep -q '^post-build: musicOS rootfs .* ready$' "$T/log"
 check "a55: device recorded"           release "device=a55"
 check "a55: board recorded"            release "board=NW-A55 (MT8590)"
 check "a55: radio and EQ services gone" no_radio
@@ -181,7 +216,7 @@ sound_left() { # one that a package puts somewhere else
 }
 check "a55: a sound program left over is an error" sound_left
 check "a55: sha256sum is required"     without a55 usr/bin/sha256sum
-not post_build a55
+post_build a55
 check "a55: no leftover Wi-Fi modules" not test -e "$T/target/usr/lib/musicos/wifi"
 check "a55: no leftover EQ module"     not test -e "$T/target/usr/lib/musicos/cxd3778gf_tone_apply.ko"
 check "a55: no leftover EQ tool"       not test -e "$T/target/usr/bin/musicos-eq-stock"

@@ -612,10 +612,35 @@ in_file("br2-external/board/musicos/post-build.sh", "profile", mistakes=[
     mistake("missing program is no error", "echo \"post-build: missing /$f\" >&2\n\t\tfail=1\n", "echo \"post-build: missing /$f\" >&2\n"),
     mistake("sound programs looked for in usr/bin only", "find \"$TARGET_DIR\" -name \"$p\"", "find \"$TARGET_DIR/usr/bin\" -name \"$p\""),
     mistake("aplay needed on NW-A55, sha256sum on the others", "[ \"$DEVICE\" = \"a55\" ] && own=", "[ \"$DEVICE\" != \"a55\" ] && own="),
-    mistake("image not blocked", "not approved yet (S17dac, dac_guard.c)\" >&2\n\texit 1\n", "not approved yet (S17dac, dac_guard.c)\" >&2\n"),
+    mistake("lists not checked", "! python3 \"$MUSICOS_DIR/scripts/dac-table-test.py\" --lists >&2", "false"),
+    mistake("wrong lists do not stop the image", "(S17dac, dac_guard.c)\" >&2\n\texit 1\n", "(S17dac, dac_guard.c)\" >&2\n"),
+    mistake("lists checked for ZX300A and WM1A too", "if [ \"$DEVICE\" = \"a55\" ] && ! python3", "if ! python3"),
+    mistake("lists checked for the others instead of NW-A55", "if [ \"$DEVICE\" = \"a55\" ] && ! python3", "if [ \"$DEVICE\" != \"a55\" ] && ! python3"),
 ])
 
+# ov_1291_cew.tbl and tc_1291.tbl, the approved ones; ov_1291.tbl, the louder one, is not.
+CEW_SUM = "b298b76752a2bc194bb13fa37953e493c1647bfc00451b387a7490711df530c5"
+TONE_SUM = "3dfd8d0c30624b2cb9be81699c4fbe717fb2454ea8f7b83839a411ce90971ff7"
+LOUDER_SUM = "3000a4edb25f30f54f2e6e930db507fb984faea3d08dd4c39580da73512ea890"
+
+
+def c_sum(digest):
+    return ", ".join("0x" + digest[i:i + 2] for i in range(0, 64, 2))
+
+
+def c_list(name, digest):
+    """As the list is written in dac_guard.c."""
+    half = ["    " + c_sum(digest)[i:i + 96].rstrip() for i in (0, 96)]
+    return "#define DAC_GUARD_%s   { { \\\n%s \\\n%s } }" % (name, half[0], half[1])
+
+
 in_file("br2-external/board/musicos/a55/S17dac", "table", mistakes=[
+    mistake("no volume table approved", "OVT_SUMS=\"\n" + CEW_SUM + "\n", "OVT_SUMS=\"\n"),
+    mistake("no tone table approved", "TCT_SUMS=\"\n" + TONE_SUM + "\n", "TCT_SUMS=\"\n"),
+    mistake("one digit of the volume table", CEW_SUM, CEW_SUM[:-1] + "6"),
+    mistake("one digit of the tone table", TONE_SUM, TONE_SUM[:-1] + "6"),
+    mistake("the louder table instead", CEW_SUM, LOUDER_SUM),
+    mistake("the louder table too", CEW_SUM, CEW_SUM + "\n" + LOUDER_SUM),
     mistake("a sum only here", "OVT_SUMS=\"\n", "OVT_SUMS=\"\n" + "ab" * 32 + "\n"),
     mistake("a tone table only here", "TCT_SUMS=\"\n", "TCT_SUMS=\"\n" + "ab" * 32 + "\n"),
     mistake("size not looked at", "\t[ \"$bytes\" -eq \"$2\" ] || return 1\n", ""),
@@ -659,8 +684,31 @@ in_file("br2-external/board/musicos/a55/S17dac", "table", mistakes=[
 ])
 
 in_file("player/daemon/audio/dac_guard.c", "table", mistakes=[
-    mistake("a sum that S17dac does not have", "#define DAC_GUARD_OVT_SUMS   { { 0 } }", "#define DAC_GUARD_OVT_SUMS   { { " + "0xab, " * 32 + "} }"),
-    mistake("a tone table that S17dac does not have", "#define DAC_GUARD_TCT_SUMS   { { 0 } }", "#define DAC_GUARD_TCT_SUMS   { { " + "0xab, " * 32 + "} }"),
+    mistake("list: no volume table", c_list("OVT_SUMS", CEW_SUM), "#define DAC_GUARD_OVT_SUMS   { { 0 } }"),
+    mistake("list: no tone table", c_list("TCT_SUMS", TONE_SUM), "#define DAC_GUARD_TCT_SUMS   { { 0 } }"),
+    mistake("list: one byte of the volume table", "0xb2, 0x98", "0xb3, 0x98"),
+    mistake("list: one byte of the tone table", "0x3d, 0xfd", "0x3c, 0xfd"),
+    mistake("list: a volume table that S17dac does not have", "0x30, 0xc5 } }", "0x30, 0xc5 }, { " + "0xab, " * 32 + "} }"),
+    mistake("list: a tone table that S17dac does not have", "0x1f, 0xf7 } }", "0x1f, 0xf7 }, { " + "0xab, " * 32 + "} }"),
+    mistake("list: the louder table instead", c_list("OVT_SUMS", CEW_SUM), c_list("OVT_SUMS", LOUDER_SUM)),
+])
+
+# The test of the lists, which post-build.sh now relies on.
+in_file("scripts/dac-table-test.py", "table", mistakes=[
+    mistake("lists not compared", "if a == b else", "if True else"),
+    mistake("what is different ignored", "    if why:\n        return why\n", ""),
+    mistake("empty list allowed", "if len(sums) != 1:", "if len(sums) > 1:"),
+    mistake("two tables allowed", "if len(sums) != 1:", "if len(sums) < 1:"),
+    mistake("the louder table allowed", "if LOUDER in sums:", "if False:"),
+    mistake("another sum for the louder table", "LOUDER = \"3000a4", "LOUDER = \"3000a5", same="only Sony's own file can show that, and it is never in the repository"),
+    mistake("none counts as a table", "if numbers == [0]:", "if False:"),
+    mistake("list twice in S17dac allowed", "if len(values) != 1:\n            raise ValueError(\"%s: %d times in S17dac\"", "if False:\n            raise ValueError(\"%s: %d times in S17dac\""),
+    mistake("list twice in dac_guard.c allowed", "if len(values) != 1:\n            raise ValueError(\"%s: %d times in dac_guard.c\"", "if False:\n            raise ValueError(\"%s: %d times in dac_guard.c\""),
+])
+
+in_file("scripts/dac-table-test.py", "profile", mistakes=[
+    mistake("--lists always passes", "        return 1 if why else 0\n", "        return 0\n"),
+    mistake("--lists always fails", "        return 1 if why else 0\n", "        return 1\n"),
 ])
 
 in_file("br2-external/board/musicos/rootfs-overlay/usr/bin/musicos-shutdown", "sh", cases="^c_down", mistakes=[

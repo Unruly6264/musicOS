@@ -2,11 +2,12 @@
 """The volume tables of NW-A55 on their way to musicosd: a55/S17dac.
 
   scripts/dac-table-test.py [shell...]     default: dash if there is one, else sh
+  scripts/dac-table-test.py --lists        only the lists, for post-build.sh
 
 Runs the real script in a folder of its own, with made-up tables and stand-ins
 for the programs that can fail or hang.  What it leaves behind has to be a table
 whose checksum is in the list, or nothing.  Also compares its lists with those of
-dac_guard.c: both have to know the same tables.
+dac_guard.c: both have to know the same two tables, and not the louder one.
 
 Exit code 0: everything passed.
 """
@@ -24,6 +25,9 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "br2-external/board/musicos/a55/S17dac")
 GUARD = os.path.join(ROOT, "player/daemon/audio/dac_guard.c")
+# SHA-256 of Sony's ov_1291.tbl.  Not to be approved before the quieter
+# ov_1291_cew.tbl has been tried on a player; then it replaces that one.
+LOUDER = "3000a4edb25f30f54f2e6e930db507fb984faea3d08dd4c39580da73512ea890"
 OVT, TCT = 84950, 2888
 PROGRAMS = ("sha256sum", "cp", "mv", "rm", "wc", "chmod", "mkdir", "mountpoint", "mount", "sync")
 bad = good = 0
@@ -45,6 +49,8 @@ def sha(data):
 
 CEW, LOUD, TONE = made_up("cew", OVT), made_up("loud", OVT), made_up("tone", TCT)
 SUMS = {"OVT_SUMS": [sha(CEW), sha(LOUD)], "TCT_SUMS": [sha(TONE)]}
+NOW = dict(SUMS, OVT_SUMS=[sha(CEW)])     # as in the image: only the quieter one
+LATER = dict(SUMS, OVT_SUMS=[sha(LOUD)])  # the louder one instead of it
 
 
 # --- the lists -------------------------------------------------------------------
@@ -82,17 +88,32 @@ def lists_of_guard(text):
     return found
 
 
-def test_lists(script, guard):
-    def same(a, b):
-        try:
-            a, b = lists_of_script(a), lists_of_guard(b)
-        except ValueError as e:
-            return str(e)
-        return "" if a == b else "different: %s and %s" % (a, b)
+def same(script, guard):
+    """"", or what is different."""
+    try:
+        a, b = lists_of_script(script), lists_of_guard(guard)
+    except ValueError as e:
+        return str(e)
+    return "" if a == b else "different: %s and %s" % (a, b)
 
+
+def not_approved(script, guard):
+    """"", or why there must not be an image with these lists."""
     why = same(script, guard)
-    check("S17dac and dac_guard.c know the same tables", not why, why)
-    # The comparison itself, with lists that are not empty.
+    if why:
+        return why
+    for name, sums in lists_of_script(script).items():
+        if len(sums) != 1:
+            return "%s: %d tables instead of one" % (name, len(sums))
+        if LOUDER in sums:
+            return "%s: ov_1291, the louder table, is not approved" % name
+    return ""
+
+
+def test_lists(script, guard):
+    why = not_approved(script, guard)
+    check("S17dac and dac_guard.c know the same two tables", not why, why)
+    # The comparison itself, with made-up lists.
     def filled(sums):
         text = script
         for name in SUMS:
@@ -103,7 +124,8 @@ def test_lists(script, guard):
         text = guard
         for name in SUMS:
             rows = ", ".join("{ %s }" % ", ".join("0x" + s[i:i + 2] for i in range(0, 64, 2)) for s in sums[name])
-            text = re.sub(r"(#define DAC_GUARD_%s\s+)\{.*\}" % name, lambda m: m.group(1) + "{ " + rows + " }", text)
+            text, n = re.subn(r"^(#define DAC_GUARD_%s\s+)(?:.*\\\n)*.*$" % name, lambda m: m.group(1) + "{ " + (rows or "{ 0 }") + " }", text, flags=re.M)
+            assert n == 1
         return text
 
     check("lists: the same three tables", not same(filled(SUMS), c_filled(SUMS)), same(filled(SUMS), c_filled(SUMS)))
@@ -116,6 +138,23 @@ def test_lists(script, guard):
     check("lists: noticed, capitals in S17dac", same(filled({k: [s.upper() for s in v] for k, v in SUMS.items()}), c_filled(SUMS)))
     check("lists: noticed, a byte missing in dac_guard.c",
           same(filled(SUMS), c_filled(SUMS).replace("0x%s, " % SUMS["TCT_SUMS"][0][:2], "", 1)))
+    # What is the same in both may still be wrong.
+    check("lists: one table each", not not_approved(filled(NOW), c_filled(NOW)), not_approved(filled(NOW), c_filled(NOW)))
+    for label, both, why in (("no volume table", dict(NOW, OVT_SUMS=[]), "OVT_SUMS: 0 tables"),
+                             ("no tone table", dict(NOW, TCT_SUMS=[]), "TCT_SUMS: 0 tables"),
+                             ("two volume tables", SUMS, "OVT_SUMS: 2 tables"),
+                             ("two tone tables", dict(NOW, TCT_SUMS=[sha(TONE), sha(CEW)]), "TCT_SUMS: 2 tables"),
+                             ("the louder one", dict(NOW, OVT_SUMS=[LOUDER]), "OVT_SUMS: ov_1291,"),
+                             ("the louder one as a tone table", dict(NOW, TCT_SUMS=[LOUDER]), "TCT_SUMS: ov_1291,")):
+        said = not_approved(filled(both), c_filled(both))
+        check("lists: noticed, in both: " + label, said.startswith(why), said)
+    said = not_approved(filled(NOW), c_filled(LATER))
+    check("lists: noticed, one table each, but not the same", said.startswith("different: "), said)
+    for name in NOW:
+        said = not_approved(filled(NOW) + '%s="\n%s\n"\n' % (name, NOW[name][0]), c_filled(NOW))
+        check("lists: noticed, %s twice in S17dac" % name, said == name + ": 2 times in S17dac", said)
+        said = not_approved(filled(NOW), c_filled(NOW) + "#define DAC_GUARD_%s { { 0 } }\n" % name)
+        check("lists: noticed, %s twice in dac_guard.c" % name, said == name + ": 2 times in dac_guard.c", said)
 
 
 def with_sums(text, name, sums):
@@ -278,7 +317,21 @@ def test_player(shell):
          {}, ["no ovt.bin", "no tct.bin"])
     case("the approved one stays, even the louder", new().there(ovt=LOUD, tct=TONE).sony(**ALL3), dict(BOTH, **{"ovt.bin": LOUD}))
 
-    # Nothing approved, as it is now.
+    # Only one volume table approved.
+    case("only the quieter is approved", new(NOW).sony(**ALL3), BOTH, ["ovt.bin installed from /system/usr/share/audio_dac/ov_1291_cew.tbl"])
+    case("only the quieter is approved: the louder is not used", new(NOW).sony(ov_1291=LOUD, tc_1291=TONE).own(ov_1291=LOUD), {"tct.bin": TONE},
+         ["audio_dac/ov_1291.tbl not used: not an approved", "musicOS/dac/ov_1291.tbl not used: not an approved", "no ovt.bin"])
+    case("only the quieter is approved: the louder goes", new(NOW).there(ovt=LOUD, tct=TONE).sony(**ALL3), BOTH, ["ovt.bin removed: not an approved"])
+    # A later image: the sum of the louder one replaces the other, nothing else changes.
+    p = case("before the louder is approved instead", new(NOW).sony(**ALL3), BOTH)
+    p.sums = LATER
+    case("the louder approved instead: it replaces the quieter", p, dict(BOTH, **{"ovt.bin": LOUD}),
+         ["ovt.bin removed: not an approved", "ov_1291_cew.tbl not used: not an approved", "ovt.bin installed from /system/usr/share/audio_dac/ov_1291.tbl"])
+    case("the louder approved instead: it stays", p, dict(BOTH, **{"ovt.bin": LOUD}), ["ovt.bin is there, checked"])
+    case("the louder approved instead, but not there: silent", new(LATER).there(ovt=CEW, tct=TONE).sony(ov_1291_cew=CEW), {"tct.bin": TONE},
+         ["ovt.bin removed: not an approved", "no ovt.bin"])
+
+    # Nothing approved.
     none = {n: [] for n in SUMS}
     case("empty lists", new(none).sony(**ALL3), {}, ["no table is approved yet", "SHA-256 " + sha(CEW), "SHA-256 " + sha(TONE)])
     case("empty lists: what is there goes", new(none).there(ovt=CEW, tct=TONE), {}, ["ovt.bin removed: not an approved", "tct.bin removed: not an approved"])
@@ -358,6 +411,11 @@ def test_player(shell):
 
 def main():
     global TMP
+    if sys.argv[1:] == ["--lists"]:
+        with open(SCRIPT, encoding="utf-8") as f, open(GUARD, encoding="utf-8") as g:
+            why = not_approved(f.read(), g.read())
+        print("dac-table-test: lists: " + (why or "the same two tables"))
+        return 1 if why else 0
     os.makedirs(os.path.join(ROOT, ".tmp"), exist_ok=True)
     TMP = tempfile.mkdtemp(prefix="dac-table-test.", dir=os.path.join(ROOT, ".tmp"))
     try:

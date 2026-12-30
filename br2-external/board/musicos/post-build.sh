@@ -308,10 +308,10 @@ if [ "$fail" -ne 0 ]; then
 	exit 1
 fi
 
-# S17dac and dac_guard.c know no volume table of NW-A55 yet: the player would be
-# silent.  Produce no image until the checksums are approved.
-if [ "$DEVICE" = "a55" ]; then
-	echo "post-build: a55: BLOCKED, volume table checksums are not approved yet (S17dac, dac_guard.c)" >&2
+# S17dac and dac_guard.c have to know the same approved volume tables: with an
+# empty list the player would be silent, with another one it could be too loud.
+if [ "$DEVICE" = "a55" ] && ! python3 "$MUSICOS_DIR/scripts/dac-table-test.py" --lists >&2; then
+	echo "post-build: a55: BLOCKED, wrong lists of volume tables (S17dac, dac_guard.c)" >&2
 	exit 1
 fi
 
