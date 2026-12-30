@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
-# Tests scripts/a55-ci-base.sh as far as it goes without building: what changes
-# the key of the base, what its check refuses, and that a55-image.yml uses both
-# as intended.  Works on a copy; needs neither Docker nor Buildroot.
+# Tests scripts/a55-ci-base.sh and a55-ci-base-check.sh as far as it goes without
+# building: what changes the key of the base, what the check refuses, that a base
+# is never used unchecked, and that a55-image.yml uses both as intended.  Works on
+# a copy; needs neither Docker nor Buildroot.
 
 set -uo pipefail
 
@@ -20,7 +21,7 @@ C=$T/copy
 mkdir -p "$C/scripts" "$C/.github" "$C/player"
 cp -R "$ROOT/br2-external" "$C/br2-external"
 cp -R "$ROOT/.github/docker" "$ROOT/.github/workflows" "$C/.github/"
-cp "$ROOT/scripts/a55-ci-base.sh" "$ROOT/scripts/buildroot.sh" "$C/scripts/"
+cp "$ROOT/scripts/a55-ci-base.sh" "$ROOT/scripts/a55-ci-base-check.sh" "$C/scripts/"
 echo 'int x;' >"$C/player/x.c"
 key() { bash "$C/scripts/a55-ci-base.sh" key 2>"$T/err"; }
 KEY=$(key)
@@ -50,7 +51,7 @@ for f in .github/workflows/a55-image.yml .github/workflows/nw-a55.yml .github/wo
 	br2-external/package/musicos-player/musicos-player.mk br2-external/package/musicos-webd/musicos-webd.mk \
 	br2-external/package/musicos-player/new.patch \
 	br2-external/board/musicos/post-build.sh br2-external/board/musicos/rootfs-overlay/etc/new \
-	player/x.c scripts/a55-ci-image.sh; do touched keeps "$f"; done
+	player/x.c scripts/a55-ci-base-check.sh scripts/a55-ci-image.sh; do touched keeps "$f"; done
 
 mv "$C/br2-external/patches/bluez5_utils" "$C/br2-external/patches/bluez5"
 check "a renamed folder of patches changes the key" [ "$(key)" != "$KEY" ]
@@ -77,35 +78,78 @@ done <"$T/paths"
 # --- what the check refuses ------------------------------------------------------
 B=$T/base
 R=$B/out/target/usr
-export A55_BASE_TREE=$B
+SYS=$B/out/host/arm-buildroot-linux-gnueabihf/sysroot
+export A55_BASE_TREE=$B A55_BASE_PKG=$T/pkg
 VERSION=$(tr -d '[:space:]' <"$C/br2-external/board/musicos/buildroot-version")
+mkdir -p "$T/bin"
+printf 'BR2_arm=y\nBR2_PACKAGE_FFMPEG=y\n# BR2_PACKAGE_FFMPEG_GPL is not set\n' >"$T/good-options"
+
+# What Buildroot leaves when the packages are built one by one, as seen in
+# 2026.02.3.  There is no out/staging: only staging-finalize makes that link, and
+# the first real base failed because this stand-in had it.  No images either, and
+# no build/packages-file-list.txt.
+cat >"$T/bin/fill" <<'EOS'
+#!/bin/sh
+o=$1 x=arm-buildroot-linux-gnueabihf
+mkdir -p "$o/host/bin" "$o/host/$x/sysroot/usr/lib" "$o/target/bin" "$o/target/usr/bin" "$o/target/usr/lib" \
+	"$o/build/busybox-1.37.0/libbb" "$o/build/buildroot-config"
+printf '#!/bin/sh\necho 14\n' >"$o/host/bin/toolchain-wrapper"
+ln -s toolchain-wrapper "$o/host/bin/$x-gcc"
+printf '#!/bin/sh\ntail -n +2 "$2"\n' >"$o/host/bin/$x-readelf"
+echo x >"$o/target/bin/busybox"
+chmod +x "$o/host/bin"/* "$o/target/bin/busybox"
+for f in bluealsa bluealsa-aplay bluealsa-cli; do printf '\177ELF\nNEEDED libasound.so.2\n' >"$o/target/usr/bin/$f"; done
+printf '\177ELF\nNEEDED libavutil.so.59\n' >"$o/target/usr/lib/libavcodec.so.61.19.101"
+ln -s libavcodec.so.61.19.101 "$o/target/usr/lib/libavcodec.so.61"
+ln -s libavcodec.so.61.19.101 "$o/target/usr/lib/libavcodec.so"
+for f in .stamp_built .files-list.txt .config libbb/x.c Makefile; do echo x >"$o/build/busybox-1.37.0/$f"; done
+echo x >"$o/build/buildroot-config/auto.conf"
+EOS
+# Buildroot itself, as far as the two scripts call it.
+cat >"$T/bin/make" <<EOS
+#!/bin/sh
+for a; do case \$a in O=*) o=\${a#O=} ;; esac; done
+mkdir -p "\$o"
+case " \$* " in
+*" musicos_defconfig "*) [ ! -e "$T/make-fails" ] || exit 2; cp "$T/options" "\$o/.config" ;;
+*" show-targets "*) echo "toolchain busybox ffmpeg musicos-bluez-alsa musicos-player musicos-webd rootfs-ext2" ;;
+*" legal-info "*) [ ! -e "$T/legal-fails" ] || exit 2; mkdir -p "\$o/legal-info/licenses/busybox"; echo x >"\$o/legal-info/manifest.csv" ;;
+*" busybox "*) case " \$* " in *" musicos-player "*|*" rootfs-ext2 "*) exit 3 ;; esac
+	echo x >"$T/dl/busybox.tar.bz2"; [ ! -e "$T/build-fails" ] || exit 2; fill "\$o" ;;
+*) echo "make: unexpected: \$*" >&2; exit 4 ;;
+esac
+EOS
+cat >"$T/bin/zstd" <<'EOS'
+#!/bin/sh
+case " $* " in
+*" -d "*) for f; do :; done; cat "$f" ;;
+*) while [ "$1" != -o ]; do shift; done; cat >"$2" ;;
+esac
+EOS
+printf '#!/bin/sh\necho "$*" >>"%s"\n' "$T/chowned" >"$T/bin/chown"
+printf '#!/bin/sh\nexit 0\n' >"$T/bin/apt-get"
+printf '#!/bin/sh\necho 2\n' >"$T/bin/nproc"
+# shellcheck disable=SC2016 # for the stand-in
+printf '#!/bin/sh\nmkdir -p "$BR_SRC" "$BUILD_DIR/tmp"\n' >"$C/scripts/buildroot.sh"
+chmod +x "$T/bin"/* "$C/scripts/buildroot.sh"
+
 base() { # a tree that passes, made of stand-ins
-	rm -rf "${B:?}"
-	mkdir -p "$B/buildroot-$VERSION" "$B/out/host/bin" "$B/out/host/sysroot/usr/lib" "$B/out/target/bin" \
-		"$B/out/target/usr/bin" "$B/out/target/usr/lib"
-	ln -s host/sysroot "$B/out/staging"
+	rm -rf "${B:?}" "${T:?}"/*-fails
+	mkdir -p "$B/buildroot-$VERSION" "$B/out"
+	"$T/bin/fill" "$B/out"
 	printf 'key=%s\nbuilt=2026-12-30T12:00:00Z\n' "$KEY" >"$B/a55-base-info"
-	printf '#!/bin/sh\necho 14\n' >"$B/out/host/bin/arm-buildroot-linux-gnueabihf-gcc"
-	# shellcheck disable=SC2016 # for the stand-in
-	printf '#!/bin/sh\ntail -n +2 "$2"\n' >"$B/out/host/bin/arm-buildroot-linux-gnueabihf-readelf"
-	echo x >"$B/out/target/bin/busybox"
-	chmod +x "$B/out/host/bin"/* "$B/out/target/bin/busybox"
-	printf '\177ELF\nNEEDED libasound.so.2\n' >"$B/out/target/usr/bin/bluealsa"
-	printf '\177ELF\nNEEDED libavutil.so.59\n' >"$B/out/target/usr/lib/libavcodec.so.61"
-	printf 'BR2_arm=y\nBR2_PACKAGE_FFMPEG=y\n# BR2_PACKAGE_FFMPEG_GPL is not set\n' >"$B/out/.config"
-	# Buildroot itself, as far as check-config needs it.
-	mkdir -p "$T/bin"
-	# shellcheck disable=SC2016
-	printf '#!/bin/sh\nfor a; do case $a in O=*) o=${a#O=} ;; esac; done\n[ ! -e "%s" ] || exit 2\ncp "%s" "$o/.config"\n' \
-		"$T/make-fails" "$T/options" >"$T/bin/make"
-	chmod +x "$T/bin/make"
-	cp "$B/out/.config" "$T/options"; rm -f "${T:?}/make-fails"
+	cp "$T/good-options" "$B/out/.config"
+	cp "$T/good-options" "$T/options"
 }
-tree() { PATH="$T/bin:$PATH" bash "$C/scripts/a55-ci-base.sh" "check-$1" >"$T/out" 2>&1; }
+run() { # run <script> <command>
+	PATH="$T/bin:$PATH" OWNER=1:1 COMMIT=0123 bash "$C/scripts/$1" "$2" >"$T/out" 2>&1
+}
+tree() { run a55-ci-base-check.sh "check-$1"; }
 accepted() { if tree "$1"; then ok; else bad "$2: refused: $(tail -n 1 "$T/out")"; fi; }
+not_run() { ! run "$@"; }
 refused() { # refused tree|config <label> <words of the reason>
 	if tree "$1"; then bad "$2: accepted"
-	elif grep -q "a55-ci-base.sh: .*$3" "$T/out"; then ok
+	elif grep -q "a55-ci-base-check.sh: .*$3" "$T/out"; then ok
 	else bad "$2: other reason: $(tail -n 1 "$T/out")"; fi
 }
 base; accepted tree "a good base"; accepted config "the same options"
@@ -121,16 +165,82 @@ for o in FDK_AAC MUSICOS_BLUEZ_ALSA_AAC FFMPEG_NONFREE FFMPEG_GPL MALI_BLOB SONY
 	base; echo "BR2_PACKAGE_$o=y" >>"$B/out/.config"; refused tree "$o" "option that must not be on"
 done
 base; echo x >"$R/lib/libfdk-aac.so.2"; refused tree "fdk-aac in the system" "fdk-aac in the base"
-base; echo x >"$B/out/staging/usr/lib/libfdk-aac.a"; refused tree "fdk-aac for the compiler only" "fdk-aac in the base"
+base; echo x >"$SYS/usr/lib/libfdk-aac.a"; refused tree "fdk-aac for the compiler only" "fdk-aac in the base"
+base; rm -rf "${SYS:?}"; refused tree "no sysroot" "no .*/sysroot"
+base; mv "$SYS" "$B/out/staging"; refused tree "a sysroot only as out/staging" "no .*/sysroot"
+base; ln -s host/arm-buildroot-linux-gnueabihf/sysroot "$B/out/staging"; accepted tree "also with the link"
+base; printf '#!/bin/sh\ncase "$*" in *fdk-aac*) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v find)" >"$T/bin/find"; chmod +x "$T/bin/find"
+refused tree "find fails" "cannot search"; rm "${T:?}/bin/find"
 base; echo 'NEEDED libfdk-aac.so.2' >>"$R/bin/bluealsa"; refused tree "bluealsa with fdk-aac" "links fdk-aac"
-base; echo 'NEEDED libfdk-aac.so.2' >>"$R/lib/libavcodec.so.61"; refused tree "libavcodec with fdk-aac" "links fdk-aac"
-base; rm "${R:?}/bin/bluealsa"; refused tree "no bluealsa" "no .*bluealsa"
-base; echo '#!/bin/sh' >"$R/bin/bluealsa"; refused tree "bluealsa is only a script" "no program among"
-base; rm "${R:?}/lib/libavcodec.so.61"; refused tree "no libavcodec" "no .*libavcodec"
+base; echo 'NEEDED libfdk-aac.so.2' >>"$R/lib/libavcodec.so.61.19.101"; refused tree "libavcodec with fdk-aac" "links fdk-aac"
+base; rm "${R:?}"/bin/bluealsa*; refused tree "no bluealsa" "no .*bluealsa"
+base; rm "${R:?}"/bin/bluealsa?*; echo '#!/bin/sh' >"$R/bin/bluealsa"; refused tree "bluealsa is only a script" "no program among"
+base; rm "${R:?}"/lib/libavcodec.so*; refused tree "no libavcodec" "no .*libavcodec"
 base; printf '#!/bin/sh\nexit 1\n' >"$B/out/host/bin/arm-buildroot-linux-gnueabihf-readelf"; refused tree "readelf fails" "readelf cannot"
 base; echo 'BR2_PACKAGE_NEW=y' >>"$T/options"; refused config "one option more now" "options differ"
 base; echo 'BR2_PACKAGE_OLD=y' >>"$B/out/.config"; refused config "one option less now" "options differ"
-base; : >"$T/make-fails"; if tree config; then bad "make fails: accepted"; else ok; fi
+base; : >"$T/make-fails"; refused config "make fails" "cannot make the options"
+
+# --- from building to checking, with the same stand-ins ----------------------------
+empty() { [ -d "$B" ] && [ -z "$(ls -A "$B")" ]; }
+fresh() { # an empty container
+	base; rm -rf "${B:?}" "${A55_BASE_PKG:?}" "${T:?}/dl" "${T:?}/chowned"; mkdir -p "$B" "$A55_BASE_PKG" "$T/dl"
+}
+packed() { fresh; run a55-ci-base.sh inside-build; }
+taken() { grep -q '/dl /download$' "$T/chowned" 2>/dev/null; } # by the user the workflow runs as
+check "a base is built and packed" packed
+check "nothing but the finished file" [ "$(ls "$A55_BASE_PKG")" = base.tar.zst ]
+check "the tree is cleared for the next step" empty
+check "the downloads can be saved" taken
+check "the packed base passes its check" run a55-ci-base-check.sh inside-check
+check "it can be used now" test -x "$B/out/target/bin/busybox"
+check "its description is there" grep -qx "key=$KEY" "$A55_BASE_PKG/info.txt"
+check "it says how legal-info went" grep -qx legal-info=ok "$A55_BASE_PKG/info.txt"
+check "licenses are in the base" test -s "$R/share/licenses/buildroot/manifest.csv"
+kept() { (cd "$B/out/build" && find . -type f | LC_ALL=C sort | tr '\n' ' '); }
+check "stamps, lists and options stay, sources go" [ "$(kept)" = \
+	"./buildroot-config/auto.conf ./busybox-1.37.0/.config ./busybox-1.37.0/.files-list.txt ./busybox-1.37.0/.stamp_built " ]
+
+fresh; : >"$T/build-fails"
+check "a build that fails is an error" not_run a55-ci-base.sh inside-build
+check "it leaves no base" [ -z "$(ls "$A55_BASE_PKG")" ]
+check "its downloads can be saved" taken
+fresh; : >"$T/legal-fails"
+check "legal-info fails: still a base" run a55-ci-base.sh inside-build
+check "legal-info fails: it passes the check" run a55-ci-base-check.sh inside-check
+check "legal-info fails: it is written down" grep -qx legal-info=failed "$A55_BASE_PKG/info.txt"
+fresh; echo BR2_PACKAGE_FDK_AAC=y >>"$T/options"
+check "a forbidden option stops the build" not_run a55-ci-base.sh inside-build
+check "before anything is built" [ ! -e "$T/dl/busybox.tar.bz2" ]
+
+# --- never used unchecked ------------------------------------------------------------
+unusable() { # unusable <label> <words of the reason>: refused, and nothing left of it
+	echo old >"$A55_BASE_PKG/info.txt"
+	if run a55-ci-base-check.sh inside-check; then bad "$1: accepted"
+	elif ! grep -q "$2" "$T/out"; then bad "$1: other reason: $(tail -n 1 "$T/out")"
+	elif ! empty; then bad "$1: the tree can still be used"
+	elif [ -e "$A55_BASE_PKG/info.txt" ]; then bad "$1: still described"
+	else ok; fi
+}
+repack() { # repack <command>: the packed base after this change
+	packed || bad "repack: no base"
+	mkdir "$T/again"; tar -C "$T/again" -xf "$A55_BASE_PKG/base.tar.zst"
+	(cd "$T/again" && eval "$1"); tar -C "$T/again" -cf "$A55_BASE_PKG/base.tar.zst" .
+	rm -rf "${T:?}/again"
+}
+repack 'echo x >out/host/arm-buildroot-linux-gnueabihf/sysroot/usr/lib/libfdk-aac.a'; unusable "packed with fdk-aac" "fdk-aac in the base"
+repack 'echo key=x >a55-base-info'; unusable "packed for another tree" "base of another tree"
+repack 'echo BR2_PACKAGE_OLD=y >>out/.config'; unusable "packed with other options" "options differ"
+packed; head -c 3000 "$A55_BASE_PKG/base.tar.zst" >"$T/cut"; cp "$T/cut" "$A55_BASE_PKG/base.tar.zst"; unusable "cut off" . # zstd itself, tar or the check: whoever sees it first
+packed; rm "${A55_BASE_PKG:?}/base.tar.zst"; unusable "no file" "no .*base.tar.zst"
+packed; echo x >"$B/old"
+check "not unpacked over an older tree" not_run a55-ci-base-check.sh inside-check
+rm -rf "${B:?}"
+# Only the check unpacks it, whoever uses it.
+readers=$(cd "$ROOT" && grep -rlE 'base\.tar\.zst' .github scripts br2-external | LC_ALL=C sort | tr '\n' ' ')
+check "no other script knows the packed base: $readers" [ "$readers" = \
+	".github/workflows/a55-image.yml scripts/a55-ci-base-check.sh scripts/a55-ci-base-test.sh scripts/a55-ci-base.sh " ]
+check "the builder does not unpack it" [ "$(grep -cE 'zstd.* -d|tar .*-x' "$ROOT/scripts/a55-ci-base.sh")" = 0 ]
 
 # --- the workflow ------------------------------------------------------------------
 Y=$ROOT/.github/workflows/a55-image.yml
@@ -152,7 +262,34 @@ check "workflow: nothing cached but the base and the sources" \
 	[ "$(sed -n 's/^ *path: *//p' "$T/yml" | LC_ALL=C sort -u | tr '\n' ' ')" = 'build/a55-base | ' ]
 check "workflow: not cancelled by the next push" grep -qx '  cancel-in-progress: false' "$T/yml"
 line() { grep -n -- "- name: $1\$" "$T/yml" | cut -d: -f1; }
-check "workflow: the base is saved after its check" [ "$(line 'Build and check the base')" -lt "$(line 'Save the base')" ]
+steps() { # steps <job>: the names of its steps
+	awk -v job="  $1:" '/^  [a-z]+:$/ { on = $0 == job } on && sub(/^      - name: /, "")' "$T/yml"
+}
+step() { # step <name>: that step without its name
+	awk -v name="      - name: $1" '/^      - name: / || /^  [a-z]/ { on = $0 == name; next } on && NF' "$T/yml"
+}
+after() { steps "$1" | grep -xA 1 "$2" | tail -n 1; }
+check "workflow: the base is saved right after it was packed" [ "$(after base 'Build and pack the base')" = 'Save the base' ]
+check "workflow: only looked for where it is built" \
+	[ "$(step 'Look for the base' | grep -c 'lookup-only: true')" = 1 ]
+check "workflow: checked right after it was restored" [ "$(after image 'Restore the base')" = 'Check the base' ]
+# No condition, nothing else in it.
+check "workflow: every time" [ "$(step 'Check the base')" = '        run: scripts/a55-ci-base-check.sh check' ]
+check "workflow: no base is an error" [ "$(step 'Restore the base' | grep -c 'fail-on-cache-miss: true')" = 1 ]
+# Steps without a condition do not run after one that failed.
+check "workflow: nothing in that job has a condition" \
+	[ "$(sed -n '/^  image:/,$p' "$T/yml" | grep -cE '^ *(- )?(if|continue-on-error):')" = 0 ]
+check "workflow: no error is ignored" absent 'continue-on-error'
+check "workflow: the packed base is looked for, saved and restored" \
+	[ "$(grep -c 'path: build/a55-base$' "$T/yml")" = 3 ]
+check "workflow: only the report reads it otherwise" \
+	[ "$(grep -n 'base\.tar\.zst' "$T/yml" | cut -d: -f1)" -gt "$(line 'Report')" ]
+save=$(step 'Save downloaded sources')
+check "workflow: sources are saved also when the build fails" grep -qxF \
+	"        if: \${{ always() && steps.build.outcome != '' && steps.build.outcome != 'skipped' }}" <<<"$save"
+check "workflow: that is the step that builds" grep -qx '        id: build' <<<"$(step 'Build and pack the base')"
+# shellcheck disable=SC2016 # words of the workflow
+check "workflow: a half-finished lot of sources can be completed" grep -qF 'github.run_id }}-${{ github.run_attempt }}' <<<"$save"
 check "workflow: the base is saved before the sources" [ "$(line 'Save the base')" -lt "$(line 'Save downloaded sources')" ]
 # A push that changes the key has to start the workflow.
 sed -n "/^    paths:/,/^\$/s/^ *- '\(.*\)'\$/\1/p" "$Y" >"$T/starts"
@@ -165,7 +302,7 @@ while IFS= read -r f; do
 		esac
 	done <"$T/starts"
 	check "workflow: starts for $f" [ $hit = 1 ]
-done <"$T/files"
+done < <(cat "$T/files"; echo scripts/a55-ci-base-check.sh)
 
 echo "a55-ci-base-test: $passed passed, $failed failed"
 [ $failed -eq 0 ]

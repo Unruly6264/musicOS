@@ -19,6 +19,7 @@ on:
       - 'webui/**'
       - 'initramfs/root-a55/**'
       - 'scripts/a55-ci-base.sh'
+      - 'scripts/a55-ci-base-check.sh'
       - 'scripts/buildroot.sh'
 
 # Not cancelled by the next push, or the base would never be finished.
@@ -75,22 +76,23 @@ jobs:
       # Similar is good enough here: Buildroot checks the sum of every file.
       - name: Restore downloaded sources
         if: ${{ steps.look.outputs.cache-hit != 'true' }}
-        id: sources
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             build/dl
             build/download
-          key: a55-sources-${{ steps.key.outputs.key }}
+          key: a55-sources-${{ steps.key.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: a55-sources-
 
-      - name: Build and check the base
+      - name: Build and pack the base
         if: ${{ steps.look.outputs.cache-hit != 'true' }}
+        id: build
         run: |
           scripts/a55-ci-base.sh build
           df -h /
 
-      # At once: whatever fails after this, the base stays.
+      # At once and not checked: whatever fails after this, the base stays.  The
+      # job "image" checks it before anything uses it, every time.
       - name: Save the base
         if: ${{ steps.look.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -98,14 +100,16 @@ jobs:
           path: build/a55-base
           key: ${{ steps.key.outputs.key }}
 
+      # Also when the build failed, so that the next try does not start from
+      # nothing.  An entry cannot be changed later, so each run has its own.
       - name: Save downloaded sources
-        if: ${{ steps.look.outputs.cache-hit != 'true' && steps.sources.outputs.cache-hit != 'true' }}
+        if: ${{ always() && steps.build.outcome != '' && steps.build.outcome != 'skipped' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             build/dl
             build/download
-          key: a55-sources-${{ steps.key.outputs.key }}
+          key: a55-sources-${{ steps.key.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   image:
     name: Image (so far only the base again)
@@ -131,18 +135,17 @@ jobs:
           key: ${{ needs.base.outputs.key }}
           fail-on-cache-miss: true
 
-      - name: Is it the base of this commit?
-        run: |
-          rm -f build/a55-base/info.txt
-          scripts/a55-ci-base.sh check
-          df -h /
+      # Right after it was restored.  No condition, and no going on after an error.
+      - name: Check the base
+        run: scripts/a55-ci-base-check.sh check
 
       - name: Report
         env:
           KEY: ${{ needs.base.outputs.key }}
           CACHED: ${{ needs.base.outputs.cached }}
         run: |
-          info=build/a55-base/info.txt
+          df -h /
+          info=build/a55-base/info.txt # written by the check
           commit=$(git rev-parse HEAD)
           changes=$(git status --porcelain)
           [ -z "$changes" ] || { echo "::error::the tree was changed: $changes"; exit 1; }
