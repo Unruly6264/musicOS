@@ -820,6 +820,13 @@ audio-guard-test: tests/audio_guard_test.c $(AUDIO_GUARD_TEST_SRCS) daemon/audio
                   $(DAC_GUARD_TEST_SRCS) $(DAC_GUARD_TEST_HDRS) $(ALL_HEADERS) $(wildcard tests/fake_av/*/*.h)
 	$(call dac_guard_test_run,$< $(AUDIO_GUARD_TEST_SRCS) -lm,audio)
 
+# Nothing else in the player of NW-A55 reaches the codec: the sources, not a run.
+dac-source-check:
+	MAKE="$(MAKE)" python3 ../scripts/dac-source-check.py
+print-daemon-src:
+	@echo $(filter -D%,$(CFLAGS)) $(CORESRCS) $(WIRESRCS) daemon/musicosd_main.c
+.PHONY: dac-source-check print-daemon-src
+
 # Host integration test for the audio engine (SDL disk driver, no sound card).
 #   make audio-test && ./audio_test
 AUDIO_TEST_BIN := audio_test

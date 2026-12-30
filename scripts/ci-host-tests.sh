@@ -45,6 +45,7 @@ if [ "$device" = a55 ]; then
   run dac-guard make -C player dac-guard-test DEVICE="$device"
   run out-guard make -C player out-guard-test DEVICE="$device"
   run audio-guard make -C player audio-guard-test DEVICE="$device"
+  run dac-source make -C player dac-source-check DEVICE="$device"
 fi
 run bootui-ums make -C bootui test DEVICE="$device"
 if [ -n "$failed" ]; then
