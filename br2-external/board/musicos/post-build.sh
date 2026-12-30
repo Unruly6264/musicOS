@@ -263,8 +263,10 @@ SOUND_PROGRAMS="aplay arecord amixer speaker-test bluealsa-aplay mpg123 out123"
 # First NW-A55 version: no Bluetooth, Wi-Fi or hardware EQ.  Their scripts load
 # kernel modules built for other models, so they are removed rather than
 # disabled.  The overlay restores them on the next build for another device.
+# S40bluetoothd is from bluez5_utils; what else a package may bring is decided by
+# a55/services, further down.
 if [ "$DEVICE" = "a55" ]; then
-	for s in S34wmt S35bt S36wifi S40btaddr S41bluealsa S89eq; do
+	for s in S34wmt S35bt S36wifi S40bluetoothd S40btaddr S41bluealsa S89eq; do
 		rm -f "$TARGET_DIR/etc/init.d/$s"
 	done
 	echo "post-build: a55: radio and hardware EQ services removed"
@@ -311,6 +313,12 @@ if [ "$DEVICE" = "a55" ]; then
 			fail=1
 		}
 	done
+	allowed="$(grep -v '^#' "$BOARD_DIR/a55/services")"
+	others="$(find "$TARGET_DIR/etc/init.d" -mindepth 1 | sed "s|^$TARGET_DIR/etc/init.d/||" | grep -vxF "$allowed" || true)"
+	[ -z "$others" ] || {
+		echo "post-build: a55: not in a55/services: $(echo "$others" | tr '\n' ' ')" >&2
+		fail=1
+	}
 fi
 
 if [ ! -e "$TARGET_DIR/lib/ld-linux-armhf.so.3" ] && \

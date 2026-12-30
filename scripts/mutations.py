@@ -663,6 +663,15 @@ in_file("br2-external/board/musicos/post-build.sh", "profile", mistakes=[
     mistake("mark not in the manifest", "\t\t[ -z \"$INSTALL\" ] || echo \"install=$INSTALL\"\n", ""),
 ])
 
+in_file("br2-external/board/musicos/post-build.sh", "profile", mistakes=[
+    mistake("S40bluetoothd stays", "S36wifi S40bluetoothd S40btaddr", "S36wifi S40btaddr"),
+    mistake("S36wifi stays", "S36wifi S40bluetoothd S40btaddr", "S40bluetoothd S40btaddr"),
+    mistake("unknown service does not stop the image", "tr '\\n' ' ')\" >&2\n\t\tfail=1\n", "tr '\\n' ' ')\" >&2\n"),
+    mistake("only names that start with S", "-mindepth 1 | sed", "-mindepth 1 -name 'S*' | sed"),
+    mistake("only files", "-mindepth 1 | sed", "-mindepth 1 -type f | sed"),
+    mistake("part of a name is enough", "grep -vxF \"$allowed\"", "grep -vF \"$allowed\""),
+])
+
 # ov_1291_cew.tbl and tc_1291.tbl, the approved ones; ov_1291.tbl, the louder one, is not.
 CEW_SUM = "b298b76752a2bc194bb13fa37953e493c1647bfc00451b387a7490711df530c5"
 TONE_SUM = "3dfd8d0c30624b2cb9be81699c4fbe717fb2454ea8f7b83839a411ce90971ff7"
@@ -1494,6 +1503,15 @@ in_file("scripts/image-guard.py", "image", mistakes=[
     mistake("MADE: any buildroot license file", r"manifest\.csv|licenses/.+", r".+"),
     mistake("links not compared", "os.readlink(where) == LINKS[e.path]", "True"),
     mistake("a file instead of a link passes", 'e.kind == "link" and os.readlink(where) == LINKS[e.path]', 'e.kind != "link" or os.readlink(where) == LINKS[e.path]'),
+    mistake("services not looked at", 'bad_name(e, who), bad_service(e, allowed)]', 'bad_name(e, who)]'),
+    mistake("services: only without an origin", 'bad_service(e, allowed)]', 'why and bad_service(e, allowed)]'),
+    mistake("services: only names with S", 'and name not in allowed', 'and name[0] == "S" and name not in allowed'),
+    mistake("services: only right in the folder", 'and name not in allowed', 'and "/" not in name and name not in allowed'),
+    mistake("services: last part of the name counts", 'and name not in allowed', 'and name.split("/")[-1] not in allowed'),
+    mistake("services: start of the name counts", 'and name not in allowed', 'and not name.startswith(tuple(allowed))'),
+    mistake("services: in any folder", 'if not folder and name and', 'if name and'),
+    mistake("services: list may be empty", 'if "rcS" not in names:', 'if False:'),
+    mistake("services: rcS may be missing", 'problems.append(("/etc/init.d/rcS", "is missing"))', 'pass'),
     mistake("S17dac not taken from a55", '"S00b-a55log", "S17dac")', '"S00b-a55log")'),
     mistake("only so allowed also for others", 'guard.DENY_EXT - {"so"}', 'guard.DENY_EXT - {"so", "a"}'),
     mistake("any sound of alsa-utils", r"usr/share/sounds/alsa/[A-Za-z_]+\.wav\Z", r".*\.wav\Z"),

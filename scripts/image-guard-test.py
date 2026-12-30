@@ -67,11 +67,16 @@ class World:
 
         overlay = self.board + "rootfs-overlay"
         shutil.copytree(overlay, self.tree, symlinks=True)
+        for name in ("S34wmt", "S35bt", "S36wifi", "S40btaddr", "S41bluealsa", "S89eq"):
+            os.remove(self.tree + "/etc/init.d/" + name)
         for name in ("S00a55-trial", "S00b-a55log", "S17dac"):
             put(self.tree, "etc/init.d/" + name, open(self.board + "a55/" + name, "rb").read())
         self.package = {"busybox": ["bin/busybox", "bin/sh", "bin/["], "glibc": ["lib/libc.so.6"],
                         "alsa-utils": ["usr/share/sounds/alsa/Front_Center.wav"], "skeleton": ["etc/passwd"],
-                        "avahi": ["etc/avahi/avahi-daemon.conf"], "gone": ["usr/share/man/x.1"]}
+                        "avahi": ["etc/avahi/avahi-daemon.conf"], "gone": ["usr/share/man/x.1"],
+                        "initscripts": ["etc/init.d/rcS", "etc/init.d/rcK"], "dbus": ["etc/init.d/S30dbus-daemon"]}
+        for path in self.package["initscripts"] + self.package["dbus"]:
+            put(self.tree, path)
         put(self.tree, "bin/busybox", elf(2))
         put(self.tree, "bin/sh", link="busybox")
         put(self.tree, "bin/[", link="busybox")
@@ -173,12 +178,31 @@ def test_origin():
     with_world(fine)
 
     unknown = "of unknown origin"
-    for path in ("usr/bin/new", "etc/init.d/S99new", "usr/lib/locale/new", "usr/share/licenses/musicOS/NEW.txt", "dev/new",
+    for path in ("usr/bin/new", "etc/init.e/S99new", "usr/lib/locale/new", "usr/share/licenses/musicOS/NEW.txt", "dev/new",
                  "etc/hostname2", "usr/lib/gconv/sub/x.so", "usr/share/licenses/buildroot/new"):
         refused("unknown file " + path, lambda w, p=path: put(w.tree, p), "/%s: %s" % (path, unknown))
     refused("unknown link", lambda w: put(w.tree, "usr/bin/new", link="/bin/busybox"), "/usr/bin/new: " + unknown)
     refused("all of them are named", lambda w: (put(w.tree, "a"), put(w.tree, "b"), put(w.tree, "c.img")),
             "/a: " + unknown, "/b: " + unknown, "/c.img: " + unknown, "/c.img: forbidden extension .img")
+    # Services: its origin does not help one that is not named in a55/services.
+    other = "not in a55/services"
+    for name, package in (("S40bluetoothd", "bluez5_utils"), ("S50telnet", "busybox"), ("S99new", "skeleton"), ("S05x.sh", "avahi"),
+                          ("S30dbus-daemon2", "dbus"), ("S30dbus", "dbus"), ("K01x", "skeleton"), (".x", "skeleton")):
+        content("service " + name, b"#!/bin/sh\n", other, "etc/init.d/" + name, package)
+    refused("service that is a link", lambda w: w.installed("etc/init.d/S99new", link="S92usb"), "/etc/init.d/S99new: " + other)
+    refused("service of the overlay that is not for this model", lambda w: shutil.copy(
+        w.board + "rootfs-overlay/etc/init.d/S36wifi", w.tree + "/etc/init.d/"), "/etc/init.d/S36wifi: " + other)
+    refused("folder among the services", lambda w: w.installed("etc/init.d/S99new/rcS"),
+            "/etc/init.d/S99new: " + other, "/etc/init.d/S99new/rcS: " + other)
+    refused("service of unknown origin", lambda w: put(w.tree, "etc/init.d/S99new"),
+            "/etc/init.d/S99new: " + unknown, "/etc/init.d/S99new: " + other)
+    refused("service only in the comment of the list", lambda w: (w.installed("etc/init.d/S40bluetoothd"), edit(
+        w, "br2-external/board/musicos/a55/services", "\nrcS\n", "\n# S40bluetoothd\n#S40bluetoothd\nrcS\n")),
+            "/etc/init.d/S40bluetoothd: " + other)
+    refused("no rcS", lambda w: os.remove(w.tree + "/etc/init.d/rcS"), "/etc/init.d/rcS: is missing")
+    with_world(lambda w: (w.installed("usr/share/etc/init.d/S99new"), check("the same name elsewhere is no service", w.run()[0] == 0)))
+    cannot("no list of services", lambda w: os.remove(w.board + "a55/services"), "a55/services")
+    cannot("empty list of services", lambda w: put(w.repo, "br2-external/board/musicos/a55/services", b""), "a55/services")
     board = "is not br2-external/board/musicos/"
     refused("changed file of the overlay", lambda w: put(w.tree, "etc/fstab"), "/etc/fstab: %srootfs-overlay/etc/fstab" % board)
     refused("changed file of the overlay that a package has too", lambda w: put(w.tree, "etc/avahi/avahi-daemon.conf"),

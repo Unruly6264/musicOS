@@ -80,7 +80,10 @@ check "buildroot.sh rejects a conflicting device" clash
 # --- post-build.sh, against a fake target tree ----------------------------
 SOUND="usr/bin/aplay usr/bin/arecord usr/bin/amixer usr/bin/speaker-test usr/bin/bluealsa-aplay usr/bin/mpg123 usr/bin/out123"
 OVERLAY=$ROOT/br2-external/board/musicos/rootfs-overlay
-RADIO="S34wmt S35bt S36wifi S40btaddr S41bluealsa S89eq"
+RADIO="S34wmt S35bt S36wifi S40bluetoothd S40btaddr S41bluealsa S89eq"
+# What the packages of musicos_defconfig put next to those of the overlay, read
+# from Buildroot 2026.02.3.
+PACKAGED="rcK S01seedrng S01syslogd S02klogd S02sysctl S11modules S30dbus-daemon S40bluetoothd S40network S50crond S50dropbear"
 fake_target() {
 	rm -rf "$T/target"
 	mkdir -p "$T/target/usr/bin" "$T/target/usr/lib/musicos/wifi" "$T/target/bin" \
@@ -95,6 +98,7 @@ fake_target() {
 		echo fake >"$T/target/$f"
 		chmod +x "$T/target/$f"
 	done
+	for f in $PACKAGED; do echo fake >"$T/target/etc/init.d/$f"; chmod +x "$T/target/etc/init.d/$f"; done
 }
 post_build() { # post_build <device>
 	fake_target
@@ -246,6 +250,28 @@ sound_left() { # one that a package puts somewhere else
 	! DEVICE=a55 "$ROOT/br2-external/board/musicos/post-build.sh" "$T/target" >"$T/log" 2>&1 && grep -q "sound program in the image: .*/usr/libexec/aplay" "$T/log" && stopped
 }
 check "a55: a sound program left over is an error" sound_left
+# Services: only those of a55/services, whichever package brings another one.
+service_left() { # service_left DEVICE NAME [LINK]
+	fake_target
+	if [ $# = 3 ]; then ln -s "$3" "$T/target/etc/init.d/$2"; else mkdir -p "$(dirname "$T/target/etc/init.d/$2")"; echo fake >"$T/target/etc/init.d/$2"; fi
+	DEVICE=$1 "$ROOT/br2-external/board/musicos/post-build.sh" "$T/target" >"$T/log" 2>&1
+}
+stops() { ! service_left a55 "$@" && grep -q "^post-build: a55: not in a55/services:.* $1\( \|\$\)" "$T/log" && stopped; }
+for s in S50telnet S41ifplugd S99new S05avahi-setup.sh S30dbus K01x .hidden S99new/rcS; do
+	check "a55: $s stops the build"    stops $s
+	for d in zx300a wm1a; do check "$d: $s does not" service_left $d $s; done
+done
+check "a55: a link as a service stops the build" stops S99new S92usb
+only_known() {
+	[ "$(ls -A "$T/target/etc/init.d" | LC_ALL=C sort)" = "$(grep -v '^#' "$ROOT/$BOARD/a55/services" | grep . | LC_ALL=C sort)" ]
+}
+post_build a55
+check "a55: the list and the image are the same" only_known
+no_list() { ! tree a55 rm "$T/tree/$BOARD/a55/services" && ! grep -q 'rootfs .* ready$' "$T/log"; }
+check "a55: no list, no image"         no_list
+empty_list() { ! tree a55 cp /dev/null "$T/tree/$BOARD/a55/services" && ! grep -q 'rootfs .* ready$' "$T/log"; }
+check "a55: empty list, no image"      empty_list
+for d in zx300a wm1a; do check "$d: does not need the list" tree $d rm "$T/tree/$BOARD/a55/services"; done
 check "a55: sha256sum is required"     without a55 usr/bin/sha256sum
 post_build a55
 check "a55: no leftover Wi-Fi modules" not test -e "$T/target/usr/lib/musicos/wifi"

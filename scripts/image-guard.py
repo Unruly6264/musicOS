@@ -13,7 +13,8 @@ looked at.
 Every file has to come from a Buildroot package, from the overlay or board/a55
 (then it must be the same, byte for byte) or from the short list MADE below.
 Whatever its origin, nothing may look like a file of Sony or MediaTek, a volume
-table, a dump of a player, a kernel module, a key or a serial number.
+table, a dump of a player, a kernel module, a key or a serial number.  And
+/etc/init.d may hold only what board/a55/services names.
 
 --list writes every file with its SHA-256 and origin, to be compared with files
 that must not leave the developer's computer.
@@ -196,6 +197,15 @@ def table_sums():
     return sums | set(louder)
 
 
+def services():
+    """What may be in /etc/init.d."""
+    with open(os.path.join(BOARD, "a55/services")) as f:
+        names = {line.strip() for line in f if line.strip() and not line.startswith("#")}
+    if "rcS" not in names:
+        raise RuntimeError("cannot read a55/services")
+    return names
+
+
 def packages(out):
     """path -> package, from the lists Buildroot writes while installing."""
     found = {}
@@ -250,6 +260,12 @@ def origin(e, tree, installed):
         if pattern.match(e.path):
             return who, None
     return None, "of unknown origin"
+
+
+def bad_service(e, allowed):
+    """rcS starts it, whoever brought it."""
+    folder, _, name = e.path.partition("etc/init.d/")
+    return "not in a55/services" if not folder and name and name not in allowed else None
 
 
 def bad_name(e, who):
@@ -323,7 +339,7 @@ def main():
     ap.add_argument("--list")
     args = ap.parse_args()
 
-    tables, installed, problems = table_sums(), packages(args.out), []
+    tables, allowed, installed, problems = table_sums(), services(), packages(args.out), []
     options = DENY_OPTIONS.findall(read(os.path.join(args.out, ".config")).decode())
     problems += [(".config", option) for option in options]
     problems += [("packages", name) for name in sorted(set(installed.values()) & set(DENY_PACKAGES))]
@@ -334,11 +350,14 @@ def main():
     else:
         entries = list_folder(args.tree)
 
+    if not any(e.path == "etc/init.d/rcS" and e.kind == "file" for e in entries):
+        problems.append(("/etc/init.d/rcS", "is missing"))
+
     lines, count = [], {}
     for e in sorted(entries, key=lambda e: e.path):
         who, why = ("folder", None) if e.kind == "dir" else origin(e, args.tree, installed)
         # Both, so that one run says everything.
-        reasons = [why, bad_name(e, who)]
+        reasons = [why, bad_name(e, who), bad_service(e, allowed)]
         detail = "-"
         if e.kind == "file":
             data = read(os.path.join(args.tree, e.path))

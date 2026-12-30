@@ -1,0 +1,34 @@
+# Everything that may be in /etc/init.d of an NW-A55 image, one name a line.
+# rcS starts whatever it finds there, no matter which package brought it, so a
+# name that is not here stops the build: post-build.sh looks at the target tree,
+# scripts/image-guard.py at the finished image.  Before adding one: what does it
+# do on this player, without radio and with a kernel 3.10?
+
+# Buildroot 2026.02.3: initscripts, urandom-scripts, busybox, dbus
+rcS
+rcK
+S01seedrng
+S01syslogd
+S02klogd
+S02sysctl
+S11modules
+S30dbus-daemon
+
+# rootfs-overlay
+S00musicos
+S15nvp
+S16carddet
+S50avahi-daemon
+S89battd
+S90musicosd
+S90player
+S91adbd
+S91musicos-ui
+S92usb
+S95player-watchdog
+S96musicosd-watchdog
+
+# This folder.  S17dac is not the one of rootfs-overlay.
+S00a55-trial
+S00b-a55log
+S17dac
