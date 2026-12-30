@@ -47,6 +47,7 @@ jobs:
           apt-get update -q
           apt-get install -yq --no-install-recommends \
             gcc g++ make git python3 pkg-config ca-certificates curl e2fsprogs \
+            gcc-arm-linux-gnueabihf libc6-dev-armhf-cross \
             libsdl3-dev libfreetype-dev libgles-dev libegl-dev libssl-dev \
             libavformat-dev libavcodec-dev libswresample-dev libavutil-dev \
             libsqlite3-dev libjpeg-dev libtag-dev libunistring-dev zlib1g-dev
@@ -83,6 +84,10 @@ jobs:
       - name: Check of the finished image
         if: ${{ !cancelled() }}
         run: python3 scripts/image-guard-test.py
+
+      - name: Programs of the image and Linux 3.10
+        if: ${{ !cancelled() }}
+        run: python3 scripts/kernel-310-check-test.py
 
   test:
     name: C tests (${{ matrix.device }})

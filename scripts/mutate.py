@@ -58,13 +58,13 @@ MAKE = "gmake" if shutil.which("gmake") else "make"
 # "noticed": a test must say what is wrong.
 LIMIT = {"sh": 1200, "trial": 1200, "build": 450, "profile": 240, "table": 600, "menu": 300, "ums": 120,
          "state": 120, "storage": 120, "guard": 300, "out": 180, "audio": 400, "source": 120, "pages": 300, "classic": 60, "jack": 60, "rpc": 400, "ui": 300, "daemon": 300, "launcher": 300,
-         "image": 200}
+         "image": 200, "kernel": 120}
 PLAYER = ("state", "storage", "pages", "rpc", "ui", "daemon", "launcher")
 # A run without this line did not get as far as testing.
 FINISHED = {"sh": "boot-fallback-test, a55", "trial": "boot-fallback-test, a55", "build": "boot-unchanged-test, a55",
             "profile": " passed, ", "table": "dac-table-test: ", "menu": "passed,", "ums": "ums_test: ",
             "state": "checks, ", "storage": "checks, ", "guard": "dac_guard_test: ", "out": "out_guard_test: ", "audio": "audio_guard_test: ", "source": "dac-source-check: ", "pages": "wireless_ui_test: ", "classic": "classic_settings_test: ", "jack": "jack_test: ", "rpc": "rpc_test: ", "ui": "checks, ", "daemon": "checks, ", "launcher": "launcher_test: ",
-            "image": "image-guard-test: "}
+            "image": "image-guard-test: ", "kernel": "kernel-310-check-test: "}
 NOTICED, WRONG, MISSED, SLOW, BROKEN, SKIPPED = "noticed", "wrong cases", "NOT NOTICED", "TIME LIMIT", "NO RESULT", "not done"
 
 print_lock = threading.Lock()
@@ -111,6 +111,7 @@ def commands(kind, cases):
         "table": [(["python3", "scripts/dac-table-test.py"], ".", {})],
         "profile": [(["scripts/device-profile-test.sh"], ".", {})],
         "image": [(["python3", "scripts/image-guard-test.py"], ".", {})],   # Linux: a Mac has no debugfs
+        "kernel": [(["python3", "scripts/kernel-310-check-test.py"], ".", {})],   # nor an ARM compiler
         "menu": [([MAKE, "-C", "bootui", "timeout-test", "DEVICE=a55"] + bootui_flags(kind), ".", {})],
         "ums": [([MAKE, "-C", "bootui", "test", "DEVICE=a55"] + bootui_flags(kind), ".", {})],
         "state": [state, ui, daemon],

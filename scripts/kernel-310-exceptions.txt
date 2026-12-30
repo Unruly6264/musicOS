@@ -1,0 +1,6 @@
+# System calls newer than Linux 3.10 that our own programs on NW-A55 may contain,
+# because they work without them.  Read by scripts/kernel-310-check.py, which
+# also refuses a line that no longer fits anything.
+#
+# program | system call | file here: text in it | what happens on 3.10 instead
+musicos-webd | getrandom | webd/src/smoke.rs: verifies `/dev/urandom` fallback on 3.10 `ENOSYS` | std and the crate getrandom read /dev/urandom after ENOSYS
