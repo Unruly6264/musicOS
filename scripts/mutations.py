@@ -528,6 +528,7 @@ in_file("br2-external/board/musicos/a55/S00b-a55log", "sh", cases="^c_svc_", mis
     # A job
     mistake("writes although forced", "\t\t! forced || { echo $JOB > $L/done; return; }\n", "", cases="c_svc_shutdown.*force"),
     mistake("always takes it for forced", "\tcase $(cat /proc/[0-9]*/cmdline | tr '\\0' ' ') in *\"musicos-shutdown \"*\" --force \"*) return 0 ;; esac\n\treturn 1\n", "\treturn 0\n", cases="c_svc_shutdown"),
+    mistake("musicos-shutdown has to wait for it", "\t\tlook\n\t\tsleep 1 || exit 0\n", "\t\tlook\n\t\t[ ! -e $DOWN ] || [ -n \"$HELD\" ] || { HELD=1; ( cd /data && sleep 3 ) & }\n\t\tsleep 1 || exit 0\n", cases="c_svc_shutdown"),
     mistake("last words wait for the space", "\t\tROOMY=1 # no time to look\n", "", cases="c_svc_shutdown"),
     mistake("last words not the only ones", "\tif [ ! -e $DOWN ]; then\n\t\t# What", "\tif :; then\n\t\t# What", cases="c_svc_shutdown"),
     mistake("stage after everything else", "\tappend stage.txt 64\n\tif [ ! -e $DOWN ]; then\n", "\tif [ ! -e $DOWN ]; then\n", cases="c_svc_(dmesg_hangs|stages)"),

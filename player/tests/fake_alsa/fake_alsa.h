@@ -38,6 +38,9 @@ int fake_item(const char *name, const char *item);      /* -1 if unknown */
  * the driver does that in fake_wake(). */
 void fake_sleep(long ms, int pcm_tells);
 void fake_wake(void);
+/* How long the calling thread asked usleep() to wait so far.  Unlike the clock it
+ * does not count how slow the computer is. */
+long fake_slept_ms(void);
 /* What dac_clock.h asks instead of clock_gettime(). */
 struct timespec;
 int fake_clock(int id, struct timespec *ts);

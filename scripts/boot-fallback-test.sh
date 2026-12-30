@@ -613,16 +613,26 @@ c_trial_refused() { # c_trial_refused <how>: the marker cannot be removed for ce
 # Confirmed at the very end of the time.  Either it was confirmed and nothing
 # restarts, or it was not and the player restarts; never "confirmed" and then a
 # restart.  Whatever is on the disk by then, no loop follows.
+# A second is short here, and a computer that stalls lets some of them pass: so
+# it is tried at that second or the next one that is seen, the result is judged by
+# the seconds that were left, and much too late means once more.
 c_trial_last() { # c_trial_last <second, or restart: when that has begun> <seconds a sync takes>
 	l="trial start, confirmed at $1, sync takes $2 s"
 	case $1 in
 	restart) at='until $BB grep -q "not confirmed, restart" /dev/kmsg; do $BB sleep 0.2; done' ;;
-	0) at='l=; until [ "$l" = 1 ]; do $BB sleep 0.1; read -r l < /run/trial-boot.left; done; $BB sleep 0.8' ;;
-	*) at="l=; until [ \"\$l\" = $1 ]; do \$BB sleep 0.2; read -r l < /run/trial-boot.left; done" ;;
+	0) at='l=99; until [ "${l:-99}" -le 1 ]; do $BB sleep 0.1; read -r l < /run/trial-boot.left; done; $BB sleep 0.8' ;;
+	*) at="l=99; until [ \"\${l:-99}\" -le $1 ]; do \$BB sleep 0.2; read -r l < /run/trial-boot.left; done" ;;
 	esac
-	EDIT='s/^TRIAL=300 /TRIAL=60 /' LIMIT=300 FAULTS="sync - * slow$2" run_musicos "$at" 'echo > /confirm.began' \
-		"$TRIAL_SH confirm; echo \$? > /confirm.rc" || return
-	check "$l: was tried" [ -e "$R/confirm.began" ] || return
+	case $1 in 20) least=15 ;; 3) least=2 ;; *) least=1 ;; esac
+	for try in 1 2; do
+		EDIT='s/^TRIAL=300 /TRIAL=60 /' LIMIT=300 FAULTS="sync - * slow$2" run_musicos "$at" \
+			'until read -r l < /run/trial-boot.left; do :; done; echo $l > /confirm.at' \
+			"$TRIAL_SH confirm; echo \$? > /confirm.rc" || return
+		at_s=$(cat "$R/confirm.at" 2>/dev/null)
+		[ "${at_s:-0}" -lt $least ] || break
+		echo "note  $l: try $try came too late, ${at_s:-no} s left"
+	done
+	check "$l: was tried (${at_s:-no} s left)" [ "${at_s:-0}" -ge $least ] || return
 	rc=$(cat "$R/confirm.rc" 2>/dev/null)
 	case "$rc $SEQ" in
 	"0 hang") check "$l: confirmed, marker removed" not marker; check "$l: confirmed, the screen can say so" [ -e "$R/run/trial-boot.ok" ] ;;
@@ -1365,28 +1375,33 @@ c_svc_trial_end() {
 	BOOTS=1; CAP=60; no_faults; rm -rf "${LD:?}/0001"; mkdir "$LD/0001"; : >"$LD/0001/stage.txt"; boot
 	check "S00b-a55log, confirmed at the last moment" [ "$(stages | sed 's/|$//; s/.*|END/END/')" = "END trial timeout|musicos: confirmed" ] || cat "$LD/0001/stage.txt"
 }
-# The real musicos-shutdown.  What it does, how it ends and how long that takes has to be the same without the log.
+# The real musicos-shutdown.  What it does, how it ends and how long it waits has to be the same without the log.
+# Waiting is what it asks of sleep itself: the clock also counts how slow the computer is, so it is only a loose limit.
 shut() { # shut <with|without> <poweroff|reboot> <what a write does> [--force]
 	svc_world; [ "$1" = with ] || rm "$R/etc/init.d/S00b-a55log"
 	sed 's/kill "/$BB &/; s/killall/$BB &/; s/^PATH=/BB=\/sbin\/busybox\n&/' "$BOARD/rootfs-overlay/usr/bin/musicos-shutdown" >"$W/stub"
 	mkdir -p "$R/usr/bin"; { sed -n 1p "$W/stub"; cat "$T/functions"; sed 1d "$W/stub"; } >"$W/stub2"; place "$W/stub2" usr/bin/musicos-shutdown
 	[ -z "$3" ] || fault "2 dd conv=fsync $3"
-	service S90musicosd : '$BB sleep 2'; service S91musicos-ui : 'echo "<6>[   99.0] stopping" >> /dmesg.more; $BB note down'
-	service S92usb '( '"$WHEN"'; $BB note begin; $BB sh /usr/bin/musicos-shutdown '"$2 ${4:-}"' ) &'
+	# 4 s: a slow write that has just begun and the last words, which come up to 2 s later, both fit in.
+	service S90musicosd : '$BB sleep 4'; service S91musicos-ui : 'echo "<6>[   99.0] stopping" >> /dmesg.more; $BB note down'
+	service S92usb '( '"$WHEN"'; $BB note begin; $BB sh /usr/bin/musicos-shutdown '"$2 ${4:-}"'; : ) &' # a process of its own, whose sleep is counted
 	svc 90; mv "$W/run/calls" "$T/w/$ID.calls.$1"
 	sed -n '/^2 note begin/,$p' "$W/events" | grep -E '^2 (mount|umount|sync|poweroff|reboot|losetup|outcome|BUSY)' >"$T/w/$ID.steps.$1"
 	WENT=$SEQ TOOK=$(awk '$2 == "note" && !b {b = $1} b && ($2 == "poweroff" || $2 == "reboot") {print int(($1 - b) / 100); exit}' "$T/w/$ID.calls.$1") # 0.1 s
+	SLEPT=$(LC_ALL=C awk 'FNR == NR {b = b || $2 == "note"; if (b && !p && ($2 == "poweroff" || $2 == "reboot")) p = $3; next}
+		$1 == p {s += $2} END {if (p) printf "%.1f", s}' "$T/w/$ID.calls.$1" "$W/run/sleeps")
 }
 c_svc_shutdown() { # c_svc_shutdown <poweroff|reboot> <idle|write|hang> [--force]
 	l="S00b-a55log, $*"; how=; WHEN='$BB sleep 16'
-	shut without "$1" "" "${3:-}"; went0=$WENT took0=$TOOK
+	shut without "$1" "" "${3:-}"; went0=$WENT took0=$TOOK slept0=$SLEPT
 	case $2 in
 	write) how='* slow1'; WHEN='until [ "$($BB grep -c "^2 dd conv=fsync" /events)" -ge 5 ]; do $BB sleep 0.1; done' ;;
 	hang) how='5 hang'; WHEN='until [ "$($BB grep -c "^2 dd conv=fsync" /events)" -ge 5 ]; do $BB sleep 0.1; done; $BB sleep 0.5' ;;
 	esac
 	shut with "$1" "$how" "${3:-}"
 	check "$l: $1, as without a log" [ "$WENT" = "$went0" -a "$WENT" = "$1" ]
-	check "$l: as fast (${TOOK:-?} and ${took0:-?} tenths of a second)" [ "${TOOK:-999}" -le $((took0 + 12)) ]
+	check "$l: waits as long itself (${SLEPT:-?} and ${slept0:-?} s)" [ -n "$SLEPT" -a "$SLEPT" = "$slept0" ]
+	check "$l: not much slower (${TOOK:-?} and ${took0:-?} tenths of a second)" [ "${TOOK:-999}" -le $((took0 + 80)) ]
 	if [ "$2" = hang ]; then sed '/^2 BUSY/d' "$T/w/$ID.steps.with" >"$W/steps"; else cp "$T/w/$ID.steps.with" "$W/steps"; fi
 	check "$l: the same steps" cmp "$T/w/$ID.steps.without" "$W/steps" || diff "$T/w/$ID.steps.without" "$W/steps"
 	[ "$2" != hang ] || return

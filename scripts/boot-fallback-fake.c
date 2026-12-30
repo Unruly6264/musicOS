@@ -26,8 +26,8 @@
  *   no-dd, no-dd-fsync    busybox without dd, or without its conv=fsync
  *   last_kmsg   what /proc/last_kmsg says, if there is one
  *   run/dmesg   more lines of the kernel log; with run/wrapped only these are left
- *   busy        /contents behaves as on the player while a process has a file open
- *               there: no umount, and with one open for writing no remount,ro
+ *   busy        /contents and /data behave as on the player while a process has a file
+ *               open there: no umount, and with one open for writing no remount,ro
  *   run/calls   "MS NAME PARENT" for every program started, MS simulated
  *   run/sleeps  "PARENT SECONDS SERVICE", SERVICE as in /etc/init.d/SERVICE, or -
  *   open        "open PID PATH", from openfiles: open there for a second at least
@@ -409,16 +409,16 @@ static void add_mount(const char *src, const char *dst, const char *type, const 
     put(wpath("mounts"), "a", "%s %s %s %s 0 0\n", src, dst, type, *opts ? opts : "rw");
 }
 
-/* Does one of our processes have a file open in /contents, for writing if WRITE,
+/* Does one of our processes have a file open in FOLDER, for writing if WRITE,
  * or its current folder there?  Only asked in the worlds with "busy". */
-static int in_contents(const char *path, const char *top) {
+static int in_folder(const char *path, const char *top) {
     size_t n = strlen(top);
     return !strncmp(path, top, n) && (!path[n] || path[n] == '/');
 }
-static int contents_busy(int write) {
+static int folder_busy(const char *folder, int write) {
     struct proc p[MAXP];
     char top[PATH_MAX], c[700];
-    snprintf(c, sizeof c, "%s/contents", R);
+    snprintf(c, sizeof c, "%s%s", R, folder);
     if (access(wpath("busy"), F_OK) != 0 || !realpath(c, top)) return 0;
     int n = session(p, MAXP);
     for (int i = 0; i < n; i++) {
@@ -428,17 +428,17 @@ static int contents_busy(int write) {
         struct proc_vnodepathinfo cwd;
         struct vnode_fdinfowithpath v;
         if (!write && proc_pidinfo(p[i].pid, PROC_PIDVNODEPATHINFO, 0, &cwd, sizeof cwd) > 0 &&
-            in_contents(cwd.pvi_cdir.vip_path, top)) return 1;
+            in_folder(cwd.pvi_cdir.vip_path, top)) return 1;
         int m = proc_pidinfo(p[i].pid, PROC_PIDLISTFDS, 0, fd, sizeof fd) / (int)sizeof fd[0];
         for (int k = 0; k < m; k++)
             if (fd[k].proc_fdtype == PROX_FDTYPE_VNODE &&
                 proc_pidfdinfo(p[i].pid, fd[k].proc_fd, PROC_PIDFDVNODEPATHINFO, &v, sizeof v) > 0 &&
-                in_contents(v.pvip.vip_path, top) && (!write || (v.pfi.fi_openflags & 2 /* FWRITE */))) return 1;
+                in_folder(v.pvip.vip_path, top) && (!write || (v.pfi.fi_openflags & 2 /* FWRITE */))) return 1;
 #else
         char d[64], l[900], to[PATH_MAX], info[400];
         snprintf(d, sizeof d, "/proc/%d/cwd", p[i].pid);
         ssize_t len = readlink(d, to, sizeof to - 1);
-        if (len > 0) { to[len] = 0; if (!write && in_contents(to, top)) return 1; }
+        if (len > 0) { to[len] = 0; if (!write && in_folder(to, top)) return 1; }
         snprintf(d, sizeof d, "/proc/%d/fd", p[i].pid);
         DIR *fds = opendir(d);
         struct dirent *e;
@@ -447,7 +447,7 @@ static int contents_busy(int write) {
             snprintf(l, sizeof l, "%s/%s", d, e->d_name);
             if ((len = readlink(l, to, sizeof to - 1)) <= 0) continue;
             to[len] = 0;
-            if (!in_contents(to, top)) continue;
+            if (!in_folder(to, top)) continue;
             snprintf(l, sizeof l, "/proc/%d/fdinfo/%s", p[i].pid, e->d_name);
             get(l, info, sizeof info);
             char *f = strstr(info, "flags:");
@@ -471,7 +471,7 @@ static int do_mount(int argc, char **argv) {
     }
     if (!strncmp(opts, "remount", 7)) { /* not errors=remount-ro */
         const char *last = vis(argv[argc - 1]);
-        if (strcmp(opts, "remount,ro") || strcmp(last, "/contents") || !contents_busy(1)) return 0;
+        if (strcmp(opts, "remount,ro") || strcmp(last, "/contents") || !folder_busy("/contents", 1)) return 0;
         event("BUSY remount,ro /contents");
         return 1;
     }
@@ -617,7 +617,7 @@ static int open_files(const char *dir) {
 static int umount_one(const char *dst) {
     if (!mounted(dst)) return 1;
     const char *v = vis(dst);
-    if (!strcmp(v, "/contents") && contents_busy(0)) { event("BUSY umount /contents"); return 1; }
+    if ((!strcmp(v, "/contents") || !strcmp(v, "/data")) && folder_busy(v, 0)) { event("BUSY umount %s", v); return 1; }
     if (!strcmp(v, "/contents")) { no_log_job("umount /contents"); writeback(); }
     /* Drop the last matching line, the most recent mount. */
     sh("awk -v d='%s' '{l[NR]=$0; if ($2==d) k=NR} END {for(i=1;i<=NR;i++) if(i!=k) print l[i]}' "

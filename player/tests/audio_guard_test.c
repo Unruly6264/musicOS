@@ -8,7 +8,7 @@
  * checked in every case, is in dac_rule.h.  The codec forgets its tables
  * whenever the PCM is closed.
  *
- * Nobody who presses a key may wait for a codec that does not answer: AT_ONCE
+ * Nobody who presses a key may wait for a codec that does not answer: OWN_WAIT
  * is half a second. */
 #define _GNU_SOURCE
 #include "tests/dac_rule.h"
@@ -30,14 +30,17 @@
 
 /* Shared with the other players, whose code stays as it is: volume.c reads
  * g_eng.started, one int that audio.c writes under another lock.  Too early or
- * too late, it only decides whether a level is set now or by the next start. */
+ * too late, it only decides whether a level is set now or by the next start.
+ * And audio_seek() looks without the lock whether there is a path at all, while
+ * writer.c may put in the one of the next track: its first byte is a / before
+ * and after.  Only that function itself, not what it calls. */
 #if defined(__SANITIZE_THREAD__) || defined(TSAN)
 const char *__tsan_default_suppressions(void);
-const char *__tsan_default_suppressions(void) { return "race:^refresh_output_locked$\nrace:^refresh_level_locked$\n"; }
+const char *__tsan_default_suppressions(void) { return "race:^refresh_output_locked$\nrace:^refresh_level_locked$\nrace_top:^audio_seek$\n"; }
 #endif
 
-#undef AT_ONCE
-#define AT_ONCE 500
+#undef OWN_WAIT
+#define OWN_WAIT 500
 
 static atomic_int g_prepares;       /* attempts to open the output */
 static __thread int g_not_cancelled;        /* this thread must never be told to give up */

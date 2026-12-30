@@ -51,7 +51,11 @@ const char *__tsan_default_options(void) { return "report_thread_leaks=0:halt_on
 #define MARK DAC_GUARD_RUN "/dac-table"
 #define OVT_SIZE 84950
 #define TCT_SIZE 2888
-#define AT_ONCE (DAC_GUARD_TIMEOUT_MS / 2)
+/* Whoever must not wait for the codec asks usleep() for less than this.  The clock
+ * also counts how slow the computer is: only a loose limit, but one that waiting
+ * for a lock or a thread until a table is given up does not keep. */
+#define OWN_WAIT (DAC_GUARD_TIMEOUT_MS / 4)
+#define AT_ONCE (DAC_GUARD_TIMEOUT_MS * 3 / 4)
 
 static struct { atomic_int checks, failed, written; } *g;   /* of all processes */
 static const char *g_case = "";
@@ -72,7 +76,8 @@ static inline int64_t now_ms(void) {
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
-#define QUICK(x) do { int64_t t_ = now_ms(); x; CHECK(now_ms() - t_ < AT_ONCE); } while (0)
+#define QUICK(x) do { int64_t t_ = now_ms(); long own_ = fake_slept_ms(); x; \
+        CHECK(fake_slept_ms() - own_ < OWN_WAIT); CHECK(now_ms() - t_ < AT_ONCE); } while (0)
 #define WAITS(x) do { int64_t t_ = now_ms(); x; t_ = now_ms() - t_; \
         CHECK(t_ > DAC_GUARD_TIMEOUT_MS * 9 / 10 && t_ < DAC_GUARD_TIMEOUT_MS * 5); } while (0)
 

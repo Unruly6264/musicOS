@@ -416,31 +416,25 @@ static void *open_thread(void *arg) {
     atomic_store(&g_done, 1);
     return arg;
 }
-#define HALF_A_SECOND 500
 static void c_hangs(void) {
     pthread_t t;
     if (pthread_create(&t, NULL, open_thread, NULL) != 0) exit(2);
     for (int i = 0; i < 2000 && !marked(); i++) usleep(1000);
     CHECK(marked());
-    int64_t begin = now_ms();
     int writes = fake_writes;
-    OPS->hw_volume_set(20, 0);
-    OPS->refresh_mixer();
-    CHECK(OPS->delay_frames() == 0);
-    CHECK(now_ms() - begin < HALF_A_SECOND);
+    QUICK(OPS->hw_volume_set(20, 0));
+    QUICK(OPS->refresh_mixer());
+    QUICK(CHECK(OPS->delay_frames() == 0));
     CHECK(!atomic_load(&g_done) && fake_writes == writes);
     /* Whoever wants to stop it does not wait either. */
     dac_guard_cancel(1);
-    pthread_join(t, NULL);
+    QUICK(pthread_join(t, NULL));
     dac_guard_cancel(0);
-    CHECK(now_ms() - begin < HALF_A_SECOND);
     CHECK(g_rc == -1 && g_prepares == 1 && fake_out.opened == 0 && because("cancelled"));
-    /* Nobody stops it: once 5 s (2 in this test), not once for each format. */
+    /* Nobody stops it: once 5 s (4 in this test), not once for each format. */
     WAITS(CHECK(open_as(24) == -1));
     CHECK(g_prepares == 1 && fake_out.opened == 0 && because("stuck"));
-    begin = now_ms();
-    CHECK(open_as(24) == -1 && g_prepares == 1);
-    CHECK(now_ms() - begin < HALF_A_SECOND);
+    QUICK(CHECK(open_as(24) == -1 && g_prepares == 1));
 }
 
 /* ---- two threads --------------------------------------------------------- */

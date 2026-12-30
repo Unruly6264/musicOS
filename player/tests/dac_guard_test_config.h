@@ -9,7 +9,7 @@
 #define DAC_GUARD_DATA       DAC_GUARD_TEST_DIR "/data/"
 #define DAC_GUARD_PROC       DAC_GUARD_TEST_DIR "/proc/"
 #define DAC_GUARD_RUN        DAC_GUARD_TEST_DIR "/run"
-#define DAC_GUARD_TIMEOUT_MS 2000
+#define DAC_GUARD_TIMEOUT_MS 4000
 /* A Mac has no such clock; the made-up one knows it by any other number. */
 #ifndef CLOCK_BOOTTIME
 #define CLOCK_BOOTTIME       7

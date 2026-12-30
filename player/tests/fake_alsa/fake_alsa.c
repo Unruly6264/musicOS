@@ -71,6 +71,15 @@ int fake_clock(int id, struct timespec *ts) {
 }
 void fake_clock_set(long ms) { g_wall_ms += ms; }
 
+/* Instead of the one of the C library, for the player as well. */
+static _Thread_local long long t_slept_us;
+int usleep(useconds_t us) {
+    struct timespec ts = { us / 1000000, (long)(us % 1000000) * 1000 };
+    t_slept_us += us;
+    return nanosleep(&ts, NULL);
+}
+long fake_slept_ms(void) { return (long)(t_slept_us / 1000); }
+
 void fake_reset(void) {
     pcm_suspended = fake_boottime_works = 0;
     fake_clock_slow_ms = 0;

@@ -221,9 +221,7 @@ static void c_suspend_stuck(void) {
     CHECK(!strcmp(g_toast, "@i18n:DAC_STUCK"));
     for (int i = 0; i < 3; i++) {
         screen_off();
-        int64_t t = now_ms();
-        loop(i == 1 ? 200000 : 30000);
-        CHECK(now_ms() - t < AT_ONCE);
+        QUICK(loop(i == 1 ? 200000 : 30000));
         CHECK(power_state(g_d.power) == POWER_SCREEN_OFF && g_light == 0);
         CHECK(!g_autosleep && g_locked && g_wifi_down == 0 && g_hci_down == 0);
         screen_on();

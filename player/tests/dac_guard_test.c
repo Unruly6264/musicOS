@@ -183,10 +183,8 @@ static void still_stuck(void) {
 
 static void c_half_table(void) {
     size_limit(40000);
-    int64_t t = now_ms();
-    int rc = dac_guard_prepare();
-    size_limit(RLIM_INFINITY);
-    CHECK(now_ms() - t < AT_ONCE);
+    int rc;
+    QUICK({ rc = dac_guard_prepare(); size_limit(RLIM_INFINITY); });
     CHECK(rc == -1 && because("stuck") && marked());
     CHECK(holds(PROC_OVT, ovt, 40000) && holds(PROC_TCT, tct, 0));
     still_stuck();
@@ -926,9 +924,9 @@ static void c_suspend_hangs(void) {
     usleep((DAC_GUARD_TIMEOUT_MS + 200) * 1000);
     int writes = fake_writes;
     QUICK(CHECK(dac_guard_stuck()));
-    int64_t t = now_ms();
-    CHECK(dac_guard_suspend() == -1);
-    CHECK(now_ms() - t < DAC_GUARD_TIMEOUT_MS / 10);    /* does not wait again */
+    long own = fake_slept_ms();
+    QUICK(CHECK(dac_guard_suspend() == -1));
+    CHECK(fake_slept_ms() == own);      /* does not wait again */
     CHECK(because("stuck") && MESSAGE("DAC_STUCK"));
     CHECK(fake_writes == writes);
 }
