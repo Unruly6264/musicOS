@@ -40,6 +40,8 @@ done
 # Without the real interfaces: switching between those needs a display, and
 # ref_switch_test.sh skips itself.  launcher_test.c brings scripts instead.
 run launcher make -C player launcher-test LAUNCHER_TEST_GUI_DEPS= DEVICE="$device"
+# Its flags are not those of the other interfaces.  Only built: it needs a display.
+run "ui-classic (build)" make -C player ui-classic DEVICE="$device"
 # Only NW-A55 has dac_guard.c.
 if [ "$device" = a55 ]; then
   run dac-guard make -C player dac-guard-test DEVICE="$device"
