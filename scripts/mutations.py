@@ -898,13 +898,14 @@ in_file("player/daemon/audio/out_alsa.c", "out", mistakes=[
     mistake("prepare although lost", "static int out_prepare(void) {\n    if (!g_pcm || !OUTPUT_OK())", "static int out_prepare(void) {\n    if (!g_pcm)"),
     mistake("start although lost", "static int out_start(void) {\n    if (!g_pcm || !OUTPUT_OK())", "static int out_start(void) {\n    if (!g_pcm)"),
     mistake("pause although lost", "!g_can_pause || !OUTPUT_OK()", "!g_can_pause"),
-    mistake("writes although lost", "        if (!OUTPUT_OK()) return -1;\n", ""),
+    mistake("writes although lost", "        if (!OUTPUT_OK()) { OUTPUT_OFF(); return -1; }\n", ""),
     mistake("sleep seen before writing: stays on", "snd_pcm_recover(g_pcm, (int)avail, 1) < 0) {\n                OUTPUT_OFF();\n", "snd_pcm_recover(g_pcm, (int)avail, 1) < 0) {\n"),
     mistake("sleep seen while writing: stays on", "snd_pcm_recover(g_pcm, (int)w, 1) < 0) {\n                OUTPUT_OFF();\n", "snd_pcm_recover(g_pcm, (int)w, 1) < 0) {\n"),
     mistake("recovers after sleep, before writing", "!RECOVERABLE(avail) || ", ""),
     mistake("recovers after sleep, while writing", "!RECOVERABLE(w) || ", ""),
     mistake("write error: stays on", "        if (w < 0) {\n            OUTPUT_OFF();\n", "        if (w < 0) {\n"),
     mistake("asks a PCM that is being opened", "    if (!OUTPUT_OK() || !g_pcm) return 0;", "    if (!g_pcm) return 0;"),
+    mistake("lost before writing: stays on", "if (!OUTPUT_OK()) { OUTPUT_OFF(); return -1; }", "if (!OUTPUT_OK()) return -1;"),
 ])
 
 in_file("player/daemon/audio/mix_guard.h", "audio", mistakes=[
@@ -1041,6 +1042,22 @@ in_file("player/daemon/audio/volume.c", "source", mistakes=[
     mistake("runs amixer past the guard", "static VolumeCalRoute current_cal_route(void) {\n", "static VolumeCalRoute current_cal_route(void) {\n    (void)system(\"amixer -c 0 sset 'output device' headphone\");\n"),
 ])
 
+in_file("player/daemon/audio/dac_clock.h", "guard", mistakes=[
+    mistake("no look forwards", "if (lo > atomic_load(&g_awake_mark[i].hi) + CLOCK_SLACK_NS ||\n            hi", "if (hi"),
+    mistake("no look back", " ||\n            hi < atomic_load(&g_awake_mark[i].lo) - CLOCK_SLACK_NS)", ")"),
+    mistake("no slack", "#define CLOCK_SLACK_NS 5000000", "#define CLOCK_SLACK_NS 0"),
+    mistake("slack of 5 s", "#define CLOCK_SLACK_NS 5000000", "#define CLOCK_SLACK_NS 5000000000"),
+    mistake("never slept", "            return 1;\n    }\n    return 0;", "            return 0;\n    }\n    return 0;"),
+    mistake("always slept", "            return 1;\n    }\n    return 0;", "            return 1;\n    }\n    return 1;"),
+    mistake("ranges taken for points", "atomic_load(&g_awake_mark[i].hi) + CLOCK_SLACK_NS", "atomic_load(&g_awake_mark[i].lo) + CLOCK_SLACK_NS"),
+    mistake("both monotonic readings before the clock", "int64_t before = clock_ns(CLOCK_MONOTONIC), t = clock_ns(id);\n    *lo = t - clock_ns(CLOCK_MONOTONIC);", "int64_t before = clock_ns(CLOCK_MONOTONIC), after = clock_ns(CLOCK_MONOTONIC), t = clock_ns(id);\n    *lo = t - after;"),
+    mistake("both monotonic readings after the clock", "int64_t before = clock_ns(CLOCK_MONOTONIC), t = clock_ns(id);\n    *lo = t - clock_ns(CLOCK_MONOTONIC);", "int64_t t = clock_ns(id), before = clock_ns(CLOCK_MONOTONIC);\n    *lo = t - clock_ns(CLOCK_MONOTONIC);"),
+    mistake("mark not stored", "        atomic_store(&g_awake_mark[i].lo, lo);\n        atomic_store(&g_awake_mark[i].hi, hi);\n", "        (void)lo; (void)hi;\n"),
+    mistake("only the first clock marked", "static void sleep_mark(void) {\n    for (size_t i = 0; i < CLOCKS; i++)", "static void sleep_mark(void) {\n    for (size_t i = 0; i < 1; i++)"),
+    mistake("only the first clock looked at", "static int slept(void) {\n    for (size_t i = 0; i < CLOCKS; i++)", "static int slept(void) {\n    for (size_t i = 0; i < 1; i++)"),
+    mistake("no wall clock", "    CLOCK_REALTIME,\n", ""),
+])
+
 in_file("player/daemon/audio/dac_guard.c", "guard", mistakes=[
     mistake("a sum of zeros counts", "memcmp(t->sums[i], none, sizeof(none)) != 0 &&\n                      ", "", same="no table has a sum of zeros"),
     mistake("sum not compared", "memcmp(t->sums[i], sum, sizeof(sum)) == 0;", "1;"),
@@ -1070,7 +1087,7 @@ in_file("player/daemon/audio/dac_guard.c", "guard", mistakes=[
     mistake("count: below 0", "while ((on || n > 0) && !atomic", "while (!atomic"),
     mistake("count: never down", "on ? n + 1 : n - 1", "on ? n + 1 : n"),
     mistake("count: no count", "on ? n + 1 : n - 1", "on ? 1 : 0"),
-    mistake("message: always the general one", "if (!why[0]) return", "return"),
+    mistake("message: always the general one", "if (!why[0] || strstr(why, \"slept\")) return", "return"),
     mistake("message: stuck not told", "    if (strstr(why, \"stuck\")) return \"@i18n:DAC_STUCK\";\n", ""),
     mistake("message: no table not told", "strstr(why, \"no verified\") ? ", "0 ? "),
     mistake("cancel ignored while a table is written", "        if (atomic_load(&g_cancel)) return -2;\n", ""),
@@ -1119,15 +1136,15 @@ in_file("player/daemon/audio/dac_guard.c", "guard", mistakes=[
     mistake("last item if none fits", "    }\n    return -1;\n}\n\nstatic int control_is", "    }\n    return 0;\n}\n\nstatic int control_is"),
     mistake("error of a read ignored", "    if (snd_ctl_elem_read(g_ctl, v) < 0) return 0;\n", "    if (snd_ctl_elem_read(g_ctl, v) < 0) return 1;\n"),
     mistake("control that is not there is right", "    if (control_find(c, v, &list, &num) != 0) return 0;\n", "    if (control_find(c, v, &list, &num) != 0) return 1;\n"),
-    mistake("error of a write ignored", "    if (snd_ctl_elem_write(g_ctl, v) < 0) return -1;\n", "    (void)snd_ctl_elem_write(g_ctl, v);\n"),
-    mistake("value not read back", "return control_is(c) ? 0 : -1;", "return 0;"),
+    mistake("error of a write ignored", "return snd_ctl_elem_write(g_ctl, v) < 0 ? -1 : 0;", "(void)snd_ctl_elem_write(g_ctl, v);\n    return 0;"),
+    mistake("value not read back", "return control_write(c) == 0 && control_is(c) ? 0 : -1;", "return control_write(c) == 0 ? 0 : -1;"),
     mistake("failed volume ignored", "    if (control_set(&c) != 0) return -1;\n    g_step", "    (void)control_set(&c);\n    g_step"),
     mistake("state open while off", "    int rc = -1;\n    atomic_store(&g_state, SILENT);\n", "    int rc = -1;\n"),
-    mistake("closes only with mute", "        rc = control_set(&k_off);\n", "        rc = 0;\n"),
-    mistake("closes without mute", "        if (control_set(&k_mute) != 0) rc = -1;\n", ""),
-    mistake("failed mute ignored", "if (control_set(&k_mute) != 0) rc = -1;", "(void)control_set(&k_mute);"),
+    mistake("closes only with mute", change(("    (void)control_set(&k_off);          /* awake: silent from here on */\n", ""), ("    if (control_write(&k_awake) != 0 || control_set(&k_off) != 0) return -1;\n", "    if (control_write(&k_awake) != 0) return -1;\n"), ("    if (control_write(&k_awake) != 0 || !control_is(&k_off)) return -1;\n", "    if (control_write(&k_awake) != 0) return -1;\n"))),
+    mistake("closes without mute", change(("    if (control_set(&k_mute) != 0 || volume_set(0) != 0) return -1;\n", "    if (volume_set(0) != 0) return -1;\n"), ("    return control_is(&k_mute) ? 0 : -1;\n", "    return 0;\n"))),
+    mistake("failed mute ignored", change(("    if (control_set(&k_mute) != 0 || volume_set(0) != 0) return -1;\n", "    (void)control_set(&k_mute);\n    if (volume_set(0) != 0) return -1;\n"), ("    return control_is(&k_mute) ? 0 : -1;\n", "    (void)control_is(&k_mute);\n    return 0;\n"))),
     mistake("old handle kept", "        snd_ctl_close(g_ctl);\n        g_ctl = NULL;\n", ""),
-    mistake("asks without looking whether it may", "    if (!dac_guard_codec_enter()) return -1;\n    if (!g_ctl", "    (void)dac_guard_codec_enter();\n    if (!g_ctl"),
+    mistake("asks without looking whether it may", "    if (!dac_guard_codec_enter()) return -1;\n    for", "    (void)dac_guard_codec_enter();\n    for"),
     mistake("settings not looked at again", "        if (!control_is(&k_fixed[i])) return 0;\n", ""),
     mistake("volume not looked at again", "    return control_is(&volume);", "    return 1 || control_is(&volume);"),
     mistake("switching on: no look before", "    if (!control_is(&k_awake) || !control_is(&k_off) || !controls_good())\n        return -1;\n", ""),
@@ -1142,7 +1159,7 @@ in_file("player/daemon/audio/dac_guard.c", "guard", mistakes=[
     mistake("volume written again and again", "    if (step == g_step && g_out_on == (step > 0)) return 0;\n", ""),
     mistake("prepares an open output", "    if (atomic_load(&g_state) != SILENT) return refuse(\"output already open\");\n", ""),
     mistake("nobody looks for older tables", "    if (tables_idle() != 0) return -1;\n", ""),
-    mistake("cannot turn off: goes on", "    if (output_off() != 0) return refuse(\"cannot turn the output off\");\n", "    (void)output_off();\n"),
+    mistake("cannot turn off: goes on", "may not outlive sleep */\n    if (output_off() != 0) return refuse(\"cannot turn the output off\");\n", "may not outlive sleep */\n    (void)output_off();\n"),
     mistake("tables: result ignored", "    if (rc != 0) return -1;\n", ""),
     mistake("settings not written", "rc = control_set(&k_fixed[i]);", "rc = 0;"),
     mistake("volume not written", "if (rc == 0) rc = volume_set(atomic_load(&g_want));", "g_step = atomic_load(&g_want);"),
@@ -1151,19 +1168,116 @@ in_file("player/daemon/audio/dac_guard.c", "guard", mistakes=[
     mistake("old reason stays", "    atomic_store(&g_reason, \"\");\n", ""),
     mistake("volume while opening is lost", "    pthread_mutex_unlock(&g_mu);\n    volume_catch_up();\n    return rc;", "    pthread_mutex_unlock(&g_mu);\n    return rc;"),
     mistake("volume from two threads is lost", "        if (want == atomic_load(&g_want)) break;\n", "        break;\n"),
-    mistake("volume error ignored", "            if (rc != 0) {\n                (void)output_off();\n                (void)refuse(\"the volume", "            if (0) {\n                (void)output_off();\n                (void)refuse(\"the volume"),
+    mistake("volume error ignored", "if (rc != 0 && atomic_load(&g_state) == OPEN) {", "if (0 && rc != 0 && atomic_load(&g_state) == OPEN) {"),
     mistake("volume waits for the tables", "pthread_mutex_trylock(&g_mu) == 0", "pthread_mutex_lock(&g_mu) == 0"),
     mistake("volume while nothing is open", "    while (atomic_load(&g_state) == OPEN && pthread", "    while (pthread", same="looked at again with the lock"),
-    mistake("opens without prepare()", "if (atomic_load(&g_state) == ARMED && dac_guard_codec_enter()) {", "if (dac_guard_codec_enter()) {"),
+    mistake("opens without prepare()", "if (atomic_load(&g_state) == ARMED && !late && dac_guard_codec_enter()) {", "if (!late && dac_guard_codec_enter()) {"),
     mistake("no look after hw_params", "        if (control_is(&k_awake) && control_is(&k_off) && controls_good())\n            rc", "            rc"),
     mistake("after hw_params: asleep is fine", "if (control_is(&k_awake) && control_is(&k_off) && controls_good())\n            rc", "if (control_is(&k_off) && controls_good())\n            rc"),
     mistake("after hw_params: on is fine", "if (control_is(&k_awake) && control_is(&k_off) && controls_good())\n            rc", "if (control_is(&k_awake) && controls_good())\n            rc"),
-    mistake("changed: the output stays as it is", "        (void)output_off();\n        (void)refuse(\"the codec changed", "        (void)refuse(\"the codec changed"),
-    mistake("close does nothing", "    if (output_off() != 0) (void)refuse(\"cannot turn the output off\");\n", ""),
-    mistake("close: failure not said", "    if (output_off() != 0) (void)refuse(\"cannot turn the output off\");\n", "    (void)output_off();\n"),
+    mistake("changed: the output stays as it is", "        (void)output_off();\n        (void)refuse(late ?", "        (void)refuse(late ?"),
+    mistake("close does nothing", "void dac_guard_close(void) {\n    pthread_mutex_lock(&g_mu);\n    (void)silence();\n", "void dac_guard_close(void) {\n    pthread_mutex_lock(&g_mu);\n"),
+    mistake("close: failure not said", "if (output_off() != 0) return refuse(\"cannot turn the output off\");\n    if (late)", "if (output_off() != 0) return -1;\n    if (late)"),
     mistake("volume below 0", "    if (step < 0) step = 0;\n", ""),
     mistake("volume above the limit", "    if (step > MUSICOS_VOLUME_MAX) step = MUSICOS_VOLUME_MAX;\n", ""),
     mistake("limit of 120 behind the guard", "    if (step > MUSICOS_VOLUME_MAX) step = MUSICOS_VOLUME_MAX;\n", "    if (step > 120) step = 120;\n"),
+    mistake("closing: no first off", "    (void)control_set(&k_off);          /* awake: silent from here on */\n", ""),
+    mistake("closing: volume stays", "    if (control_set(&k_mute) != 0 || volume_set(0) != 0) return -1;\n", "    if (control_set(&k_mute) != 0) return -1;\n"),
+    mistake("closing: error of volume 0 ignored", "    if (control_set(&k_mute) != 0 || volume_set(0) != 0) return -1;\n", "    if (control_set(&k_mute) != 0) return -1;\n    (void)volume_set(0);\n"),
+    mistake("closing: no first standby", "    if (control_write(&k_awake) != 0 || control_set(&k_off) != 0) return -1;\n", "    if (control_set(&k_off) != 0) return -1;\n"),
+    mistake("closing: error of the first standby ignored", "    if (control_write(&k_awake) != 0 || control_set(&k_off) != 0) return -1;\n", "    (void)control_write(&k_awake);\n    if (control_set(&k_off) != 0) return -1;\n"),
+    mistake("closing: no second off", "    if (control_write(&k_awake) != 0 || control_set(&k_off) != 0) return -1;\n", "    if (control_write(&k_awake) != 0) return -1;\n"),
+    mistake("closing: error of the second off ignored", "    if (control_write(&k_awake) != 0 || control_set(&k_off) != 0) return -1;\n", "    if (control_write(&k_awake) != 0) return -1;\n    (void)control_set(&k_off);\n"),
+    mistake("closing: no second standby", "    if (control_write(&k_awake) != 0 || !control_is(&k_off)) return -1;\n", "    if (!control_is(&k_off)) return -1;\n"),
+    mistake("closing: error of the second standby ignored", "    if (control_write(&k_awake) != 0 || !control_is(&k_off)) return -1;\n", "    (void)control_write(&k_awake);\n    if (!control_is(&k_off)) return -1;\n"),
+    mistake("closing: no last look at off", "    if (control_write(&k_awake) != 0 || !control_is(&k_off)) return -1;\n", "    if (control_write(&k_awake) != 0) return -1;\n"),
+    mistake("closing: no last look at mute", "    return control_is(&k_mute) ? 0 : -1;\n", "    return 0;\n"),
+    mistake("closing: standby before mute and volume", "    if (control_set(&k_mute) != 0 || volume_set(0) != 0) return -1;\n    if (control_write(&k_awake) != 0 || control_set(&k_off) != 0) return -1;\n", "    if (control_write(&k_awake) != 0) return -1;\n    if (control_set(&k_mute) != 0 || volume_set(0) != 0) return -1;\n    if (control_set(&k_off) != 0) return -1;\n"),
+    mistake("closing: always a success", "rc = off_once();", "rc = (off_once(), 0);"),
+    mistake("closing: one attempt", "i < 2 && rc != 0", "i < 1 && rc != 0"),
+    mistake("closing: three attempts", "i < 2 && rc != 0", "i < 3 && rc != 0"),
+    mistake("output counts as on after closing", "    atomic_store(&g_state, SILENT);\n    g_out_on = 0;\n", "    atomic_store(&g_state, SILENT);\n"),
+    mistake("closing: codec never left", "    dac_guard_codec_leave();\n    return rc;\n", "    return rc;\n"),
+    mistake("closing: no second attempt after a failure", "        g_ctl = NULL;\n    }\n", "        g_ctl = NULL;\n        break;\n    }\n"),
+    mistake("closing: no handle returns without leave", "if (!g_ctl) continue;", "if (!g_ctl) return -1;"),
+    mistake("never late when closing", "int late = atomic_load(&g_state) == OPEN && slept();", "int late = 0;"),
+    mistake("late also when not open", "int late = atomic_load(&g_state) == OPEN && slept();", "int late = slept();"),
+    mistake("output that stays on counts as off", "if (output_off() != 0) return refuse(\"cannot turn the output off\");\n    if (late)", "(void)output_off();\n    if (late)"),
+    mistake("sleep not said", "    if (late) (void)refuse(\"the device slept\");\n", "    (void)late;\n"),
+    mistake("sleep not marked", "    sleep_mark();       /* before the tables: they may not outlive sleep */\n", ""),
+    mistake("sleep marked after the tables", change(("    sleep_mark();       /* before the tables: they may not outlive sleep */\n", ""), ("    if (!dac_guard_codec_enter()) return refuse(\"codec busy\");\n    for (size_t i", "    sleep_mark();\n    if (!dac_guard_codec_enter()) return refuse(\"codec busy\");\n    for (size_t i"))),
+    mistake("unmute: never late", "int late = slept();\n    if", "int late = 0;\n    if"),
+    mistake("unmute after sleep opens", "ARMED && !late && dac_guard", "ARMED && dac_guard"),
+    mistake("unmute: sleep not the reason", "(void)refuse(late ? \"the device slept\" : \"the codec changed while the output was opened\");", "(void)late;\n        (void)refuse(\"the codec changed while the output was opened\");"),
+    mistake("volume: sleep not seen", "if (slept()) {", "if (0) {"),
+    mistake("volume after sleep: stays open", "                (void)silence();\n            } else if", "                ;\n            } else if"),
+    mistake("volume error after closing said again", "if (rc != 0 && atomic_load(&g_state) == OPEN) {", "if (rc != 0) {"),
+    mistake("poll does nothing", "if (dac_guard_ok() || atomic_load(&g_state) != OPEN) return;", "return;"),
+    mistake("poll waits for the lock", "if (pthread_mutex_trylock(&g_mu) != 0) return;", "pthread_mutex_lock(&g_mu);"),
+    mistake("poll: no second look at sleep", "if (atomic_load(&g_state) == OPEN && slept()) (void)silence();", "if (atomic_load(&g_state) == OPEN) (void)silence();"),
+    mistake("poll also when not open", "if (dac_guard_ok() || atomic_load(&g_state) != OPEN) return;", "if (dac_guard_ok()) return;"),
+    mistake("good although slept", "== OPEN && !slept(); }", "== OPEN; }"),
+    mistake("good although not open", "return atomic_load(&g_state) == OPEN && !slept(); }", "return !slept(); }"),
+    mistake("suspend does not cancel", "    dac_guard_cancel(1);\n    pthread_mutex_lock(&g_mu);\n    dac_guard_cancel(0);\n", "    pthread_mutex_lock(&g_mu);\n"),
+    mistake("suspend leaves the cancel raised", "    dac_guard_cancel(1);\n    pthread_mutex_lock(&g_mu);\n    dac_guard_cancel(0);\n", "    dac_guard_cancel(1);\n    pthread_mutex_lock(&g_mu);\n"),
+    mistake("suspend: cancel over before the lock", "    dac_guard_cancel(1);\n    pthread_mutex_lock(&g_mu);\n    dac_guard_cancel(0);\n", "    dac_guard_cancel(1);\n    dac_guard_cancel(0);\n    pthread_mutex_lock(&g_mu);\n"),
+    mistake("suspend does not wait for the tables", "DAC_GUARD_TIMEOUT_MS / 5; now_ms() < end;", "DAC_GUARD_TIMEOUT_MS / 5; 0 && now_ms() < end;"),
+    mistake("suspend waits for a stuck codec", "            if (stuck()) break;\n", ""),
+    mistake("suspend waits for ever", "DAC_GUARD_TIMEOUT_MS / 5; now_ms() < end;", "DAC_GUARD_TIMEOUT_MS / 5; end != 0;"),
+    mistake("suspend: codec never left", "        dac_guard_codec_leave();\n        break;\n    }\n", "        break;\n    }\n"),
+    mistake("suspend always succeeds", "    int rc = silence();\n    pthread_mutex_unlock(&g_mu);\n    return rc;\n", "    int rc = silence();\n    pthread_mutex_unlock(&g_mu);\n    return rc * 0;\n"),
+    mistake("suspend does not close", "    int rc = silence();\n    pthread_mutex_unlock(&g_mu);\n    return rc;\n", "    int rc = 0;\n    pthread_mutex_unlock(&g_mu);\n    return rc;\n"),
+    mistake("suspend hardly waits", "DAC_GUARD_TIMEOUT_MS / 5;", "DAC_GUARD_TIMEOUT_MS / 5000;"),
+    mistake("start: no time for the old table", "    if (marked()) g_old_deadline = now_ms() + DAC_GUARD_TIMEOUT_MS;\n", ""),
+    mistake("start: time for an old table without a mark", "if (marked()) g_old_deadline = now_ms() + DAC_GUARD_TIMEOUT_MS;", "g_old_deadline = now_ms() + DAC_GUARD_TIMEOUT_MS;"),
+    mistake("start does not close", "    pthread_mutex_unlock(&g_codec_mu);\n    dac_guard_close();\n", "    pthread_mutex_unlock(&g_codec_mu);\n"),
+    mistake("old table never stuck", "    if (g_old_deadline && !g_busy && marked() && now_ms() >= g_old_deadline) g_stuck = 1;\n", ""),
+    mistake("own table counts as an old one", "g_old_deadline && !g_busy && ", "g_old_deadline && "),
+    mistake("old table stuck without a mark", "!g_busy && marked() && now_ms", "!g_busy && now_ms"),
+    mistake("old table stuck at once", "marked() && now_ms() >= g_old_deadline)", "marked())"),
+    mistake("never says stuck", "    if (!dac_guard_codec_enter()) return stuck();\n    dac_guard_codec_leave();\n    return 0;\n", "    return 0;\n"),
+    mistake("asking whether stuck: codec never left", "    if (!dac_guard_codec_enter()) return stuck();\n    dac_guard_codec_leave();\n    return 0;\n", "    if (!dac_guard_codec_enter()) return stuck();\n    return 0;\n"),
+    mistake("stuck without a look at the codec", "    if (!dac_guard_codec_enter()) return stuck();\n    dac_guard_codec_leave();\n    return 0;\n", "    return stuck();\n"),
+    mistake("message: sleep not told", "if (!why[0] || strstr(why, \"slept\")) return", "if (!why[0]) return"),
+])
+
+def guard_after_radios(text):
+    """The DAC guard in ph_prepare_suspend only after Wi-Fi and hci0 are down."""
+    begin = text.index("#if MUSICOS_FEATURE_DAC_GUARD\n    /* Before Wi-Fi")
+    end = text.index("#endif\n", begin) + len("#endif\n")
+    block, text = text[begin:end], text[:begin] + text[end:]
+    after = "        d->bt_hci_down = 1;\n"
+    assert text.count(after) == 1
+    return text.replace(after, after + block)
+
+
+in_file("player/daemon/core/daemon_power.c", "audio", mistakes=[
+    mistake("suspend: guard not asked", "if (dac_guard_suspend() != 0) {", "if (0) {"),
+    mistake("suspend: refusal ignored", "              dac_guard_reason());\n        return 1;\n", "              dac_guard_reason());\n"),
+    mistake("suspend: refusal counts as ready", "              dac_guard_reason());\n        return 1;\n", "              dac_guard_reason());\n        return 0;\n"),
+    mistake("suspend: music not stopped first", "    core_suspend_audio(&d->core);\n    if (dac_guard_suspend", "    if (dac_guard_suspend"),
+    mistake("suspend: sounds not preempted first", "    audio_sfx_idle_preempt();\n    audio_sfx_discard();\n    core_suspend_audio(&d->core);\n    if (dac_guard_suspend", "    audio_sfx_discard();\n    core_suspend_audio(&d->core);\n    if (dac_guard_suspend"),
+    mistake("suspend: sounds not discarded first", "    audio_sfx_idle_preempt();\n    audio_sfx_discard();\n    core_suspend_audio(&d->core);\n    if (dac_guard_suspend", "    audio_sfx_idle_preempt();\n    core_suspend_audio(&d->core);\n    if (dac_guard_suspend"),
+    mistake("suspend: music stopped after the guard", change(("    core_suspend_audio(&d->core);\n    if (dac_guard_suspend", "    if (dac_guard_suspend"), ("              dac_guard_reason());\n        return 1;\n    }\n", "              dac_guard_reason());\n        return 1;\n    }\n    core_suspend_audio(&d->core);\n"))),
+    mistake("suspend: guard asked after Wi-Fi and hci0 are down", guard_after_radios),
+    mistake("stuck codec: no reminder", "if (state == POWER_ACTIVE && was_off && dac_guard_stuck())", "if (0 && state == POWER_ACTIVE && was_off && dac_guard_stuck())"),
+    mistake("stuck codec: reminder without the screen off", "state == POWER_ACTIVE && was_off && dac_guard_stuck()", "state == POWER_ACTIVE && dac_guard_stuck()"),
+    mistake("stuck codec: reminder after dim too", "was_off = state == POWER_SCREEN_OFF;", "was_off = state != POWER_ACTIVE;"),
+    mistake("stuck codec: reminder although not stuck", "was_off && dac_guard_stuck())", "was_off)"),
+    mistake("stuck codec: reminder never called", "    stuck_codec_reminder(d, state);\n", "    (void)stuck_codec_reminder;\n"),
+])
+
+in_file("player/daemon/musicosd_main.c", "audio", mistakes=[
+    mistake("guard not started", "    dac_guard_start();      /* before anything else, also without audio */\n", ""),
+    mistake("guard started after the daemon", change(("    dac_guard_start();      /* before anything else, also without audio */\n", ""), ("    if (!d) return 1;\n", "    if (!d) return 1;\n    dac_guard_start();\n"))),
+])
+
+in_file("player/daemon/core/daemon_poll.c", "source", mistakes=[
+    mistake("nobody looks whether it slept", "    dac_guard_poll();\n", ""),
+])
+
+in_file("player/daemon/audio/audio.c", "source", mistakes=[
+    mistake("sets the clock", "void audio_set_bt_rate(int rate) {\n", "void audio_set_bt_rate(int rate) {\n    (void)settimeofday(NULL, NULL);\n"),
 ])
 
 in_file("player/daemon/audio/sha256.c", "guard", mistakes=[
