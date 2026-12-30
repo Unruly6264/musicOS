@@ -1693,7 +1693,8 @@ in_file("scripts/arm_elf.py", "kernel", mistakes=[
     mistake("Thumb svc at any address", "if (s.addr + m.start()) % 2 == 0:", "if True:"),
     mistake("Thumb svc only at 4", "if (s.addr + m.start()) % 2 == 0:", "if (s.addr + m.start()) % 4 == 0:"),
     mistake("no perhaps", '"svc?" if values == {None} else "svc"', '"svc"'),
-    mistake("perhaps whenever not determined", '"svc?" if values == {None} else "svc"', '"svc?" if None in values else "svc"'),
+    mistake("perhaps whenever not determined", '"svc?" if values == {None} else "svc"', '"svc?" if None in values else "svc"',
+            same="_thumb never gives a number and None together"),
     mistake("syscall() not looked for", 'if "syscall" in self.imports:', "if False:"),
     mistake("syscall() from ARM missed", "for at in self._arm_calls(s, stubs)]", "for at in []]"),
     mistake("syscall() from Thumb missed", "for at in self._thumb_calls(s, stubs)]", "for at in []]"),
@@ -1782,6 +1783,56 @@ in_file("scripts/arm_elf.py", "kernel", mistakes=[
     mistake("immediate turned once", "(w >> 8 & 15) * 2", "(w >> 8 & 15)"),
     mistake("Thumb immediate: repeated forms", "(value, value * 0x10001, value * 0x1000100, value * 0x1010101)[low >> 8]", "value"),
     mistake("Thumb immediate: without the top one", "value & 127 | 128", "value & 127"),
+])
+
+# The check of the base of the image, and the script that builds it.  The name of
+# the packed base is split here: a test looks for the files that know it.
+PACKED = "base.tar" ".zst"
+
+in_file("scripts/a55-ci-base-check.sh", "base", mistakes=[
+    mistake("sysroot is out/staging", "SYSROOT=$OUT/host/arm-buildroot-linux-gnueabihf/sysroot", "SYSROOT=$OUT/staging"),
+    mistake("no information is no error", '[ -f "$INFO" ] || die "not a base: no $INFO"', ":"),
+    mistake("any key", '[ "$has" = "$key" ] || die', ": || die"),
+    mistake("date not needed", """grep -qE '^built=[0-9-]+T[0-9:]+Z$' "$INFO" || die""", ": || die"),
+    mistake("Buildroot not needed", '[ -d "$(buildroot_src)" ] || die', ": || die"),
+    mistake("busybox not needed", '[ -x "$OUT/target/bin/busybox" ] || die', ": || die"),
+    mistake("compiler not tried", '"$CROSS-gcc" --version >/dev/null || die', ": || die"),
+    mistake("options not looked at", '\tcheck_options "$OUT/.config"\n', ""),
+    mistake("sysroot not needed", '[ -d "$SYSROOT/usr/lib" ] || die "no $SYSROOT/usr/lib"', ":"),
+    mistake("fdk-aac looked for in target only", """find "$OUT/target" "$SYSROOT" -iname""", """find "$OUT/target" -iname"""),
+    mistake("fdk-aac looked for in the sysroot only", """find "$OUT/target" "$SYSROOT" -iname""", """find "$SYSROOT" -iname"""),
+    mistake("fdk-aac found is no error", '[ -z "$found" ] || die', ": || die"),
+    mistake("error of the search ignored", '|| die "cannot search for fdk-aac"', "|| true"),
+    mistake("fdk-aac names with case", "-iname '*fdk-aac*'", "-name '*fdk-aac*'"),
+    mistake("bluealsa not looked at", 'for f in "$OUT"/target/usr/bin/bluealsa* "$OUT"', 'for f in "$OUT"'),
+    mistake("libavcodec not looked at", ' "$OUT"/target/usr/lib/libavcodec.so*; do', "; do"),
+    mistake("missing file passes", '[ -e "$f" ] || die "no $f"', ":"),
+    mistake("error of readelf ignored", '|| die "readelf cannot read $f"', "|| true"),
+    mistake("link to fdk-aac passes", 'die "$f links fdk-aac" ;;', ": ;;"),
+    mistake("link to fdk-aac only in small letters", "*[Ff][Dd][Kk]-[Aa][Aa][Cc]*", "*fdk-aac*"),
+    mistake("scripts alone are enough", '[ $programs -gt 0 ] || die', ": || die"),
+    mistake("error of make for the options ignored", '|| die "cannot make the options again"', "|| true"),
+    mistake("other options pass", 'diff "$OUT/.config" "$again/.config" >&2 ||', 'diff "$OUT/.config" "$again/.config" >&2 || true ||'),
+    mistake("old info.txt stays", '\trm -f "$PKG/info.txt"\n', ""),
+    mistake("packed base not needed", '[ -s "$PKG/' + PACKED + '" ] || die "no $PKG/' + PACKED + '"', ":"),
+    mistake("unpacked over an older tree", "\tempty_tree\n", '\tmkdir -p "$TREE"\n'),
+    mistake("tree not cleared after an error", """\ttrap 'find "$TREE" -mindepth 1 -maxdepth 1 -exec rm -rf {} +' EXIT\n""", ""),
+    mistake("unpacked base not checked", "\tcheck_tree\n\tcheck_config\n", "\tcheck_config\n"),
+    mistake("options of the unpacked base not checked", "\tcheck_tree\n\tcheck_config\n", "\tcheck_tree\n"),
+    mistake("tree cleared also when the base fits", "\ttrap - EXIT\n", ""),
+    mistake("info.txt not copied", '\tcp "$INFO" "$PKG/info.txt"\n\tchown "$OWNER" "$PKG/info.txt"\n', ""),
+    mistake("info.txt stays root's", '\tchown "$OWNER" "$PKG/info.txt"\n', ""),
+])
+
+in_file("scripts/a55-ci-base.sh", "base", mistakes=[
+    mistake("files stay root's", """\ttrap 'chown -R "$OWNER" "$PKG" /dl /download || true' EXIT\n""", ""),
+    mistake("player in the key", " \\\n\t\t! -path 'br2-external/package/musicos-player/*'", " \\\n\t\t"),
+    mistake("webd in the key", " ! -path 'br2-external/package/musicos-webd/*'\n", "\n"),
+    mistake("key without the names", 'do sums "$f"; done)', """do sums "$f" | cut -d' ' -f1; done)"""),
+    mistake("options not looked at before building", 'check_options "$OUT/.config" # now', ": # now"),
+    mistake("failed legal-info not written down", 'echo "legal-info=$legal"', 'echo "legal-info=ok"'),
+    mistake("tree not cleared after packing", '\tls -l "$PKG"\n\tfind "$TREE" -mindepth 1 -maxdepth 1 -exec rm -rf {} +\n', '\tls -l "$PKG"\n'),
+    mistake("builds over an older tree", '[ -z "$(ls -A "$TREE")" ] || die "$TREE is not empty"; ', ""),
 ])
 
 # --short, for CI: something of every kind of test, together a few minutes.

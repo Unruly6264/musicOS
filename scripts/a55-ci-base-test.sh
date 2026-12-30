@@ -166,6 +166,7 @@ for o in FDK_AAC MUSICOS_BLUEZ_ALSA_AAC FFMPEG_NONFREE FFMPEG_GPL MALI_BLOB SONY
 done
 base; echo x >"$R/lib/libfdk-aac.so.2"; refused tree "fdk-aac in the system" "fdk-aac in the base"
 base; echo x >"$SYS/usr/lib/libfdk-aac.a"; refused tree "fdk-aac for the compiler only" "fdk-aac in the base"
+base; echo x >"$SYS/usr/lib/libFDK-AAC.a"; refused tree "fdk-aac in capitals" "fdk-aac in the base"
 base; rm -rf "${SYS:?}"; refused tree "no sysroot" "no .*/sysroot"
 base; mv "$SYS" "$B/out/staging"; refused tree "a sysroot only as out/staging" "no .*/sysroot"
 base; ln -s host/arm-buildroot-linux-gnueabihf/sysroot "$B/out/staging"; accepted tree "also with the link"
@@ -173,6 +174,7 @@ base; printf '#!/bin/sh\ncase "$*" in *fdk-aac*) exit 1 ;; esac\nexec %s "$@"\n'
 refused tree "find fails" "cannot search"; rm "${T:?}/bin/find"
 base; echo 'NEEDED libfdk-aac.so.2' >>"$R/bin/bluealsa"; refused tree "bluealsa with fdk-aac" "links fdk-aac"
 base; echo 'NEEDED libfdk-aac.so.2' >>"$R/lib/libavcodec.so.61.19.101"; refused tree "libavcodec with fdk-aac" "links fdk-aac"
+base; echo 'NEEDED libFDK-AAC.so.2' >>"$R/bin/bluealsa"; refused tree "bluealsa with fdk-aac in capitals" "links fdk-aac"
 base; rm "${R:?}"/bin/bluealsa*; refused tree "no bluealsa" "no .*bluealsa"
 base; rm "${R:?}"/bin/bluealsa?*; echo '#!/bin/sh' >"$R/bin/bluealsa"; refused tree "bluealsa is only a script" "no program among"
 base; rm "${R:?}"/lib/libavcodec.so*; refused tree "no libavcodec" "no .*libavcodec"
@@ -195,6 +197,7 @@ check "the downloads can be saved" taken
 check "the packed base passes its check" run a55-ci-base-check.sh inside-check
 check "it can be used now" test -x "$B/out/target/bin/busybox"
 check "its description is there" grep -qx "key=$KEY" "$A55_BASE_PKG/info.txt"
+check "the user of the workflow can read and replace it" grep -qxF "1:1 $A55_BASE_PKG/info.txt" "$T/chowned"
 check "it says how legal-info went" grep -qx legal-info=ok "$A55_BASE_PKG/info.txt"
 check "licenses are in the base" test -s "$R/share/licenses/buildroot/manifest.csv"
 kept() { (cd "$B/out/build" && find . -type f | LC_ALL=C sort | tr '\n' ' '); }
