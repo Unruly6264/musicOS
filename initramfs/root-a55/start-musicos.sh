@@ -139,6 +139,28 @@ try_rootfs() {
     return 0
 }
 
+# Only an image that says it is for this player and may be installed.  Exactly
+# one line may name each of the two, wherever in the line: a file that says it
+# twice or says two things is not one that post-build.sh wrote.
+RELEASE=/newroot/etc/musicos-release
+allowed() {
+    if [ -L $RELEASE ] || [ ! -f $RELEASE ]; then
+        log "refused $1: musicos-release is missing or a link"
+        return 1
+    fi
+    devices=0 a55=0 installs=0 yes=0
+    # The last line counts even if it has no end.
+    while IFS= read -r line || [ -n "$line" ]; do
+        case $line in *device=*) devices=$((devices + 1)) ;; esac
+        case $line in *install=*) installs=$((installs + 1)) ;; esac
+        [ "$line" != device=a55 ] || a55=$((a55 + 1))
+        [ "$line" != install=yes ] || yes=$((yes + 1))
+    done < $RELEASE
+    [ "$devices $a55 $installs $yes" != "1 1 1 1" ] || return 0
+    log "refused $1: device=a55 $a55 of $devices lines, install=yes $yes of $installs"
+    return 1
+}
+
 SLOT=${1:-}
 case $SLOT in
 a) CANDIDATES="rootfs-a.ext4 rootfs-b.ext4 rootfs.ext4" ;;
@@ -155,6 +177,8 @@ for dir in /opt3/musicOS /contents/musicOS; do
         img=$dir/$name
         [ -f "$img" ] || continue
         try_rootfs "$img" || continue
+        # Before boot.default is written: a refused image is never remembered.
+        allowed "$img" || { cleanup_newroot; continue; }
         if [ -x /newroot/sbin/init ]; then
             NEWINIT=/sbin/init
         elif [ -x /newroot/init ]; then

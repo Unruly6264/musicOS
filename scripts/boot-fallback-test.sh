@@ -435,6 +435,35 @@ c_slot_bad() { # c_slot_bad junk|rootfs-noinit: the other one starts, nothing of
 	grep '^mount=/newroot' "$W/state" | sort >"$W/m1"
 	check "slot a holds $1: mounts as usual" cmp -s "$T/baseline-music" "$W/m1"
 }
+release() { printf "rootfs\n$1" >"$W/disk/p27/musicOS/rootfs-a.ext4"; } # release <its /etc/musicos-release, for printf>
+default_kept() { [ "$(cat "$W/disk/p29/musicOS/boot.default")" = sony ]; }
+refused() { grep -qE " refused $R/opt3/musicOS/rootfs-a.ext4: $1\$" "$W/disk/p29/musicOS/boot.log"; }
+c_refused() { # c_refused <label> <reason in boot.log> <musicos-release, or the word for the stand-in>
+	world a55; images p27/rootfs-a.ext4
+	case $3 in rootfs-*) echo "$3" >"$W/disk/p27/musicOS/rootfs-a.ext4" ;; *) release "$3" ;; esac
+	bootui frames 2 choose a; power_on
+	check "image refused, $1: not remembered" default_kept
+	check "image refused, $1: boot.log says why" refused "$2" || grep refused "$W/disk/p29/musicOS/boot.log"
+	to_sony "image refused, $1"
+}
+c_refused_next() { # the other slot starts, and nothing of the refused one is left
+	world a55; images p27/rootfs-a.ext4 p27/rootfs-b.ext4; release 'device=a55\ninstall=no\n'
+	bootui frames 2 choose a; power_on
+	check "slot a refused: slot b starts" runs opt3/musicOS/rootfs-b.ext4 || return
+	check "slot a refused: remembers b" remembered b
+	grep '^mount=/newroot' "$W/state" | sort >"$W/m1"
+	check "slot a refused: mounts as usual" cmp -s "$T/baseline-music" "$W/m1"
+}
+c_release_real() { # the file that post-build.sh has written, see image()
+	world a55; images p27/rootfs-a.ext4; image=$W/disk/p27/musicOS/rootfs-a.ext4
+	{ echo rootfs; cat "$T/image/etc/musicos-release"; } >"$image"; bootui frames 2 choose a; power_on
+	check "release file of a real build: refused" refused 'device=a55 1 of 1 lines, install=yes 0 of 1'
+	check "release file of a real build: not remembered" default_kept
+	{ echo rootfs; sed 's/^install=no$/install=yes/' "$T/image/etc/musicos-release"; } >"$image"
+	check "release file of a real build: has the other lines too" [ "$(grep -cE '^(board|git|musicosd|watchdog)=.' "$image")" = 4 ]
+	bootui frames 2 choose a; power_on
+	check "release file of a real build, install=yes: starts" runs opt3/musicOS/rootfs-a.ext4
+}
 c_image_access() {
 	world a55; bootui frames 2 choose a; power_on
 	check "image attached read-only" grep -qxF "$FIRST losetup - -r" "$W/events"
@@ -1548,6 +1577,41 @@ c_controls() {
 
 # --- runner ------------------------------------------------------------------------------------------------------
 authors_cases() { printf '%s\n' c_authors c_authors_hang c_authors_loop c_controls; }
+refused_cases() { # label | lines with device=a55, with device=, install=yes, install= | the file
+	while IFS='|' read -r l n f; do
+		set -- $n
+		printf '%s\n' "c_refused '$l' 'device=a55 $1 of $2 lines, install=yes $3 of $4' '$f'" # echo may read the \n
+	done <<-'END'
+		install=no|1 1 0 1|device=a55\ninstall=no\n
+		for NW-ZX300A|0 1 1 1|device=zx300a\ninstall=yes\n
+		no install|1 1 0 0|device=a55\n
+		no device|0 0 1 1|install=yes\n
+		install twice|1 1 2 2|device=a55\ninstall=yes\ninstall=yes\n
+		device twice|2 2 1 1|device=a55\ndevice=a55\ninstall=yes\n
+		install no and yes|1 1 1 2|device=a55\ninstall=no\ninstall=yes\n
+		install yes and no|1 1 1 2|device=a55\ninstall=yes\ninstall=no\n
+		two devices, a55 last|1 2 1 1|device=zx300a\ndevice=a55\ninstall=yes\n
+		two devices, a55 first|1 2 1 1|device=a55\ndevice=zx300a\ninstall=yes\n
+		space after install|1 1 0 1|device=a55\ninstall=yes \n
+		space before install|1 1 0 1|device=a55\n install=yes\n
+		space after device|0 1 1 1|device=a55 \ninstall=yes\n
+		space before device|0 1 1 1| device=a55\ninstall=yes\n
+		CR after install|1 1 0 1|device=a55\ninstall=yes\r\n
+		CR after device|0 1 1 1|device=a55\r\ninstall=yes\n
+		one more character in install|1 1 0 1|device=a55\ninstall=yes1\n
+		one more character in device|0 1 1 1|device=a55x\ninstall=yes\n
+		a second install inside a line|1 1 1 2|device=a55\ninstall=yes\n#install=no\n
+		a second device inside a line|1 2 1 1|device=a55\ninstall=yes\nold device=wm1a\n
+		both in one line|0 1 0 1|device=a55 install=yes\n
+		backslash|1 1 0 1|device=a55\ninstall=y\\es\n
+		contradiction without a line end|1 1 1 2|device=a55\ninstall=yes\ninstall=no
+		empty line only|0 0 0 0|\n
+	END
+	echo "c_refused 'empty file' 'device=a55 0 of 0 lines, install=yes 0 of 0' rootfs-emptyrelease"
+	echo "c_refused 'no file' 'musicos-release is missing or a link' rootfs-norelease"
+	echo "c_refused 'a link' 'musicos-release is missing or a link' rootfs-linkrelease"
+	printf 'c_%s\n' refused_next release_real
+}
 a55_cases() {
 	echo c_files
 	log_cases
@@ -1563,6 +1627,7 @@ a55_cases() {
 	for i in 0 8; do echo "c_log_hang $i"; done
 	for i in lcd.ko wm_key.ko; do echo "c_module_hang $i"; done
 	for i in junk rootfs-noinit; do echo "c_slot_bad $i"; done
+	refused_cases
 	echo "c_slot a opt3/musicOS/rootfs-a.ext4 a p27/rootfs-a.ext4 p27/rootfs-b.ext4"
 	echo "c_slot b opt3/musicOS/rootfs-b.ext4 b p27/rootfs-a.ext4 p27/rootfs-b.ext4"
 	echo "c_slot a opt3/musicOS/rootfs-b.ext4 b p27/rootfs-b.ext4"

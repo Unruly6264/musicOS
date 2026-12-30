@@ -26,6 +26,10 @@
  *               to come in a certain order however slow the computer is
  *   p29mode     rw, ro, noentry, lossy or full
  *   free        KiB free on p29, if not plenty
+ *   rootfs*.ext4  an image: "rootfs", or "rootfs-noinit", "rootfs-norelease",
+ *               "rootfs-emptyrelease" and "rootfs-linkrelease" for what is wrong
+ *               with it; anything else is damaged.  Lines after the first are its
+ *               /etc/musicos-release, which otherwise allows the start
  *   no-dd, no-dd-fsync    busybox without dd, or without its conv=fsync
  *   last_kmsg   what /proc/last_kmsg says, if there is one
  *   run/dmesg   more lines of the kernel log; with run/wrapped only these are left
@@ -513,8 +517,16 @@ static int do_mount(int argc, char **argv) {
         char img[900], b[64];
         if (get(wpath("loop"), img, sizeof img) != 0 || !img[0]) return 1;
         get(img, b, sizeof b);
+        b[strcspn(b, "\n")] = 0;
         if (strncmp(b, "rootfs", 6) != 0) return 1; /* damaged image */
-        sh("cd '%s' && mkdir -p sbin dev proc sys contents opt3", dst);
+        sh("cd '%s' && mkdir -p sbin dev proc sys contents opt3 etc", dst);
+        if (!strcmp(b, "rootfs-linkrelease"))
+            sh("cd '%s/etc' && printf 'device=a55\\ninstall=yes\\n' >release && ln -s release musicos-release", dst);
+        else if (!strcmp(b, "rootfs-emptyrelease"))
+            sh(": >'%s/etc/musicos-release'", dst);
+        else if (strcmp(b, "rootfs-norelease") != 0)
+            sh("if [ \"$(wc -l <'%s')\" -gt 1 ]; then tail -n +2 '%s'; else printf 'device=a55\\ninstall=yes\\n'; fi "
+               ">'%s/etc/musicos-release'", img, img, dst);
         if (strcmp(b, "rootfs-noinit") != 0)
             sh("cp '%s/fake' '%s/sbin/init'", W, dst);
     } else if (!strcmp(type, "tmpfs") && strcmp(vis(dst), "/dev") != 0) {
