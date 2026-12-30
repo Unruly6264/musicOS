@@ -864,9 +864,10 @@ in_file("player/daemon/audio/out_alsa_guard.h", "out", mistakes=[
     mistake("never off", "#define OUTPUT_OFF() dac_guard_close()", "#define OUTPUT_OFF() ((void)0)"),
     mistake("goes on after sleep", "#define RECOVERABLE(err) ((err) != -ESTRPIPE)", "#define RECOVERABLE(err) 1"),
     mistake("no hardware volume", "static int out_volume_table_ready(void) { return 0; }", "static int out_volume_table_ready(void) { return -1; }"),
-    mistake("volume 0 with a trim is heard", "volume > 0 ? volume + trim_steps : 0", "volume + trim_steps"),
+    mistake("volume 0 with a trim is heard", "volume > 0 ? volume + trim_steps : 0", "volume + trim_steps", same="a trim is never above 0, and dac_guard.c makes 0 of anything below"),
     mistake("trim lost", "volume > 0 ? volume + trim_steps : 0", "volume"),
-    mistake("volume below 0 with a trim", "    volume = audio_clamp_volume(volume);\n", "", same="dac_guard.c has the same limits"),
+    mistake("volume below 0 with a trim", "    volume = audio_clamp_volume(volume);\n", ""),
+    mistake("trim makes it louder", "    if (trim_steps > 0) trim_steps = 0;\n", ""),
     mistake("calibration writes", "static void out_hw_volume_raw_set(int raw) { (void)raw; }", "static void out_hw_volume_raw_set(int raw) { dac_guard_set_volume(raw); }"),
 ])
 
@@ -958,8 +959,60 @@ in_file("player/daemon/audio/jack.c", "audio", mistakes=[
 ])
 
 in_file("player/daemon/audio/volume.c", "audio", mistakes=[
-    mistake("balanced calibration without balanced", "audio_high_gain(), MUSICOS_FEATURE_BALANCED && ", "audio_high_gain(), "),
+    mistake("balanced calibration without balanced", "audio_high_gain(), MUSICOS_FEATURE_BALANCED && ", "audio_high_gain(), ", same="nothing asks for the calibration without MUSICOS_FEATURE_HIGH_GAIN"),
     mistake("balanced gain step without balanced", "int btl = MUSICOS_FEATURE_BALANCED && ", "int btl = "),
+    mistake("starts at 42", "int g_volume = MUSICOS_VOLUME_START;", "int g_volume = 42;"),
+    mistake("volume has no upper limit", "    if (v > MUSICOS_VOLUME_MAX) return MUSICOS_VOLUME_MAX;\n", ""),
+    mistake("volume ends at 120", "if (v > MUSICOS_VOLUME_MAX) return MUSICOS_VOLUME_MAX;", "if (v > 120) return 120;"),
+    mistake("EQ trim may make it louder", "    if (db > 0.0) db = 0.0;     /* a trim may only make it quieter */\n", ""),
+    mistake("calibration curve without high gain", "MUSICOS_FEATURE_HIGH_GAIN && in->hw_volume", "in->hw_volume"),
+    mistake("calibration ready without high gain", "    if (!MUSICOS_FEATURE_HIGH_GAIN) return 0;\n", ""),
+    mistake("raw step without high gain", "    if (!MUSICOS_FEATURE_HIGH_GAIN && raw >= 0) return -1;\n", ""),
+    mistake("raw step cannot be left without high gain", "!MUSICOS_FEATURE_HIGH_GAIN && raw >= 0", "!MUSICOS_FEATURE_HIGH_GAIN"),
+])
+
+in_file("player/daemon/audio/volume_state.c", "audio", mistakes=[
+    mistake("saved volume counts behind the guard", "            if (MUSICOS_FEATURE_DAC_GUARD) continue;    /* starts with the default */\n", ""),
+])
+
+in_file("player/daemon/audio/volume_state.h", "audio", mistakes=[
+    mistake("default 42 behind the guard", "#define VOLUME_STATE_DEFAULT MUSICOS_VOLUME_START", "#define VOLUME_STATE_DEFAULT 42"),
+])
+
+in_file("player/daemon/audio/audio_settings.c", "audio", mistakes=[
+    mistake("saved high gain counts", "if (MUSICOS_FEATURE_HIGH_GAIN && end != value", "if (end != value"),
+    mistake("high gain may be set", "    if (!MUSICOS_FEATURE_HIGH_GAIN && on) return -1;\n", ""),
+    mistake("high gain cannot even be turned off", "!MUSICOS_FEATURE_HIGH_GAIN && on", "!MUSICOS_FEATURE_HIGH_GAIN"),
+])
+
+in_file("player/daemon/core/route.c", "audio", mistakes=[
+    mistake("core has no upper limit", "    if (value > MUSICOS_VOLUME_MAX) value = MUSICOS_VOLUME_MAX;\n", ""),
+    mistake("core ends at 120", "if (value > MUSICOS_VOLUME_MAX) value = MUSICOS_VOLUME_MAX;", "if (value > 120) value = 120;"),
+])
+
+in_file("player/shared/platform.h", "audio", mistakes=[
+    mistake("limit 41 behind the guard", "#define MUSICOS_VOLUME_MAX          40", "#define MUSICOS_VOLUME_MAX          41"),
+    mistake("start 6 behind the guard", "#define MUSICOS_VOLUME_START        5\n", "#define MUSICOS_VOLUME_START        6\n"),
+])
+
+in_file("player/daemon/usbdac/stub.c", "audio", mistakes=[
+    mistake("USB DAC text of the desktop build", 'MUSICOS_FEATURE_DAC_GUARD ? "@i18n:UAC_NONE" : "@i18n:UAC_STUB"', '"@i18n:UAC_STUB"'),
+])
+
+in_file("player/frontends/classic/classic_lists.c", "classic", mistakes=[
+    mistake("rows not moved without high gain", "#define settings_row(row) ((row) >= 3 ? (row) + 1 : (row))", "#define settings_row(row) (row)"),
+    mistake("rows moved from the fifth on", "((row) >= 3 ? (row) + 1 : (row))", "((row) >= 4 ? (row) + 1 : (row))"),
+    mistake("nine rows without high gain", "return MUSICOS_FEATURE_HIGH_GAIN ? 9 : 8;", "return 9;"),
+    mistake("row text of another setting", "        row = settings_row(row);\n", ""),
+    mistake("click reaches another setting", "activate_settings(app, settings_row(row), now_ms);", "activate_settings(app, row, now_ms);"),
+])
+
+in_file("player/frontends/lvgl/settings/page_sound.c", "pages", mistakes=[
+    mistake("high gain row although left out", everywhere("#if MUSICOS_FEATURE_HIGH_GAIN", "#if 1")),
+])
+
+in_file("player/daemon/core/settings_defaults.c", "rpc", mistakes=[
+    mistake("high gain setting although left out", everywhere("#if MUSICOS_FEATURE_HIGH_GAIN", "#if 1")),
 ])
 
 in_file("player/daemon/audio/audio.c", "audio", mistakes=[
@@ -1109,7 +1162,8 @@ in_file("player/daemon/audio/dac_guard.c", "guard", mistakes=[
     mistake("close does nothing", "    if (output_off() != 0) (void)refuse(\"cannot turn the output off\");\n", ""),
     mistake("close: failure not said", "    if (output_off() != 0) (void)refuse(\"cannot turn the output off\");\n", "    (void)output_off();\n"),
     mistake("volume below 0", "    if (step < 0) step = 0;\n", ""),
-    mistake("volume above 120", "    if (step > 120) step = 120;\n", ""),
+    mistake("volume above the limit", "    if (step > MUSICOS_VOLUME_MAX) step = MUSICOS_VOLUME_MAX;\n", ""),
+    mistake("limit of 120 behind the guard", "    if (step > MUSICOS_VOLUME_MAX) step = MUSICOS_VOLUME_MAX;\n", "    if (step > 120) step = 120;\n"),
 ])
 
 in_file("player/daemon/audio/sha256.c", "guard", mistakes=[
