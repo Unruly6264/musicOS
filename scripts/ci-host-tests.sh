@@ -44,6 +44,7 @@ run launcher make -C player launcher-test LAUNCHER_TEST_GUI_DEPS= DEVICE="$devic
 if [ "$device" = a55 ]; then
   run dac-guard make -C player dac-guard-test DEVICE="$device"
   run out-guard make -C player out-guard-test DEVICE="$device"
+  run audio-guard make -C player audio-guard-test DEVICE="$device"
 fi
 run bootui-ums make -C bootui test DEVICE="$device"
 if [ -n "$failed" ]; then

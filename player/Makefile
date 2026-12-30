@@ -811,6 +811,15 @@ out-guard-test: tests/out_guard_test.c daemon/audio/out_alsa.c daemon/audio/out_
                 $(DAC_GUARD_TEST_SRCS) $(DAC_GUARD_TEST_HDRS)
 	$(call dac_guard_test_run,$<,out)
 
+# The real player around it: mix.c, volume.c, audio.c, sfx.c, playback.c...
+AUDIO_GUARD_TEST_SRCS := $(addprefix daemon/audio/,audio.c writer.c decoder.c tap.c mix.c sfx.c volume.c \
+                           volume_cal.c audio_policy.c audio_settings.c) \
+                         $(addprefix daemon/core/,playback.c player.c queue.c queue_order.c)
+audio-guard-test: DAC_GUARD_TEST_CC += -Itests/fake_av -Iplatform/include
+audio-guard-test: tests/audio_guard_test.c $(AUDIO_GUARD_TEST_SRCS) daemon/audio/out_alsa.c daemon/audio/jack.c shared/wire/sfx_shm.c \
+                  $(DAC_GUARD_TEST_SRCS) $(DAC_GUARD_TEST_HDRS) $(ALL_HEADERS) $(wildcard tests/fake_av/*/*.h)
+	$(call dac_guard_test_run,$< $(AUDIO_GUARD_TEST_SRCS) -lm,audio)
+
 # Host integration test for the audio engine (SDL disk driver, no sound card).
 #   make audio-test && ./audio_test
 AUDIO_TEST_BIN := audio_test

@@ -135,6 +135,7 @@ static void ring_push(MixSourceRing *r, const int32_t *pcm, size_t frames) {
 int mix_open(const OutputSpec *spec) {
     if (!spec || spec->channels < 1 || spec->rate == 0) return -1;
     pthread_mutex_lock(&g_mu);
+    session_close_wait();
     if (g_running || SESSION_OPENING()) { pthread_mutex_unlock(&g_mu); return -1; }
 
     OutputSpec opened = *spec;
@@ -204,8 +205,9 @@ int mix_open(const OutputSpec *spec) {
 
 void mix_close(void) {
     pthread_mutex_lock(&g_mu);
+    session_close_begin();
     if (SESSION_OPENING()) session_open_stop();
-    if (!g_running) { pthread_mutex_unlock(&g_mu); return; }
+    if (!g_running) { session_close_end(); pthread_mutex_unlock(&g_mu); return; }
     g_running = 0;
     pthread_cond_broadcast(&g_cv);
     pthread_mutex_unlock(&g_mu);
@@ -227,6 +229,7 @@ void mix_close(void) {
         pthread_mutex_destroy(&r->feed_mu);
     }
     audio_out_ops.close(0);
+    session_closed();
     LOG_I("mix", "close\n");
 }
 
