@@ -241,6 +241,9 @@ chmod 0755 "$TARGET_DIR/etc/init.d/S00musicos" "$TARGET_DIR/etc/init.d/S15nvp" \
 	"$TARGET_DIR/etc/init.d/S95player-watchdog" \
 	2>/dev/null || true
 
+# arecord is a link to aplay.
+SOUND_PROGRAMS="aplay arecord amixer speaker-test bluealsa-aplay mpg123 out123"
+
 # First NW-A55 version: no Bluetooth, Wi-Fi or hardware EQ.  Their scripts load
 # kernel modules built for other models, so they are removed rather than
 # disabled.  The overlay restores them on the next build for another device.
@@ -251,6 +254,14 @@ if [ "$DEVICE" = "a55" ]; then
 	echo "post-build: a55: radio and hardware EQ services removed"
 	# Restarts into Sony's system unless the user confirms that musicOS works.
 	install -m 0755 "$BOARD_DIR/a55/S00a55-trial" "$TARGET_DIR/etc/init.d/S00a55-trial"
+	# Takes only volume tables whose checksum it knows; the one from the overlay
+	# would fall back to a table of NW-ZX300A, which could be far too loud.
+	install -m 0755 "$BOARD_DIR/a55/S17dac" "$TARGET_DIR/etc/init.d/S17dac"
+	# Programs that play or change the volume without asking dac_guard.c.
+	for p in $SOUND_PROGRAMS; do
+		rm -f "$TARGET_DIR/bin/$p" "$TARGET_DIR/sbin/$p" "$TARGET_DIR/usr/bin/$p" "$TARGET_DIR/usr/sbin/$p"
+	done
+	echo "post-build: a55: sound programs removed"
 	# Writes down how far the start got; nothing waits for it.
 	install -m 0755 "$BOARD_DIR/a55/S00b-a55log" "$TARGET_DIR/etc/init.d/S00b-a55log"
 else
@@ -266,13 +277,25 @@ chmod 0755 "$TARGET_DIR/usr/bin/player-watchdog" \
 
 # --- sanity checks --------------------------------------------------------
 fail=0
-for f in bin/busybox sbin/init sbin/mkfs.ext4 usr/bin/aplay \
+# What S17dac needs on NW-A55; the others need aplay.
+[ "$DEVICE" = "a55" ] && own=usr/bin/sha256sum || own=usr/bin/aplay
+for f in bin/busybox sbin/init sbin/mkfs.ext4 "$own" \
          etc/init.d/rcS etc/init.d/S00musicos etc/musicos-release; do
 	if [ ! -e "$TARGET_DIR/$f" ]; then
 		echo "post-build: missing /$f" >&2
 		fail=1
 	fi
 done
+
+if [ "$DEVICE" = "a55" ]; then
+	for p in $SOUND_PROGRAMS alsamixer alsactl alsaloop alsaucm tinyplay tinymix; do
+		found="$(find "$TARGET_DIR" -name "$p" ! -type d)"
+		[ -z "$found" ] || {
+			echo "post-build: a55: sound program in the image: $found" >&2
+			fail=1
+		}
+	done
+fi
 
 if [ ! -e "$TARGET_DIR/lib/ld-linux-armhf.so.3" ] && \
    [ ! -e "$TARGET_DIR/usr/lib/ld-linux-armhf.so.3" ]; then
@@ -285,11 +308,10 @@ if [ "$fail" -ne 0 ]; then
 	exit 1
 fi
 
-# S17dac still falls back to the NW-ZX300A volume table on an unknown board,
-# which could be far too loud on NW-A55.  Produce no image until it accepts
-# only a verified NW-A55 table.
+# S17dac and dac_guard.c know no volume table of NW-A55 yet: the player would be
+# silent.  Produce no image until the checksums are approved.
 if [ "$DEVICE" = "a55" ]; then
-	echo "post-build: a55: BLOCKED, volume table selection is not safe yet (S17dac)" >&2
+	echo "post-build: a55: BLOCKED, volume table checksums are not approved yet (S17dac, dac_guard.c)" >&2
 	exit 1
 fi
 

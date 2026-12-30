@@ -32,7 +32,8 @@
 #define DAC_GUARD_PROC       "/proc/icx_audio_cxd3778gf_data/"
 #define DAC_GUARD_RUN        "/run/musicos"
 #define DAC_GUARD_TIMEOUT_MS 5000 /* finding out about a plug takes over 1 s */
-/* SHA-256 of the tables that may be written.  None yet: always silent. */
+/* SHA-256 of the tables that may be written, the same as in a55/S17dac
+ * (scripts/dac-table-test.py).  None yet: always silent. */
 #define DAC_GUARD_OVT_SUMS   { { 0 } }
 #define DAC_GUARD_TCT_SUMS   { { 0 } }
 #endif

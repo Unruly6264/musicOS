@@ -1,0 +1,109 @@
+#!/bin/sh
+#
+# Volume and tone table of the codec for NW-A55: puts Sony's own files where
+# musicosd looks for them, and only files whose SHA-256 is in the lists below.
+#
+#   ovt.bin   ov_1291_cew.tbl, the quieter one, or else ov_1291.tbl
+#   tct.bin   tc_1291.tbl
+#
+# They come from Sony's system (p19) or from /contents/musicOS/dac.  Without
+# them the player is silent; a wrong one could be far too loud.  So whatever
+# cannot be checked is removed.  This is not the only check: dac_guard.c, which
+# hands the tables to the codec, has the same lists (dac-table-test.py compares
+# them) and looks at every byte again.
+#
+# Everything happens in the background: a storage that hangs, or a table that is
+# missing, does not hold up the start.  Every reason is in /var/log/dac.log, which
+# the log of the start picks up.
+#
+# Installed by post-build.sh, for this player only, in place of the S17dac of
+# NW-ZX300A and NW-WM1A, which takes any table it can find.
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+
+# SHA-256, one per line.  None yet: always silent.
+OVT_SUMS="
+"
+TCT_SUMS="
+"
+DIR=/opt3/musicOS/data/dac
+SONY=/system/usr/share/audio_dac
+OWN=/contents/musicOS/dac
+LOG=/var/log/dac.log
+
+log() {
+	echo "dac: $*" >>"$LOG"
+	echo "musicos-dac: $*" >/dev/kmsg
+}
+good() { # good FILE BYTES SUMS: if not, WHY says what is wrong
+	WHY="not a file"
+	[ -f "$1" ] || return 1
+	WHY="cannot be read"
+	bytes=$(wc -c <"$1") || return 1
+	WHY="wrong size, $((bytes)) bytes instead of $2"
+	[ "$bytes" -eq "$2" ] || return 1
+	WHY="cannot be checked, no working sha256sum"
+	line=$(sha256sum <"$1") || return 1
+	sum=${line%% *}
+	[ "$line" = "$sum  -" ] && [ ${#sum} -eq 64 ] || return 1
+	case $sum in *[!0-9a-f]*) return 1 ;; esac
+	for known in $3; do
+		[ "$sum" != "$known" ] || return 0
+	done
+	WHY="not an approved table, SHA-256 $sum"
+	return 1
+}
+gone() { # gone FILE
+	rm -rf "${1:?}"
+	[ -e "$1" ] || [ -L "$1" ] || return 0
+	log "$1 cannot be removed"
+	return 1
+}
+table() { # table NAME BYTES SUMS SONY'S NAME...
+	to=$DIR/$1 bytes_wanted=$2 sums=$3
+	shift 3
+	gone "$to.new" || return
+	if [ -e "$to" ] || [ -L "$to" ]; then
+		if good "$to" "$bytes_wanted" "$sums"; then
+			log "${to##*/} is there, checked"
+			return
+		fi
+		log "${to##*/} removed: $WHY"
+		gone "$to" || return
+	fi
+	for name; do
+		for from in "$SONY/$name" "$OWN/$name"; do
+			[ -e "$from" ] || continue
+			WHY="cannot be copied"
+			# The copy is what gets checked, not what it was made from.
+			if cp "$from" "$to.new" && good "$to.new" "$bytes_wanted" "$sums"; then
+				if chmod 644 "$to.new" && mv "$to.new" "$to"; then
+					log "${to##*/} installed from $from"
+					NEW=1
+					return
+				fi
+				WHY="cannot be put in place"
+			fi
+			log "$from not used: $WHY"
+			gone "$to.new" || return
+		done
+	done
+	log "no ${to##*/}, the player stays silent"
+}
+tables() {
+	mountpoint -q /opt3 || { log "no /opt3, the player stays silent"; return; }
+	mountpoint -q /system || mount -t ext4 -o ro /dev/block/mmcblk0p19 /system || log "no /system"
+	mkdir -p "$DIR" || { log "no $DIR, the player stays silent"; return; }
+	case $OVT_SUMS$TCT_SUMS in *[0-9a-f]*) ;; *) log "no table is approved yet" ;; esac
+	NEW=
+	table ovt.bin 84950 "$OVT_SUMS" ov_1291_cew.tbl ov_1291.tbl
+	table tct.bin 2888 "$TCT_SUMS" tc_1291.tbl
+	# After a power cut before this a table may be damaged: removed next time.
+	[ -z "$NEW" ] || sync
+}
+
+[ "${1:-start}" = start ] || exit 0
+# With exec: for redirections of its own a shell would keep the old output open,
+# and whoever reads that would wait for the storage.
+{ exec </dev/null >/dev/null 2>&1; tables; } &
+exit 0

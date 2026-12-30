@@ -78,15 +78,18 @@ clash() { DEVICE=zx300a br_rejects a55 help; }
 check "buildroot.sh rejects a conflicting device" clash
 
 # --- post-build.sh, against a fake target tree ----------------------------
+SOUND="usr/bin/aplay usr/bin/arecord usr/bin/amixer usr/bin/speaker-test usr/bin/bluealsa-aplay usr/bin/mpg123 usr/bin/out123"
+OVERLAY=$ROOT/br2-external/board/musicos/rootfs-overlay
 RADIO="S34wmt S35bt S36wifi S40btaddr S41bluealsa S89eq"
 fake_target() {
 	rm -rf "$T/target"
 	mkdir -p "$T/target/usr/bin" "$T/target/usr/lib/musicos/wifi" "$T/target/bin" \
 		"$T/target/sbin" "$T/target/lib"
 	cp -R "$ROOT/br2-external/board/musicos/rootfs-overlay/etc" "$T/target/etc"
-	for f in usr/bin/musicosd usr/bin/musicos-airplayd usr/bin/musicos-launcher \
+	cp -R "$ROOT/br2-external/board/musicos/rootfs-overlay/usr/." "$T/target/usr"
+	for f in $SOUND usr/bin/sha256sum usr/bin/musicosd usr/bin/musicos-airplayd usr/bin/musicos-launcher \
 		usr/bin/musicos-shell usr/bin/musicos-ui-classic usr/bin/musicos-ctl \
-		usr/bin/musicos-eq-stock usr/bin/aplay bin/busybox sbin/init \
+		usr/bin/musicos-eq-stock bin/busybox sbin/init \
 		sbin/mkfs.ext4 etc/init.d/rcS lib/ld-linux-armhf.so.3 \
 		usr/lib/musicos/cxd3778gf_tone_apply.ko usr/lib/musicos/wifi/wlan_mt.ko; do
 		echo fake >"$T/target/$f"
@@ -115,9 +118,17 @@ for d in zx300a wm1a; do
 	check "$d: post-build passes"      post_build $d
 	check "$d: device recorded"        release "device=$d"
 	check "$d: radio services kept"    all_radio
+	all_sound() { for f in $SOUND; do [ -x "$T/target/$f" ] || return 1; done; }
+	check "$d: sound programs kept"    all_sound
+	check "$d: takes its volume table as before" cmp "$OVERLAY/etc/init.d/S17dac" "$T/target/etc/init.d/S17dac"
 	check "$d: no trial start"         not test -e "$T/target/etc/init.d/S00a55-trial"
 	check "$d: no log of the start"    not test -e "$T/target/etc/init.d/S00b-a55log"
 done
+without() { # without DEVICE FILE: post-build says that it is missing
+	fake_target; rm "$T/target/$2"
+	! DEVICE=$1 "$ROOT/br2-external/board/musicos/post-build.sh" "$T/target" >"$T/log" 2>&1 && grep -qx "post-build: missing /$2" "$T/log"
+}
+for d in zx300a wm1a; do check "$d: aplay is required" without $d usr/bin/aplay; done
 stale() { # stale DEVICE SERVICE: a target tree that an a55 build has used
 	fake_target; echo stale >"$T/target/etc/init.d/$2"
 	DEVICE=$1 "$ROOT/br2-external/board/musicos/post-build.sh" "$T/target" >"$T/log" 2>&1 &&
@@ -140,6 +151,35 @@ check "a55: trial start is executable" test -x "$T/target/etc/init.d/S00a55-tria
 check "a55: log of the start comes right after it" runs_before S00a55-trial S00b-a55log
 check "a55: log of the start before S00musicos" runs_before S00b-a55log S00musicos
 check "a55: log of the start is executable" test -x "$T/target/etc/init.d/S00b-a55log"
+check "a55: its own S17dac"            cmp "$ROOT/br2-external/board/musicos/a55/S17dac" "$T/target/etc/init.d/S17dac"
+check "a55: its S17dac is executable"  test -x "$T/target/etc/init.d/S17dac"
+# Whoever plays past dac_guard.c could be far too loud.
+NAMES='aplay|arecord|amixer|alsamixer|alsactl|alsaloop|alsaucm|speaker-test|bluealsa-aplay|mpg123|out123|tinyplay|tinymix'
+no_sound() { ! find "$T/target" | grep -E "/($NAMES)\$"; }
+check "a55: no sound programs"         no_sound
+callers() { # callers PATH...: files that name such a program outside a comment
+	grep -rnE "(^|[^A-Za-z0-9_-])($NAMES)([^A-Za-z0-9_-]|\$)" "$@" |
+		grep -vE '^[^:]*:[0-9]*:[[:space:]]*(#|//|/?\*)' | cut -d: -f1 | sort -u
+}
+no_caller() { [ -z "$(callers "$T/target" "$ROOT/initramfs/root-a55")" ] || { callers "$T/target" "$ROOT/initramfs/root-a55"; return 1; }; }
+check "a55: no script of the image calls one" no_caller
+printf '#!/bin/sh\n# aplay\n[ -x /usr/bin/aplay ] && amixer -c 0 sset Master 1\n' >"$T/target/usr/bin/caller"
+check "a55: a script that calls one would be noticed" not no_caller >/dev/null
+rm "$T/target/usr/bin/caller"
+# The daemon itself: scripts/dac-source-check.py, which sees what #if leaves out.
+only_daemon() {
+	# page_licenses.c only shows the names.
+	[ "$(cd "$ROOT" && callers player/daemon player/frontends player/platform player/airplayd player/shared player/sdk bootui webd/src |
+		grep -v /page_licenses.c)" = player/daemon/audio/out_alsa.c ]
+}
+check "nobody but out_alsa.c calls one" only_daemon
+sound_left() { # one that a package puts somewhere else
+	fake_target; mkdir -p "$T/target/usr/libexec"; echo fake >"$T/target/usr/libexec/aplay"
+	! DEVICE=a55 "$ROOT/br2-external/board/musicos/post-build.sh" "$T/target" >"$T/log" 2>&1 && grep -q "sound program in the image: .*/usr/libexec/aplay" "$T/log"
+}
+check "a55: a sound program left over is an error" sound_left
+check "a55: sha256sum is required"     without a55 usr/bin/sha256sum
+not post_build a55
 check "a55: no leftover Wi-Fi modules" not test -e "$T/target/usr/lib/musicos/wifi"
 check "a55: no leftover EQ module"     not test -e "$T/target/usr/lib/musicos/cxd3778gf_tone_apply.ko"
 check "a55: no leftover EQ tool"       not test -e "$T/target/usr/bin/musicos-eq-stock"

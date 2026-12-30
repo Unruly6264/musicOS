@@ -48,6 +48,7 @@ if [ "$device" = a55 ]; then
   run out-guard make -C player out-guard-test DEVICE="$device"
   run audio-guard make -C player audio-guard-test DEVICE="$device"
   run dac-source make -C player dac-source-check DEVICE="$device"
+  run dac-table python3 "$here/dac-table-test.py"
 fi
 run bootui-ums make -C bootui test DEVICE="$device"
 if [ -n "$failed" ]; then

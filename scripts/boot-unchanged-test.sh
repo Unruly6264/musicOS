@@ -19,6 +19,8 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 BASE=${BASE:-bfca267}
 FILES="initramfs bootui scripts panel_geometry.h player/platform"
 S00=br2-external/board/musicos/rootfs-overlay/etc/init.d/S00musicos
+S17=${S00%S00musicos}S17dac
+DOWN=br2-external/board/musicos/rootfs-overlay/usr/bin/musicos-shutdown
 want=${1:-all}
 case $want in all|authors|a55) ;; *) echo "usage: $0 [authors|a55]" >&2; exit 2 ;; esac
 if [ -z "${OBJ_CC:-}" ]; then
@@ -205,8 +207,13 @@ show_log() { tail -n 5 "$T/$n/log" | sed 's/^/      /'; }
 
 # --- ZX300A and WM1A ------------------------------------------------------------------
 same_start() {
-	git diff --quiet "$BASE" -- initramfs/root "$S00" &&
+	git diff --quiet "$BASE" -- initramfs/root "$S00" "$S17" &&
 		[ -z "$(git ls-files --others -- initramfs/root)" ]
+}
+# What is between the two comments does nothing without device=a55, see c_down in boot-fallback-test.sh.
+same_shutdown() {
+	[ "$(grep -c '^	# NW-A55' "$DOWN")" = 2 ] || return 1
+	git show "$BASE:$DOWN" >"$T/down.old" && sed '/^	# NW-A55: /,/^	# NW-A55 end$/d' "$DOWN" >"$T/down.new" && cmp "$T/down.old" "$T/down.new"
 }
 same_ramdisk() { # same_ramdisk <base root> <"vars for old"> <"vars for new">
 	# shellcheck disable=SC2086
@@ -220,7 +227,8 @@ menu_compiled() { grep -q '^object bootui.c ' "$T/bootui.old" && grep -q '^objec
 same_menu() { diff "$T/bootui.old" "$T/bootui.digest"; }
 if [ "$want" != a55 ]; then
 	echo "== ZX300A and WM1A against $BASE, objects by: $OBJ_CC"
-	check "start scripts and S00musicos unchanged" same_start
+	check "start scripts, S00musicos and S17dac unchanged" same_start
+	check "musicos-shutdown unchanged but for the part of NW-A55" same_shutdown
 	for h in 800 854; do
 		[ $h = 800 ] && d=zx300a || d=wm1a
 		for b in stock previous; do

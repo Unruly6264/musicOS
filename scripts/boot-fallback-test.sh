@@ -1393,9 +1393,11 @@ c_svc_trial_end() {
 # Waiting is what it asks of sleep itself: the clock also counts how slow the computer is, so it is only a loose limit.
 shut() { # shut <with|without> <poweroff|reboot> <what a write does> [--force]
 	svc_world; [ "$1" = with ] || rm "$R/etc/init.d/S00b-a55log"
-	sed 's/kill "/$BB &/; s/killall/$BB &/; s/^PATH=/BB=\/sbin\/busybox\n&/' "$BOARD/rootfs-overlay/usr/bin/musicos-shutdown" >"$W/stub"
+	sed 's/kill "/$BB &/; s/killall/$BB &/; s/^PATH=/BB=\/sbin\/busybox\n&/' "${DOWN:-$BOARD/rootfs-overlay/usr/bin/musicos-shutdown}" >"$W/stub"
 	mkdir -p "$R/usr/bin"; { sed -n 1p "$W/stub"; cat "$T/functions"; sed 1d "$W/stub"; } >"$W/stub2"; place "$W/stub2" usr/bin/musicos-shutdown
 	[ -z "$3" ] || fault "2 dd conv=fsync $3"
+	[ -z "${HANG:-}" ] || fault "2 $HANG"
+	[ -z "${DEV:-}" ] || { echo "device=$DEV" >"$W/stub"; place "$W/stub" etc/musicos-release; }
 	# 4 s: a slow write that has just begun and the last words, which come up to 2 s later, both fit in.
 	service S90musicosd : '$BB sleep 4'; service S91musicos-ui : 'echo "<6>[   99.0] stopping" >> /dmesg.more; $BB note down'
 	service S92usb '( '"$WHEN"'; $BB note begin; $BB sh /usr/bin/musicos-shutdown '"$2 ${4:-}"'; : ) &' # a process of its own, whose sleep is counted
@@ -1422,6 +1424,53 @@ c_svc_shutdown() { # c_svc_shutdown <poweroff|reboot> <idle|write|hang> [--force
 	if [ -n "${3:-}" ]; then check "$l: no write is begun" [ "$(sed -n '/^2 note begin/,$p' "$W/events" | grep -c '^2 dd')" = 0 ]; return; fi
 	check "$l: last line" [ "$(tail -n 1 "$LD/0001/stage.txt")" = "12.34 END shutdown" ]
 	check "$l: only that, without a look at the space" [ "$(sed -n '/^2 note down/,$p' "$W/events" | grep -c '^2 df') $(grep -c stopping "$LD/0001/kernel.txt")" = "0 0" ]
+}
+# The restart 10 s after a codec that never answers (PLAN-DZWIEK, step 7), without the log.
+MARK='$BB mkdir -p /run/musicos; echo > /run/musicos/dac-table'
+tenner() { grep -c ' 10.000 ' "$W/run/sleeps"; } # its parent may be gone, so whoever asks
+before() { # before <poweroff|reboot> [--force]: musicos-shutdown without the part of NW-A55, see boot-unchanged-test.sh
+	sed '/^	# NW-A55: /,/^	# NW-A55 end$/d' "$BOARD/rootfs-overlay/usr/bin/musicos-shutdown" >"$T/w/$ID.old"
+	DOWN=$T/w/$ID.old shut without "$1" "" "${2:-}"; mv "$T/w/$ID.steps.without" "$T/w/$ID.steps.before"; slept0=$SLEPT took0=$TOOK
+}
+c_down() { # c_down <device> <mark|none> <poweroff|reboot> [--force]: nothing changes while the kernel switches off
+	l="musicos-shutdown, $*"; DEV=$1 WHEN='$BB sleep 16'; [ "$2" = none ] || WHEN="$WHEN; $MARK"
+	before "$3" "${4:-}"; shut without "$3" "" "${4:-}"
+	check "$l: $3" [ "$WENT" = "$3" ]
+	check "$l: the same steps" cmp "$T/w/$ID.steps.before" "$T/w/$ID.steps.without"
+	check "$l: waits as long itself (${SLEPT:-?} and ${slept0:-?} s)" [ -n "$SLEPT" -a "$SLEPT" = "$slept0" ]
+	check "$l: not much slower (${TOOK:-?} and ${took0:-?} tenths of a second)" [ "${TOOK:-999}" -le $((took0 + 20)) ]
+	n=0; [ "$1 $2" != "a55 mark" ] || n=1
+	check "$l: restart in 10 s: $n" [ "$(tenner)" -le $n ]
+	[ $n = 0 ] || check "$l: says so" grep -q "a volume table has not arrived, restart in 10 s if $3 hangs" "$W/kmsg"
+}
+c_down_stuck() { # c_down_stuck <device> <mark|none> <poweroff|reboot> <result> [--force]: the kernel does not switch off
+	l="musicos-shutdown, $3 hangs, $1, $2${5:+, $5}"; DEV=$1 WHEN='$BB sleep 16'; [ "$2" = none ] || WHEN="$WHEN; $MARK"
+	before "$3" "${5:-}"; HANG="$3 - * hang" shut without "$3" "" "${5:-}"
+	check "$l: $4" [ "$WENT" = "$4" ]
+	sed '/^2 outcome/d' "$T/w/$ID.steps.before" >"$W/steps"
+	check "$l: the same steps before that" cmp "$W/steps" "$T/w/$ID.steps.without"
+	if [ "$4" = sysrq ]; then check "$l: after 10 s" [ "$(tenner)" = 1 ]; else check "$l: no restart" [ "$(tenner)" = 0 ]; fi
+}
+c_down_umount() { # nor does it get as far as that: the limit of 12 s ends in the same place
+	DEV=a55 WHEN="\$BB sleep 16; $MARK" HANG="umount /opt3 * hang
+2 poweroff - * hang" shut without poweroff ""
+	check "musicos-shutdown, umount and poweroff hang: restart" [ "$WENT $(tenner)" = "sysrq 1" ]
+}
+c_down_not() { # a service cannot be stopped: the player stays on, so no restart either
+	svc_world; echo device=a55 >"$W/stub"; place "$W/stub" etc/musicos-release
+	sed 's/kill "/$BB &/; s/killall/$BB &/; s/^PATH=/BB=\/sbin\/busybox\n&/' "$BOARD/rootfs-overlay/usr/bin/musicos-shutdown" >"$W/stub"
+	mkdir -p "$R/usr/bin"; { sed -n 1p "$W/stub"; cat "$T/functions"; sed 1d "$W/stub"; } >"$W/stub2"; place "$W/stub2" usr/bin/musicos-shutdown
+	service S90musicosd : 'exit 1'
+	service S92usb "( $MARK; "'$BB sh /usr/bin/musicos-shutdown poweroff; $BB note gave-up ) &'; svc 45
+	check "musicos-shutdown, not switched off: it gave up" grep -q '^2 note gave-up' "$W/events"
+	check "musicos-shutdown, not switched off: no restart" [ "$SEQ $(tenner)" = "hang 0" ]
+}
+down_cases() {
+	for i in "zx300a mark" "wm1a mark" "a55 none" "a55 mark"; do
+		for j in poweroff reboot "poweroff --force" "reboot --force"; do echo "c_down $i $j"; done; done
+	for i in poweroff reboot; do echo "c_down_stuck a55 mark $i sysrq"; echo "c_down_stuck a55 mark $i sysrq --force"; done
+	echo "c_down_stuck a55 none poweroff hang"; echo "c_down_stuck zx300a mark reboot hang"
+	echo c_down_umount; echo c_down_not
 }
 c_svc_not_down() { # musicos-shutdown gives up when a service cannot be stopped
 	svc_world; service S15nvp '( $BB sleep 12; '"$JOB_OVER"'; echo stopping > /run/musicos/shutdown-phase; $BB note begin; echo > /run/musicos/shutdown
@@ -1501,7 +1550,7 @@ a55_cases() {
 	echo c_files
 	log_cases
 	logs_cases
-	svc_cases
+	svc_cases; down_cases
 	for i in 1 2 3 4 5 6 7 8 9 10 11; do echo "c_mode $i"; done
 	for i in usb kernel_panic ""; do echo "c_reason '$i'"; done
 	for i in power_key wdt_by_pass_pwk; do echo "c_reason_ok $i"; done
@@ -1560,7 +1609,7 @@ image() {
 	mkdir -p "$T/image/usr/bin" "$T/image/bin" "$T/image/sbin" "$T/image/lib"
 	cp -R "$BOARD/rootfs-overlay/etc" "$T/image/etc"
 	for f in usr/bin/musicosd usr/bin/musicos-airplayd usr/bin/musicos-launcher usr/bin/musicos-shell \
-		usr/bin/musicos-ui-classic usr/bin/musicos-ctl usr/bin/aplay bin/busybox sbin/init sbin/mkfs.ext4 \
+		usr/bin/musicos-ui-classic usr/bin/musicos-ctl usr/bin/sha256sum bin/busybox sbin/init sbin/mkfs.ext4 \
 		etc/init.d/rcS lib/ld-linux-armhf.so.3; do echo fake >"$T/image/$f"; chmod +x "$T/image/$f"; done
 	DEVICE=a55 "$BOARD/post-build.sh" "$T/image" >"$T/image.log" 2>&1
 	rm "$T/image/etc/init.d/rcS"

@@ -45,6 +45,14 @@ kmsg() { echo "musicos-shutdown: $*" >/dev/kmsg 2>/dev/null; }
 echo stopping >"$RUN/shutdown-phase" 2>/dev/null
 
 kernel_off() {
+	# NW-A55: with this marker a volume table is still on its way to the codec,
+	# most likely for good.  The kernel then waits for the codec and never
+	# switches off, and `reboot -f` would wait as well (dac_guard.c).
+	if [ -e "$RUN/dac-table" ] && grep -qx device=a55 /etc/musicos-release; then
+		kmsg "a volume table has not arrived, restart in 10 s if $MODE hangs"
+		( trap '' HUP INT TERM; sleep 10; echo b > /proc/sysrq-trigger ) &
+	fi
+	# NW-A55 end
 	if [ "$REBOOT" -eq 1 ]; then
 		/sbin/reboot -f 2>/dev/null || /bin/reboot -f 2>/dev/null || \
 			echo b > /proc/sysrq-trigger 2>/dev/null

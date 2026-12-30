@@ -603,6 +603,77 @@ in_file("br2-external/board/musicos/post-build.sh", "profile", mistakes=[
     mistake("log for ZX300A too", " \"$TARGET_DIR/etc/init.d/S00b-a55log\"\nfi", "\n\tinstall -m 0755 \"$BOARD_DIR/a55/S00b-a55log\" \"$TARGET_DIR/etc/init.d/S00b-a55log\"\nfi"),
 ])
 
+in_file("br2-external/board/musicos/post-build.sh", "profile", mistakes=[
+    mistake("S17dac of ZX300A in the image", "\tinstall -m 0755 \"$BOARD_DIR/a55/S17dac\" \"$TARGET_DIR/etc/init.d/S17dac\"\n", ""),
+    mistake("S17dac not executable", "install -m 0755 \"$BOARD_DIR/a55/S17dac", "install -m 0644 \"$BOARD_DIR/a55/S17dac"),
+    mistake("sound programs stay", "\t\trm -f \"$TARGET_DIR/bin/$p\"", "\t\t: \"$TARGET_DIR/bin/$p\""),
+    mistake("amixer not in the list", "aplay arecord amixer ", "aplay arecord "),
+    mistake("sound programs not looked for", "\t\t\tfail=1\n\t\t}\n", "\t\t}\n"),
+    mistake("sound programs looked for in usr/bin only", "find \"$TARGET_DIR\" -name \"$p\"", "find \"$TARGET_DIR/usr/bin\" -name \"$p\""),
+    mistake("aplay needed on NW-A55, sha256sum on the others", "[ \"$DEVICE\" = \"a55\" ] && own=", "[ \"$DEVICE\" != \"a55\" ] && own="),
+    mistake("image not blocked", "not approved yet (S17dac, dac_guard.c)\" >&2\n\texit 1\n", "not approved yet (S17dac, dac_guard.c)\" >&2\n"),
+])
+
+in_file("br2-external/board/musicos/a55/S17dac", "table", mistakes=[
+    mistake("a sum only here", "OVT_SUMS=\"\n", "OVT_SUMS=\"\n" + "ab" * 32 + "\n"),
+    mistake("a tone table only here", "TCT_SUMS=\"\n", "TCT_SUMS=\"\n" + "ab" * 32 + "\n"),
+    mistake("size not looked at", "\t[ \"$bytes\" -eq \"$2\" ] || return 1\n", ""),
+    mistake("folder counts as a file", "\t[ -f \"$1\" ] || return 1\n", ""),
+    mistake("failed sha256sum believed", "line=$(sha256sum <\"$1\") || return 1", "line=$(sha256sum <\"$1\")"),
+    mistake("rest of the line not looked at", "[ \"$line\" = \"$sum  -\" ] && ", ""),
+    mistake("length of the sum not looked at", " && [ ${#sum} -eq 64 ]", ""),
+    mistake("signs of the sum not looked at", "\tcase $sum in *[!0-9a-f]*) return 1 ;; esac\n", ""),
+    mistake("sum not compared", "[ \"$sum\" != \"$known\" ] || return 0", "return 0"),
+    mistake("any sum is good", "SHA-256 $sum\"\n\treturn 1", "SHA-256 $sum\"\n\treturn 0"),
+    mistake("wrong table stays", "\t\tgone \"$to\" || return\n", "\t\treturn\n"),
+    mistake("wrong table that cannot be removed ignored", "\t\tgone \"$to\" || return\n", "\t\tgone \"$to\"\n"),
+    mistake("half a copy stays", "\tgone \"$to.new\" || return\n\tif", "\tif"),
+    mistake("copy that is not used stays", "\t\t\tgone \"$to.new\" || return\n", ""),
+    mistake("only files are removed", "rm -rf \"${1:?}\"", "rm -f \"${1:?}\""),
+    mistake("dead link not seen", "\tif [ -e \"$to\" ] || [ -L \"$to\" ]; then", "\tif [ -e \"$to\" ]; then"),
+    mistake("copied straight into place", "cp \"$from\" \"$to.new\" && good \"$to.new\"", "cp \"$from\" \"$to\" && cp \"$to\" \"$to.new\" && good \"$to.new\""),
+    mistake("the original is checked, not the copy", "good \"$to.new\" \"$bytes_wanted\"", "good \"$from\" \"$bytes_wanted\""),
+    mistake("copy not checked", " && good \"$to.new\" \"$bytes_wanted\" \"$sums\"", ""),
+    mistake("failed copying ignored", "cp \"$from\" \"$to.new\" && good", "cp \"$from\" \"$to.new\"; good", same="the copy is checked anyway"),
+    mistake("only root may read them", "chmod 644", "chmod 600"),
+    mistake("failed new name counts", "chmod 644 \"$to.new\" && mv \"$to.new\" \"$to\"", "chmod 644 \"$to.new\" && { mv \"$to.new\" \"$to\" || :; }"),
+    mistake("no sync", "\t[ -z \"$NEW\" ] || sync\n", ""),
+    mistake("sync at every start", "\t[ -z \"$NEW\" ] || sync\n", "\tsync\n"),
+    mistake("louder table first", "ov_1291_cew.tbl ov_1291.tbl", "ov_1291.tbl ov_1291_cew.tbl"),
+    mistake("table of ZX300A as a last resort", "ov_1291_cew.tbl ov_1291.tbl", "ov_1291_cew.tbl ov_1291.tbl ov_1290.tbl"),
+    mistake("/contents first", "in \"$SONY/$name\" \"$OWN/$name\"", "in \"$OWN/$name\" \"$SONY/$name\""),
+    mistake("/contents forgotten", "in \"$SONY/$name\" \"$OWN/$name\"", "in \"$SONY/$name\""),
+    mistake("lists mixed up", "table tct.bin 2888 \"$TCT_SUMS\"", "table tct.bin 2888 \"$OVT_SUMS\""),
+    mistake("without /opt3 too", "\tmountpoint -q /opt3 || { log \"no /opt3, the player stays silent\"; return; }\n", ""),
+    mistake("p19 writable", "mount -t ext4 -o ro ", "mount -t ext4 "),
+    mistake("p19 mounted twice", "mountpoint -q /system || mount", "mount"),
+    mistake("gives up without p19", "/system || log \"no /system\"", "/system || return"),
+    mistake("the start waits", "tables; } &\n", "tables; }\n"),
+    mistake("keeps the output open", "{ exec </dev/null >/dev/null 2>&1; tables; } &\n", "tables &\n"),
+    mistake("runs at stop too", "[ \"${1:-start}\" = start ] || exit 0\n", ""),
+    mistake("reason not in dac.log", "\techo \"dac: $*\" >>\"$LOG\"\n", ""),
+    mistake("reason not in the kernel log", "\techo \"musicos-dac: $*\" >/dev/kmsg\n", ""),
+    mistake("does not say that nothing is approved", "*) log \"no table is approved yet\" ;; esac", "*) ;; esac"),
+    mistake("does not say that there is no table", "\tlog \"no ${to##*/}, the player stays silent\"\n", ""),
+])
+
+in_file("player/daemon/audio/dac_guard.c", "table", mistakes=[
+    mistake("a sum that S17dac does not have", "#define DAC_GUARD_OVT_SUMS   { { 0 } }", "#define DAC_GUARD_OVT_SUMS   { { " + "0xab, " * 32 + "} }"),
+    mistake("a tone table that S17dac does not have", "#define DAC_GUARD_TCT_SUMS   { { 0 } }", "#define DAC_GUARD_TCT_SUMS   { { " + "0xab, " * 32 + "} }"),
+])
+
+in_file("br2-external/board/musicos/rootfs-overlay/usr/bin/musicos-shutdown", "sh", cases="^c_down", mistakes=[
+    mistake("on every player", " && grep -qx device=a55 /etc/musicos-release; then", "; then"),
+    mistake("without the marker", "if [ -e \"$RUN/dac-table\" ] && grep", "if grep"),
+    mistake("never", "if [ -e \"$RUN/dac-table\" ] && grep", "if false && grep"),
+    mistake("waits for it", "echo b > /proc/sysrq-trigger ) &\n\tfi", "echo b > /proc/sysrq-trigger )\n\tfi"),
+    mistake("at once", "sleep 10; echo b", "echo b"),
+    mistake("after 60 s", "sleep 10; echo b", "sleep 60; echo b"),
+    mistake("reboot instead of sysrq", "sleep 10; echo b > /proc/sysrq-trigger ) &", "sleep 10; reboot -f ) &"),
+    mistake("switches off instead", "sleep 10; echo b > /proc/sysrq-trigger ) &", "sleep 10; echo o > /proc/sysrq-trigger ) &"),
+    mistake("does not say so", "\t\tkmsg \"a volume table has not arrived, restart in 10 s if $MODE hangs\"\n", ""),
+])
+
 in_file("player/frontends/lvgl/page/trial_state.c", "state", mistakes=[
     mistake("confirms while covered", "s->online && s->visible && s->view.active", "s->online && s->view.active"),
     mistake("confirms without the daemon", "s->mode == TRIAL_FULL && s->online && s->visible", "s->mode == TRIAL_FULL && s->visible"),
@@ -1334,6 +1405,9 @@ br2-external/board/musicos/a55/S00b-a55log: writes during USB
 br2-external/board/musicos/a55/S00b-a55log: the loop waits for a job
 br2-external/board/musicos/post-build.sh: no counter in the image
 br2-external/board/musicos/post-build.sh: no log in the image
+br2-external/board/musicos/post-build.sh: S17dac of ZX300A in the image
+br2-external/board/musicos/a55/S17dac: copy not checked
+br2-external/board/musicos/a55/S17dac: a sum only here
 initramfs/mkboot.py: kernel not compared
 bootui/bootui.c: no 10 s limit
 bootui/bootui.c: the end of the time takes the selected entry
