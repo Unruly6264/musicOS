@@ -186,6 +186,8 @@ static inline void sleeps(long ms, int pcm_tells) { fake_sleep(ms, pcm_tells, sl
 
 static inline void watch(const char *what, const char *name, long value) {
     if (strcmp(what, "pcm_close")) CHECK(!marked());
+    if (!strcmp(what, "info") || !strcmp(what, "read") || !strcmp(what, "write"))
+        CHECK(strcmp(name, "jack status btl"));     /* NW-A55 has no 4.4 mm jack */
     if (!strcmp(what, "pcm_writei") || !strcmp(what, "pcm_start")) CHECK(may_sound());
     if (!strcmp(what, "pcm_writei")) atomic_fetch_add(&g_samples, (int)value);
     if (!strcmp(what, "pcm_close"))

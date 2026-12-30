@@ -53,7 +53,9 @@ typedef struct {
 /* Raw switch-class value 0..5, or -1 when unavailable.  The driver distinguishes
  * 2 = single-ended, 4 = balanced/BTL, 3 = BTL removed, 0 = none; the player needs
  * the raw value to notice a change and to fall back when the per-jack controls
- * are unavailable. */
+ * are unavailable.  Without a 4.4 mm jack (MUSICOS_FEATURE_BALANCED=0, NW-A55)
+ * jack_route_read() takes 3 and 4 for "cannot tell" and never says
+ * JACK_ROUTE_BTL, and nobody asks the codec for "jack status btl". */
 int jack_raw_read(void);
 int jack_raw_parse(const char *text);
 

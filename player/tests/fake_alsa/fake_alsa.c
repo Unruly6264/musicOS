@@ -30,6 +30,7 @@ static const struct fake_control k_first[] = {
     LIST("noise cancel mode", 2, "off", "airplane", "train", "office", "ainc", "ambient1", "ambient2", "ambient3"),
     LIST("playback latency", 1, "normal", "low"),
     LIST("jack status se", 1, "none", "3pin", "4pin", "5pin", "antenna"),
+    LIST("jack status btl", 1, "none", "btl"),      /* would be wrong: there is no such jack */
     NUMBER("sound effect", 1),
     NUMBER("master volume", 77),
     NUMBER("l balance volume", 9),

@@ -614,6 +614,38 @@ static void c_volume(void) {
     CHECK(closes_at_once());
 }
 
+/* The codec does not answer, and the switch tells of a jack that is not there:
+ * nobody knows whether something is in the 3.5 mm one.  Nothing stops, nothing
+ * changes the volume, and the sounds of the interface are heard. */
+static void c_jack_unknown(void) {
+    static const char *const k[] = { "3\n", "4\n" };
+    struct fake_control *se = fake_control("jack status se");
+    sfx_begin();
+    CHECK(audio_settings_ui_sfx_write(1) == 0);
+    CHECK(audio_set_volume(11) == 0);
+    for (int i = 0; i < 2; i++) {
+        put(JACK, k[i], 2);
+        CHECK(jack_route_read() == JACK_ROUTE_SE);      /* the codec knows better */
+        se->read_error = 1;
+        CHECK(jack_raw_read() == 3 + i);
+        CHECK(jack_route_read() == JACK_ROUTE_UNKNOWN && jack_state_read() == JACK_STATE_UNKNOWN);
+        int before = g_samples;
+        sfx_click();
+        sfx_ticks(1);
+        CHECK(UNTIL(g_samples > before + 480, 5000));
+        CHECK(audio_start(g_track[LONG44].path) == 0 && samples_come());
+        audio_refresh_output();
+        CHECK(fake_value("master volume") == 11 && fake_value("output device") == HEADPHONE);
+        CHECK(samples_come());
+        CHECK(closes_at_once());
+        se->read_error = 0;
+        se->value = 0;
+        CHECK(jack_route_read() == JACK_ROUTE_NONE);
+        se->value = 1;
+    }
+    sfx_end();
+}
+
 /* It would open the codec by itself, so it is only a text for the page. */
 static void c_usb_dac(void) {
     UsbDacStatus st;
@@ -866,6 +898,7 @@ int main(int argc, char **argv) {
     unlink(DAC_GUARD_TEST_DIR "/volume.conf");
     unlink(DAC_GUARD_TEST_DIR "/audio.conf");
     run("volume", c_volume, FRESH);
+    run("jack unknown", c_jack_unknown, FRESH);
     put(JACK, "2\n", 2);
     run("usb dac", c_usb_dac, FRESH);
     run("mix enter", c_mix_enter, FRESH);

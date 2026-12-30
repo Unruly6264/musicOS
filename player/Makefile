@@ -781,8 +781,8 @@ display-config-test: $(HOST_BUILD)/shared/display_config.o $(HOST_BUILD)/shared/
 #   make jack-test && ./jack_test
 JACK_TEST_BIN := jack_test
 
-jack-test: tests/jack_test.c daemon/audio/jack.c daemon/audio/jack.h
-	$(HOST_CC) -O2 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST \
+jack-test: tests/jack_test.c daemon/audio/jack.c daemon/audio/jack.h shared/platform.h
+	$(HOST_CC) -O2 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST $(PROFILE_FLAGS) \
 	  -I. -o $(JACK_TEST_BIN) tests/jack_test.c daemon/audio/jack.c
 	./$(JACK_TEST_BIN)
 

@@ -9,11 +9,15 @@
  * feeds them on the host, $MUSICOS_JACK_FILE feeds the old single value.
  */
 #include "daemon/audio/jack.h"
+#include "shared/platform.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+/* What is known without a 4.4 mm jack (NW-A55), and what with one. */
+#define SE_ONLY(without, with) (MUSICOS_FEATURE_BALANCED ? (with) : (without))
 
 static int failures;
 
@@ -83,10 +87,10 @@ int main(void) {
     CHECK(jack_route_read() == JACK_ROUTE_SE, "route se");
     CHECK(jack_state_read() == JACK_STATE_PLUGGED, "state se");
     CHECK(write_text(ports_path, "0 1\n") == 0, "write btl");
-    CHECK(jack_route_read() == JACK_ROUTE_BTL, "route btl");
-    CHECK(jack_state_read() == JACK_STATE_PLUGGED, "state btl");
+    CHECK(jack_route_read() == SE_ONLY(JACK_ROUTE_NONE, JACK_ROUTE_BTL), "route btl");
+    CHECK(jack_state_read() == SE_ONLY(JACK_STATE_UNPLUGGED, JACK_STATE_PLUGGED), "state btl");
     CHECK(write_text(ports_path, "1 1\n") == 0, "write both");
-    CHECK(jack_route_read() == JACK_ROUTE_BTL, "btl wins over se");
+    CHECK(jack_route_read() == SE_ONLY(JACK_ROUTE_SE, JACK_ROUTE_BTL), "btl wins over se");
     CHECK(write_text(ports_path, "0 0\n") == 0, "write none");
     CHECK(jack_route_read() == JACK_ROUTE_NONE, "route none");
     CHECK(jack_state_read() == JACK_STATE_UNPLUGGED, "state none");
@@ -101,10 +105,11 @@ int main(void) {
     CHECK(jack_state_read() == JACK_STATE_PLUGGED, "virtual plug");
     CHECK(jack_route_read() == JACK_ROUTE_SE, "virtual plug route");
     CHECK(write_text(path, "4\n") == 0, "write 4");
-    CHECK(jack_route_read() == JACK_ROUTE_BTL, "raw 4 route");
+    CHECK(jack_route_read() == SE_ONLY(JACK_ROUTE_UNKNOWN, JACK_ROUTE_BTL), "raw 4 route");
+    CHECK(jack_state_read() == SE_ONLY(JACK_STATE_UNKNOWN, JACK_STATE_PLUGGED), "raw 4 state");
     CHECK(write_text(path, "3\n") == 0, "write 3");
-    CHECK(jack_route_read() == JACK_ROUTE_NONE, "raw 3 route none");
-    CHECK(jack_state_read() == JACK_STATE_UNPLUGGED, "raw 3 unplugged");
+    CHECK(jack_route_read() == SE_ONLY(JACK_ROUTE_UNKNOWN, JACK_ROUTE_NONE), "raw 3 route none");
+    CHECK(jack_state_read() == SE_ONLY(JACK_STATE_UNKNOWN, JACK_STATE_UNPLUGGED), "raw 3 unplugged");
     CHECK(write_text(path, "0\n") == 0, "write 0");
     CHECK(jack_state_read() == JACK_STATE_UNPLUGGED, "virtual unplug");
 

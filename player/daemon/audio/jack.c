@@ -1,5 +1,6 @@
 /* jack.c - see jack.h. */
 #include "daemon/audio/jack.h"
+#include "shared/platform.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,6 +13,11 @@
  * registered by sound/soc/codecs/cxd3778gf/cxd3778gf_switch.c. */
 #define JACK_DEFAULT_PATH "/sys/class/switch/cxd3778gf_h2w/state"
 #endif
+
+/* NW-A55 has no 4.4 mm jack.  Its codec would say that nothing is in there, and
+ * "plugged" or "removed" there tells nothing about the 3.5 mm one: unknown,
+ * which neither pauses nor keeps the player from playing. */
+#define RAW_OF_BTL(raw) (!MUSICOS_FEATURE_BALANCED && ((raw) == 3 || (raw) == 4))
 
 int jack_raw_parse(const char *text) {
     if (!text) return JACK_STATE_UNKNOWN;
@@ -90,7 +96,7 @@ static int host_ports_read(JackPorts *out) {
     }
 
     int raw = jack_raw_read();
-    if (raw < 0) return -1;
+    if (raw < 0 || RAW_OF_BTL(raw)) return -1;
     out->se = JACK_SE_NONE;
     out->btl = JACK_BTL_NONE;
     if (raw == 1 || raw == 2 || raw == 5) out->se = JACK_SE_3PIN;
@@ -102,7 +108,6 @@ static int host_ports_read(JackPorts *out) {
  * control API.  The combined switch value only carries the last event, so both
  * jacks are queried separately.  The control device is independent of the PCM
  * and the read is a cheap ioctl; amixer would fork twice per poll. */
-#include "shared/platform.h"
 #if MUSICOS_FEATURE_DAC_GUARD
 #include "daemon/audio/dac_guard.h"
 #endif
@@ -157,7 +162,11 @@ static int device_ports_read(JackPorts *out) {
     int se = -1;
     int btl = -1;
     if (ctl_read_enum("jack status se", &se) != 0) return -1;
+#if MUSICOS_FEATURE_BALANCED
     if (ctl_read_enum("jack status btl", &btl) != 0) return -1;
+#else
+    btl = JACK_BTL_NONE;        /* not even asked */
+#endif
     if (se < JACK_SE_NONE || se > JACK_SE_ANTENNA) return -1;
     if (btl < JACK_BTL_NONE || btl > JACK_BTL) return -1;
     out->se = se;
@@ -178,6 +187,7 @@ int jack_ports_read(JackPorts *out) {
 int jack_route_read(void) {
     JackPorts ports;
     if (jack_ports_read(&ports) == 0) {
+        if (!MUSICOS_FEATURE_BALANCED) ports.btl = JACK_BTL_NONE;
         /* 4.4 mm wins while it is seated: a 3.5 mm insert/remove event must
          * not move the amplifier or pause playback. */
         if (ports.btl == JACK_BTL) return JACK_ROUTE_BTL;
@@ -191,7 +201,7 @@ int jack_route_read(void) {
      * virtual file, codec not loaded).  Raw 3 means "BTL removed"; without the
      * per-jack statuses nothing else is known, so treat it as unplugged. */
     int raw = jack_raw_read();
-    if (raw < 0) return JACK_ROUTE_UNKNOWN;
+    if (raw < 0 || RAW_OF_BTL(raw)) return JACK_ROUTE_UNKNOWN;
     if (raw == 4) return JACK_ROUTE_BTL;
     if (raw == 2 || raw == 5) return JACK_ROUTE_SE;
     if (raw == 0 || raw == 3) return JACK_ROUTE_NONE;
