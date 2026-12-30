@@ -4,8 +4,11 @@
 #include <alsa/asoundlib.h>
 #include <errno.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
+#include <unistd.h>
 
 struct snd_ctl { int card; };
 struct snd_pcm { int card; snd_pcm_state_t state; int buffer, period; };
@@ -53,7 +56,24 @@ int fake_item(const char *name, const char *item) {
     return -1;
 }
 
+static int pcm_suspended;
+static _Atomic long long g_wall_ms, g_boot_ms;
+int fake_boottime_works;
+_Atomic int fake_clock_slow_ms;
+
+int fake_clock(int id, struct timespec *ts) {
+    long long ahead = id == CLOCK_MONOTONIC ? 0 : id == CLOCK_REALTIME ? 1767000000000 + g_wall_ms : g_boot_ms;
+    if (fake_clock_slow_ms) usleep((useconds_t)fake_clock_slow_ms * 1000);
+    int rc = clock_gettime(CLOCK_MONOTONIC, ts);
+    ts->tv_sec += ahead / 1000;
+    ts->tv_nsec += ahead % 1000 * 1000000;
+    return rc;
+}
+void fake_clock_set(long ms) { g_wall_ms += ms; }
+
 void fake_reset(void) {
+    pcm_suspended = fake_boottime_works = 0;
+    fake_clock_slow_ms = 0;
     memcpy(controls, k_first, sizeof(controls));
     memset(&fake_out, 0, sizeof(fake_out));
     fake_card_gone = fake_deep_sleep = fake_ctl_handles = fake_pcm_open = fake_writes = 0;
@@ -113,6 +133,44 @@ int snd_ctl_elem_info(snd_ctl_t *ctl, snd_ctl_elem_info_t *info) {
 }
 
 static int asleep(void) { return fake_control("standby")->value != 0; }
+/* check_active() of the driver. */
+static int active(void) {
+    return fake_value("output device") != 0 || fake_value("analog input device") != 0 || fake_pcm_open;
+}
+static void idle(void) { if (!active()) fake_control("standby")->value = 1; }
+
+void fake_sleep(long ms, int pcm_tells) {
+    pthread_mutex_lock(&lock);
+    fake_control("standby")->value = 1;
+    pcm_suspended = pcm_tells && fake_pcm_open;
+    g_wall_ms += ms;
+    if (fake_boottime_works) g_boot_ms += ms;
+    pthread_mutex_unlock(&lock);
+}
+
+void fake_wake(void) {
+    pthread_mutex_lock(&lock);
+    if (active()) fake_control("standby")->value = 0;
+    pthread_mutex_unlock(&lock);
+}
+
+/* What writing a control does, with the lock held. */
+static void put(struct fake_control *c, long value) {
+    int output = !strcmp(c->name, "output device");
+    if (!strcmp(c->name, "standby")) {
+        if (value && !fake_pcm_open) c->value = 1;
+        if (value || !asleep() || !active()) return;
+        watch("wakes", c->name, fake_value("output device"));
+        c->value = 0;
+        return;
+    }
+    if (output && asleep()) {
+        if (value == 0) return;
+        fake_control("standby")->value = 0;
+    }
+    c->value = value;
+    if (output) idle();
+}
 
 int snd_ctl_elem_read(snd_ctl_t *ctl, snd_ctl_elem_value_t *value) {
     int rc;
@@ -136,9 +194,7 @@ int snd_ctl_elem_write(snd_ctl_t *ctl, snd_ctl_elem_value_t *value) {
     fake_writes++;
     struct fake_control *c = find(ctl, &value->id, &rc);
     if (c) rc = c->write_error ? -EIO : 0;
-    if (c && !rc && !c->deaf &&
-        !(asleep() && !strcmp(c->name, "output device")))
-        c->value = value->value[0];
+    if (c && !rc && !c->deaf) put(c, value->value[0]);
     if (c && !rc && !strcmp(c->name, "output device") && c->value == 1)
         for (size_t i = 0; i < CONTROLS; i++)
             if (controls[i].on_headphone) controls[i].value = controls[i].then;
@@ -166,6 +222,7 @@ void snd_ctl_elem_value_set_enumerated(snd_ctl_elem_value_t *value, unsigned i, 
 /* What this call has to fail with, or 0.  With the lock held. */
 static int fails(const snd_pcm_t *pcm, const char *call) {
     if (pcm && pcm->card != card) return -ENODEV;
+    if (pcm && pcm_suspended && strcmp(call, "drop")) return -ESTRPIPE;
     if (!fake_out.fail || strcmp(fake_out.fail, call)) return 0;
     if (fake_out.after > 0) { fake_out.after--; return 0; }
     if (fake_out.times <= 0) return 0;
@@ -183,6 +240,7 @@ int snd_pcm_open(snd_pcm_t **pcm, const char *name, snd_pcm_stream_t stream, int
         (*pcm)->card = card;
         fake_pcm_open = 1;
         fake_out.opened++;
+        pcm_suspended = 0;
         fake_out.queued = 0;
         if (!fake_deep_sleep) fake_control("standby")->value = 0;
         for (size_t i = 0; i < CONTROLS; i++)
@@ -195,7 +253,8 @@ int snd_pcm_open(snd_pcm_t **pcm, const char *name, snd_pcm_stream_t stream, int
 int snd_pcm_close(snd_pcm_t *pcm) {
     pthread_mutex_lock(&lock);
     watch("pcm_close", "", 0);
-    fake_pcm_open = 0;
+    fake_pcm_open = pcm_suspended = 0;
+    idle();
     free(pcm);
     pthread_mutex_unlock(&lock);
     return 0;

@@ -33,6 +33,10 @@
 #include "shared/fsutil.h"
 #include "shared/log.h"
 #include "daemon/audio/volume_state.h"
+#include "shared/platform.h"
+#if MUSICOS_FEATURE_DAC_GUARD
+#include "daemon/audio/dac_guard.h"
+#endif
 
 /* ---- power hooks (events instead of widgets) -------------------------- */
 
@@ -89,6 +93,18 @@ static int ph_prepare_suspend(void *ctx) {
         LOG_I("daemon", "suspend vetoed: wifi keep_awake active\n");
         return 1;
     }
+#if MUSICOS_FEATURE_DAC_GUARD
+    /* Before Wi-Fi and hci0, which nobody restores after a veto.  The volume of
+     * the codec may not survive, so its output must not come back by itself. */
+    audio_sfx_idle_preempt();
+    audio_sfx_discard();
+    core_suspend_audio(&d->core);
+    if (dac_guard_suspend() != 0) {
+        LOG_W("daemon", "suspend vetoed: the output is not off, %s\n",
+              dac_guard_reason());
+        return 1;
+    }
+#endif
     WifiSnapshot ws;
     memset(&ws, 0, sizeof(ws));
     wifi_backend_snapshot(&ws);
@@ -240,6 +256,17 @@ static void pm_apply_cb(void *ctx, const PowerConfig *cfg) {
     power_set_config(d->power, cfg);
 }
 
+#if MUSICOS_FEATURE_DAC_GUARD
+/* A stuck codec keeps the device from sleeping until it restarts, and only the
+ * user can do that: said again whenever the screen comes back on. */
+static void stuck_codec_reminder(MusicosDaemon *d, PowerState state) {
+    static int was_off;
+    if (state == POWER_ACTIVE && was_off && dac_guard_stuck())
+        daemon_toast(d, "@i18n:DAC_STUCK");
+    was_off = state == POWER_SCREEN_OFF;
+}
+#endif
+
 static void ph_on_state(void *ctx, PowerState state, const char *reason) {
     MusicosDaemon *d = (MusicosDaemon *)ctx;
     const char *name = power_state_name(state);
@@ -250,6 +277,9 @@ static void ph_on_state(void *ctx, PowerState state, const char *reason) {
     /* Keep the older, page-level events the shell already listens to. */
     if (state == POWER_DIM) emit_ev(d, "power.dim", "{\"on\":1}");
     else if (state == POWER_ACTIVE) emit_ev(d, "power.dim", "{\"on\":0}");
+#if MUSICOS_FEATURE_DAC_GUARD
+    stuck_codec_reminder(d, state);
+#endif
     LOG_I("daemon", "power state=%s reason=%s\n", name, reason ? reason : "");
 }
 

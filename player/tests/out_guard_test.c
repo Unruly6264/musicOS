@@ -349,6 +349,34 @@ static void c_guard_lost(void) {
     PLAYS();
 }
 
+/* Sleep without a word, before a write: not one sample more, "off" before the
+ * PCM is closed, no question to the mixer while it plays. */
+static void c_sleep(void) {
+    for (int k = 0; k < 6; k++) {
+        CHECK(open_as(24) == 0 && put_chunk() == CHUNK);
+        int before = g_samples, writes = fake_writes, waiting = k == 1;
+        for (int i = 0; i < 20; i++) CHECK(put_chunk() == CHUNK);
+        CHECK(fake_writes == writes && (before += 20 * CHUNK) == g_samples);
+        if (waiting) CHECK(OPS->pause(1) == 0);
+        /* k 2, 3: so short that only the PCM knows. */
+        sleeps(k == 2 || k == 3 ? 0 : 2000, k >= 2);
+        if (k != 4) fake_wake();
+        if (waiting) CHECK(OPS->pause(0) == -1);
+        if (k == 3) CHECK(OPS->pause(0) != 0);
+        if (k == 5) fake_clock_set(-2000);
+        g_headphone = 0;
+        memset(g_seen, 0, sizeof(g_seen));
+        CHECK(put_chunk() == -1 && g_samples == before);
+        CHECK(silent() && fake_out.recovered == 0 && g_headphone == 0);
+        CHECK(OPS->start() == -1 && OPS->prepare() == -1 && OPS->delay_frames() == 0);
+        CHECK(put_chunk() == -1 && g_samples == before);
+        OPS->close(k & 1);
+        CHECK(closed());
+        fake_reset();
+        PLAYS();
+    }
+}
+
 /* ---- volume -------------------------------------------------------------- */
 static void c_volume(void) {
     static const struct { int volume, trim; long step; } k[] = {
@@ -475,6 +503,7 @@ int main(int argc, char **argv) {
     run("underrun", c_underrun, FRESH);
     run("no recovery", c_no_recovery, FRESH);
     run("guard lost", c_guard_lost, FRESH);
+    run("sleep", c_sleep, FRESH);
     run("volume", c_volume, FRESH);
     files_fresh();
     pipe_instead(PROC_OVT);

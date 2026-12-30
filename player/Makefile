@@ -790,7 +790,7 @@ jack-test: tests/jack_test.c daemon/audio/jack.c daemon/audio/jack.h
 # run has ThreadSanitizer; it cannot be combined with SANITIZE=1.
 DAC_GUARD_TEST_DIR  := $(CURDIR)/$(HOST_BUILD)/dac-guard
 DAC_GUARD_TEST_SRCS := tests/fake_alsa/fake_alsa.c daemon/audio/dac_guard.c daemon/audio/sha256.c shared/log.c
-DAC_GUARD_TEST_HDRS := daemon/audio/dac_guard.h daemon/audio/sha256.h tests/dac_rule.h tests/dac_guard_test_config.h \
+DAC_GUARD_TEST_HDRS := daemon/audio/dac_guard.h daemon/audio/dac_clock.h daemon/audio/sha256.h tests/dac_rule.h tests/dac_guard_test_config.h \
                        tests/fake_alsa/fake_alsa.h tests/fake_alsa/alsa/asoundlib.h
 DAC_GUARD_TEST_CC    = $(HOST_CC) -O1 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_DEVICE $(PROFILE_FLAGS) \
                        -DDAC_GUARD_TEST -DDAC_GUARD_TEST_DIR='"$(DAC_GUARD_TEST_DIR)"' \
@@ -814,10 +814,12 @@ out-guard-test: tests/out_guard_test.c daemon/audio/out_alsa.c daemon/audio/out_
 # The real player around it: mix.c, volume.c, audio.c, sfx.c, playback.c...
 AUDIO_GUARD_TEST_SRCS := $(addprefix daemon/audio/,audio.c writer.c decoder.c tap.c mix.c sfx.c volume.c \
                            volume_cal.c volume_state.c audio_policy.c audio_settings.c) \
-                         $(addprefix daemon/core/,playback.c player.c queue.c queue_order.c route.c) daemon/usbdac/stub.c
+                         $(addprefix daemon/core/,playback.c player.c queue.c queue_order.c route.c) daemon/usbdac/stub.c \
+                         $(addprefix daemon/power/,power.c power_backlight.c power_names.c) shared/power_config.c shared/wire/json.c
 audio-guard-test: DAC_GUARD_TEST_CC += -Itests/fake_av -Iplatform/include
 audio-guard-test: tests/audio_guard_test.c $(AUDIO_GUARD_TEST_SRCS) daemon/audio/out_alsa.c daemon/audio/jack.c shared/wire/sfx_shm.c \
-                  $(DAC_GUARD_TEST_SRCS) $(DAC_GUARD_TEST_HDRS) $(ALL_HEADERS) $(wildcard tests/fake_av/*/*.h)
+                  $(DAC_GUARD_TEST_SRCS) $(DAC_GUARD_TEST_HDRS) $(ALL_HEADERS) $(wildcard tests/fake_av/*/*.h) \
+                  tests/suspend_cases.h daemon/core/daemon_power.c daemon/musicosd_main.c
 	$(call dac_guard_test_run,$< $(AUDIO_GUARD_TEST_SRCS) -lm,audio)
 
 # Nothing else in the player of NW-A55 reaches the codec: the sources, not a run.

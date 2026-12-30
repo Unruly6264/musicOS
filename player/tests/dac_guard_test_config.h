@@ -10,6 +10,13 @@
 #define DAC_GUARD_PROC       DAC_GUARD_TEST_DIR "/proc/"
 #define DAC_GUARD_RUN        DAC_GUARD_TEST_DIR "/run"
 #define DAC_GUARD_TIMEOUT_MS 2000
+/* A Mac has no such clock; the made-up one knows it by any other number. */
+#ifndef CLOCK_BOOTTIME
+#define CLOCK_BOOTTIME       7
+#endif
+struct timespec;
+int fake_clock(int id, struct timespec *ts);
+#define DAC_GUARD_CLOCK(id, ts) fake_clock((int)(id), ts)
 
 /* d93b62fb5422e145f28e7847d3d364d40ecd1bef53af29ce42e186c76d659a70 */
 #define TEST_OVT_SUM { \

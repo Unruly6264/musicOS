@@ -36,11 +36,16 @@ RULES = [
     ("runs a sound program", r"\b(?:amixer|alsamixer|alsactl|aplay|arecord|speaker-test|tinymix|tinyplay)\b", TEXT, ()),
     # Only as a name: whoever opens it is caught above.
     ("names the codec", r"\b(?:plug)?hw:(?!0,0$)", TEXT, (GUARD, JACK)),
+    # Whoever sets the clock looks like sleep (dac_clock.h) and stops the music.
+    ("sets the clock", r"^(?:clock_settime|settimeofday|adjtimex|clock_adjtime|stime)$|(?:^|/)(?:ntpd|hwclock)$", BOTH, ("daemon/rpc/rpc_region.c",)),
     ("names the output of the codec", r"^(?:plug)?hw:0,0$", TEXT, (OUT, "daemon/audio/audio.c", "daemon/core/route.c")),
 ]
 # NW-ZX300A does this only in jack.c or, through the mixer, not at all; that these
 # two are searched for properly shows in dac_guard.c itself.
-NOT_IN_CONTROL = RULES[:2]
+# The main loop has to look whether the device slept: an exception nobody uses is
+# an error, so this one says that it does.
+RULES.append(("looks for sleep", r"^dac_guard_poll$", CODE, (GUARD, GUARD[:-1] + "h", "daemon/core/daemon_poll.c")))
+NOT_IN_CONTROL = RULES[:2] + [r for r in RULES if r[0] in ("sets the clock", "looks for sleep")]
 TOKEN = re.compile(r'(?P<mark>^# \d+ "[^"\n]*".*$)'
                    r'|(?P<text>"(?:\\.|[^"\\\n])*")'
                    r"|(?P<char>'(?:\\.|[^'\\\n])*')"

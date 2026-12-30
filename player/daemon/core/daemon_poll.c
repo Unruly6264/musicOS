@@ -50,6 +50,10 @@
 #include "shared/pathcfg.h"
 #include "daemon/storage/storage.h"
 #include "daemon/audio/volume_state.h"
+#include "shared/platform.h"
+#if MUSICOS_FEATURE_DAC_GUARD
+#include "daemon/audio/dac_guard.h"
+#endif
 
 int artwork_take_ready(char *out, size_t cap, int *side);
 
@@ -89,6 +93,9 @@ void daemon_poll(MusicosDaemon *d, int timeout_ms) {
     (void)timeout_ms;
 #endif
     uint32_t now = core_now_ms();
+#if MUSICOS_FEATURE_DAC_GUARD
+    dac_guard_poll();
+#endif
     /* A mem resume shows up as a jump in CLOCK_REALTIME - CLOCK_MONOTONIC:
      * the wall clock keeps running across suspend (the kernel restores it from
      * the RTC) while monotonic freezes.  On a jump: close the sleep gate,

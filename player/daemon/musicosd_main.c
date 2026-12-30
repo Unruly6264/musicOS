@@ -9,6 +9,10 @@
 #define _GNU_SOURCE
 #include "daemon/core/daemon.h"
 #include "daemon/rpc/rpc_internal.h"
+#include "shared/platform.h"
+#if MUSICOS_FEATURE_DAC_GUARD
+#include "daemon/audio/dac_guard.h"
+#endif
 
 #include <signal.h>
 #include <stdio.h>
@@ -62,6 +66,9 @@ int main(int argc, char **argv) {
     signal(SIGTERM, on_signal);
     signal(SIGPIPE, SIG_IGN);
 
+#if MUSICOS_FEATURE_DAC_GUARD
+    dac_guard_start();      /* before anything else, also without audio */
+#endif
     MusicosDaemon *d = daemon_start(&opt);
     if (!d) return 1;
     if (once) {

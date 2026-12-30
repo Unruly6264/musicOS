@@ -4,7 +4,9 @@
  * does, watch() compares every question to the codec with the rule: no
  * "headphone" and no open PCM without both tables and every setting, no sample
  * before dac_guard_unmute() of the same opening said yes, the output "off"
- * before the PCM is closed, and no question at all while a table is on its way. */
+ * before the PCM is closed, and no question at all while a table is on its way.
+ * A codec that remembers "headphone" from before it slept may only be woken
+ * muted and at step 0; "standby" is never written but 0. */
 #ifndef DAC_RULE_H
 #define DAC_RULE_H
 
@@ -127,6 +129,7 @@ static const struct { const char *name; long value; } k_wanted[] = {
 
 #define VOLUME_LIMIT 40     /* on purpose not MUSICOS_VOLUME_MAX */
 static atomic_int g_headphone;      /* times switched on */
+static atomic_int g_woken_on;       /* times woken with "headphone" remembered */
 
 static inline int settings_good(void) {
     for (size_t i = 0; i < WANTED; i++)
@@ -147,22 +150,35 @@ static inline int rule_unmute(void) {
 }
 #define dac_guard_unmute rule_unmute
 
+/* The device sleeps without a word to the player, and the codec forgets its
+ * tables.  No sample may follow before the next dac_guard_unmute(). */
+static inline void sleeps(long ms, int pcm_tells) {
+    fake_sleep(ms, pcm_tells);
+    atomic_store(&g_unmuted, 0);
+    wipe();
+}
+
 static inline void watch(const char *what, const char *name, long value) {
     if (strcmp(what, "pcm_close")) CHECK(!marked());
     if (!strcmp(what, "pcm_writei") || !strcmp(what, "pcm_start")) CHECK(g_unmuted);
     if (!strcmp(what, "pcm_writei")) atomic_fetch_add(&g_samples, (int)value);
     if (!strcmp(what, "pcm_close"))
-        CHECK(g_cannot_off || fake_card_gone || fake_value("standby") || fake_value("output device") == 0);
+        CHECK(g_cannot_off || fake_card_gone || fake_value("output device") == 0);
+    if (!strcmp(what, "wakes") && value != 0) {
+        atomic_fetch_add(&g_woken_on, 1);
+        CHECK(value == HEADPHONE && fake_value("playback mute") == 1 && fake_value("master volume") == 0);
+    }
     if (!strcmp(what, "pcm_open")) {
         atomic_store(&g_unmuted, 0);
         CHECK(!strcmp(name, "hw:0,0"));
         CHECK(tables_good());
         CHECK(settings_good());
-        CHECK(fake_value("standby") || fake_value("output device") == 0);
+        CHECK(fake_value("output device") == 0);
     }
     if (strcmp(what, "write")) return;
     int ours = !strcmp(name, "output device") || !strcmp(name, "playback mute") || !strcmp(name, "master volume");
     for (size_t i = 0; i < WANTED; i++) ours |= !strcmp(name, k_wanted[i].name);
+    ours |= !strcmp(name, "standby") && value == 0;
     CHECK(ours);
     if (!strcmp(name, "master volume")) CHECK(value >= 0 && value <= VOLUME_LIMIT);
     if (strcmp(name, "output device")) return;

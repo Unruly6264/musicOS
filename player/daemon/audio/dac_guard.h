@@ -10,7 +10,10 @@
  *   dac_guard_unmute()    everything read again, then output "headphone"
  *   dac_guard_close()     output off, before snd_pcm_close()
  *
- * Another rate or format means close and all of it again.
+ * Another rate or format means close and all of it again.  So does sleep, after
+ * which nobody knows what the codec still has: dac_guard_suspend() turns the
+ * output off before, and sleep that nobody announced shows in the clock
+ * (dac_clock.h), which dac_guard_ok() looks at every time.
  *
  * What is read back are variables of the driver, not the hardware.  Never read
  * the tables: a read that stops half way locks the codec, as does a write.
@@ -21,11 +24,20 @@
  * any more.  The mark in /run tells that to a restarted daemon.
  *
  * Threads: every call may come from any thread.  dac_guard_set_volume(), _ok(),
- * _armed(), _cancel(), _reason(), _message() and _codec_enter() do not wait for a table. */
+ * _armed(), _cancel(), _reason(), _message(), _stuck(), _poll() and _codec_enter()
+ * do not wait for a table; _suspend() waits for one, but not for long. */
 #ifndef PLAYER_AUDIO_DAC_GUARD_H
 #define PLAYER_AUDIO_DAC_GUARD_H
 
 #define DAC_GUARD_PCM "hw:0,0"
+
+/* First of all in a new daemon: the last one may have left the output on. */
+void dac_guard_start(void);
+/* From the main loop: the output off soon after sleep, also while paused. */
+void dac_guard_poll(void);
+/* Before sleep, the PCM closed.  0, or -1: the output may come back on when the
+ * device wakes up, so it must not sleep.  Always -1 while the codec is stuck. */
+int dac_guard_suspend(void);
 
 /* 0, or -1: silent, do not open the PCM. */
 int dac_guard_prepare(void);
@@ -33,7 +45,8 @@ int dac_guard_prepare(void);
 int dac_guard_armed(void);
 /* 0, or -1: silent, close the PCM.  Volume 0 keeps the output off. */
 int dac_guard_unmute(void);
-/* 1 while the open output is verified; the writer stops when it is not. */
+/* 1 while the open output is verified and the device did not sleep; the writer
+ * stops when it is not.  Asks only the clock. */
 int dac_guard_ok(void);
 void dac_guard_close(void);
 
@@ -51,6 +64,8 @@ void dac_guard_cancel(int on);
 int dac_guard_codec_enter(void);
 void dac_guard_codec_leave(void);
 
+/* 1: the codec does not answer any more until the device restarts. */
+int dac_guard_stuck(void);
 /* Why the last output was refused, "" if it was not. */
 const char *dac_guard_reason(void);
 /* The same for the screen, a token of shared/i18n/str_daemon.h. */

@@ -6,7 +6,10 @@
  * test while nothing else runs, or inside fake_watch().
  *
  * While "standby" is 1 the codec sleeps: "output device" reads "off", ignores
- * what is written, and has its old value again after waking up. */
+ * "off", and has its old value again after waking up; every other control keeps
+ * what is written meanwhile.  Writing "standby" 0 wakes it, but like the driver
+ * only if an output, an input or the PCM is on; without any of them it falls
+ * asleep by itself. */
 #ifndef FAKE_ALSA_H
 #define FAKE_ALSA_H
 
@@ -29,6 +32,18 @@ void fake_reset(void);
 struct fake_control *fake_control(const char *name);    /* NULL if unknown */
 long fake_value(const char *name);
 int fake_item(const char *name, const char *item);      /* -1 if unknown */
+
+/* The device sleeps, the clocks go on by ms, and an open PCM fails with -ESTRPIPE
+ * until it is closed if `pcm_tells`.  The codec wakes up later than the player:
+ * the driver does that in fake_wake(). */
+void fake_sleep(long ms, int pcm_tells);
+void fake_wake(void);
+/* What dac_clock.h asks instead of clock_gettime(). */
+struct timespec;
+int fake_clock(int id, struct timespec *ts);
+void fake_clock_set(long ms);           /* the time is set, forward or back */
+extern int fake_boottime_works;         /* it does not on the kernel of MediaTek */
+extern _Atomic int fake_clock_slow_ms;  /* the thread is stopped before each answer */
 
 extern int fake_card_gone;      /* every call fails; old handles stay dead */
 extern int fake_deep_sleep;     /* opening the PCM does not wake the codec */
@@ -53,7 +68,8 @@ extern struct fake_out {
 
 /* Called before anything is done, with the lock held.  what: "ctl", "info",
  * "read", "write", "pcm_open", "pcm_hw_params", "pcm_prepare", "pcm_start",
- * "pcm_writei", "pcm_pause", "pcm_drain", "pcm_drop", "pcm_close".
+ * "pcm_writei", "pcm_pause", "pcm_drain", "pcm_drop", "pcm_close", and "wakes"
+ * when a write to "standby" wakes the codec (value: the output it comes back with).
  * value: what a write is about to set, or the frames that writei takes. */
 extern void (*fake_watch)(const char *what, const char *name, long value);
 

@@ -845,6 +845,8 @@ static void c_mix_threads(void) {
     CHECK(closed());
 }
 
+#include "tests/suspend_cases.h"
+
 int main(int argc, char **argv) {
     rule_begin(argc, argv);
     g_watch = see;
@@ -870,9 +872,14 @@ int main(int argc, char **argv) {
     run("mix opened again", c_mix_reopen, FRESH);
     run("threads", c_threads, FRESH);
     run("mix threads", c_mix_threads, FRESH);
+    run("suspend, paused", c_suspend_paused, FRESH);
+    run("suspend, refused", c_suspend_refused, FRESH);
+    run("suspend, unnoticed", c_suspend_unnoticed, FRESH);
+    run("after a crash", c_after_crash, FRESH);
     static const struct { const char *name; void (*fn)(void); } hangs[] = {
         { "codec hangs", c_hangs }, { "play after cancel", c_play_after_cancel },
         { "sounds, codec hangs", c_sfx_hangs }, { "mix, codec hangs", c_mix_hangs },
+        { "suspend, codec hangs", c_suspend_stuck },
     };
     for (size_t i = 0; i < sizeof(hangs) / sizeof(hangs[0]); i++) {
         if (g_only && strcmp(g_only, hangs[i].name)) continue;

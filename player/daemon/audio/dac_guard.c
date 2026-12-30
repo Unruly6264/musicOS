@@ -36,6 +36,7 @@
 #define DAC_GUARD_OVT_SUMS   { { 0 } }
 #define DAC_GUARD_TCT_SUMS   { { 0 } }
 #endif
+#include "daemon/audio/dac_clock.h"
 #define DAC_GUARD_MARK DAC_GUARD_RUN "/dac-table"
 
 struct table {
@@ -69,6 +70,7 @@ static pthread_mutex_t g_codec_mu = PTHREAD_MUTEX_INITIALIZER;
 static int g_busy, g_users, g_stuck;
 static int g_pipe = -1;         /* result of the process that writes */
 static int64_t g_deadline;
+static int64_t g_old_deadline;  /* of a table that the last daemon left on its way */
 
 static int64_t now_ms(void) {
     struct timespec ts;
@@ -268,6 +270,7 @@ static int tables_write(uint8_t *const buf[TABLES]) {
 int dac_guard_codec_enter(void) {
     pthread_mutex_lock(&g_codec_mu);
     if (g_pipe >= 0) (void)table_poll();
+    if (g_old_deadline && !g_busy && marked() && now_ms() >= g_old_deadline) g_stuck = 1;
     int ok = !g_stuck && !g_busy && !marked();
     if (ok) g_users++;
     pthread_mutex_unlock(&g_codec_mu);
@@ -278,6 +281,12 @@ void dac_guard_codec_leave(void) {
     pthread_mutex_lock(&g_codec_mu);
     g_users--;
     pthread_mutex_unlock(&g_codec_mu);
+}
+
+int dac_guard_stuck(void) {
+    if (!dac_guard_codec_enter()) return stuck();
+    dac_guard_codec_leave();
+    return 0;
 }
 
 /* ---- controls ------------------------------------------------------------ */
@@ -292,7 +301,8 @@ static const struct control k_headphone = { "output device", "headphone", 0 };
 static const struct control k_mute = { "playback mute", NULL, 1 };
 static const struct control k_unmute = { "playback mute", NULL, 0 };
 /* 0: the codec is awake, so that its controls mean something.  While it sleeps
- * "output device" reads "off" and ignores "off", whatever it wakes up with. */
+ * "output device" reads "off" and ignores "off", whatever it wakes up with.
+ * Writing 0 wakes it, but only if it has something to wake up for. */
 static const struct control k_awake = { "standby", NULL, 0 };
 /* Together with the output these choose the row of the table. */
 static const struct control k_fixed[] = {
@@ -348,7 +358,7 @@ static int control_is(const struct control *c) {
                         : snd_ctl_elem_value_get_integer(v, 0));
 }
 
-static int control_set(const struct control *c) {
+static int control_write(const struct control *c) {
     snd_ctl_elem_value_t *v;
     int list;
     long num;
@@ -356,8 +366,11 @@ static int control_set(const struct control *c) {
     if (control_find(c, v, &list, &num) != 0) return -1;
     if (list) snd_ctl_elem_value_set_enumerated(v, 0, (unsigned)num);
     else snd_ctl_elem_value_set_integer(v, 0, num);
-    if (snd_ctl_elem_write(g_ctl, v) < 0) return -1;
-    return control_is(c) ? 0 : -1;
+    return snd_ctl_elem_write(g_ctl, v) < 0 ? -1 : 0;
+}
+
+static int control_set(const struct control *c) {
+    return control_write(c) == 0 && control_is(c) ? 0 : -1;
 }
 
 static int volume_set(int step) {
@@ -367,23 +380,44 @@ static int volume_set(int step) {
     return 0;
 }
 
-/* Output off.  0 only if it reads "off" afterwards.  Holds g_mu. */
+/* A codec that fell asleep with the output on ignores "off", reads "off" and
+ * switches the output on again when it wakes up.  Nothing can change what it
+ * remembers of the output, but "playback mute" and the volume can be changed:
+ * so it is woken here, muted and at step 0, and turned off.  Still asleep after
+ * the last "standby" means that there is nothing it would switch on. */
+static int off_once(void) {
+    (void)control_set(&k_off);          /* awake: silent from here on */
+    if (control_set(&k_mute) != 0 || volume_set(0) != 0) return -1;
+    if (control_write(&k_awake) != 0 || control_set(&k_off) != 0) return -1;
+    if (control_write(&k_awake) != 0 || !control_is(&k_off)) return -1;
+    return control_is(&k_mute) ? 0 : -1;
+}
+
+/* Output off.  0 only if it is certain.  Holds g_mu.  The codec may have been
+ * gone or have fallen asleep meanwhile: once more, with a new handle. */
 static int output_off(void) {
     int rc = -1;
     atomic_store(&g_state, SILENT);
     g_out_on = 0;
     if (!dac_guard_codec_enter()) return -1;
-    if (!g_ctl && snd_ctl_open(&g_ctl, "hw:0", 0) < 0) g_ctl = NULL;
-    if (g_ctl) {
-        rc = control_set(&k_off);
-        if (control_set(&k_mute) != 0) rc = -1;
-    }
-    if (rc != 0 && g_ctl) { /* the codec may be gone: a new handle next time */
+    for (int i = 0; i < 2 && rc != 0; i++) {
+        if (!g_ctl && snd_ctl_open(&g_ctl, "hw:0", 0) < 0) g_ctl = NULL;
+        if (!g_ctl) continue;
+        rc = off_once();
+        if (rc == 0) break;
         snd_ctl_close(g_ctl);
         g_ctl = NULL;
     }
     dac_guard_codec_leave();
     return rc;
+}
+
+/* The same for whoever closes, with the reason. */
+static int silence(void) {
+    int late = atomic_load(&g_state) == OPEN && slept();
+    if (output_off() != 0) return refuse("cannot turn the output off");
+    if (late) (void)refuse("the device slept");
+    return 0;
 }
 
 /* Everything but the output itself, as prepare() left it. */
@@ -424,6 +458,7 @@ static int prepare_locked(void) {
     int rc = -1;
     if (atomic_load(&g_state) != SILENT) return refuse("output already open");
     if (tables_idle() != 0) return -1;
+    sleep_mark();       /* before the tables: they may not outlive sleep */
     if (output_off() != 0) return refuse("cannot turn the output off");
     for (int i = 0; i < TABLES; i++) buf[i] = table_load(&k_tables[i]);
     if (!buf[0]) (void)refuse("no verified volume table");
@@ -460,11 +495,13 @@ static void volume_catch_up(void) {
         int want = atomic_load(&g_want);
         if (atomic_load(&g_state) == OPEN) {
             int rc = -1;
-            if (dac_guard_codec_enter()) {
+            if (slept()) {
+                (void)silence();
+            } else if (dac_guard_codec_enter()) {
                 rc = volume_apply();
                 dac_guard_codec_leave();
             }
-            if (rc != 0) {
+            if (rc != 0 && atomic_load(&g_state) == OPEN) {
                 (void)output_off();
                 (void)refuse("the volume did not take its value");
             }
@@ -477,7 +514,8 @@ static void volume_catch_up(void) {
 int dac_guard_unmute(void) {
     int rc = -1;
     pthread_mutex_lock(&g_mu);
-    if (atomic_load(&g_state) == ARMED && dac_guard_codec_enter()) {
+    int late = slept();
+    if (atomic_load(&g_state) == ARMED && !late && dac_guard_codec_enter()) {
         /* Also at volume 0, which leaves the output off. */
         if (control_is(&k_awake) && control_is(&k_off) && controls_good())
             rc = volume_apply();
@@ -487,7 +525,7 @@ int dac_guard_unmute(void) {
         atomic_store(&g_state, OPEN);
     } else {
         (void)output_off();
-        (void)refuse("the codec changed while the output was opened");
+        (void)refuse(late ? "the device slept" : "the codec changed while the output was opened");
     }
     pthread_mutex_unlock(&g_mu);
     volume_catch_up();
@@ -496,7 +534,39 @@ int dac_guard_unmute(void) {
 
 void dac_guard_close(void) {
     pthread_mutex_lock(&g_mu);
-    if (output_off() != 0) (void)refuse("cannot turn the output off");
+    (void)silence();
+    pthread_mutex_unlock(&g_mu);
+}
+
+int dac_guard_suspend(void) {
+    dac_guard_cancel(1);
+    pthread_mutex_lock(&g_mu);
+    dac_guard_cancel(0);
+    /* A table on its way is most likely there in a moment. */
+    for (int64_t end = now_ms() + DAC_GUARD_TIMEOUT_MS / 5; now_ms() < end; usleep(5000)) {
+        if (!dac_guard_codec_enter()) {
+            if (stuck()) break;
+            continue;
+        }
+        dac_guard_codec_leave();
+        break;
+    }
+    int rc = silence();
+    pthread_mutex_unlock(&g_mu);
+    return rc;
+}
+
+void dac_guard_start(void) {
+    pthread_mutex_lock(&g_codec_mu);
+    if (marked()) g_old_deadline = now_ms() + DAC_GUARD_TIMEOUT_MS;
+    pthread_mutex_unlock(&g_codec_mu);
+    dac_guard_close();
+}
+
+void dac_guard_poll(void) {
+    if (dac_guard_ok() || atomic_load(&g_state) != OPEN) return;
+    if (pthread_mutex_trylock(&g_mu) != 0) return;
+    if (atomic_load(&g_state) == OPEN && slept()) (void)silence();
     pthread_mutex_unlock(&g_mu);
 }
 
@@ -508,7 +578,7 @@ void dac_guard_set_volume(int step) {
 }
 
 int dac_guard_armed(void) { return atomic_load(&g_state) == ARMED; }
-int dac_guard_ok(void) { return atomic_load(&g_state) == OPEN; }
+int dac_guard_ok(void) { return atomic_load(&g_state) == OPEN && !slept(); }
 const char *dac_guard_reason(void) { return atomic_load(&g_reason); }
 
 /* Never below 0: one cancel(0) too many would make the next cancel(1) useless. */
@@ -519,7 +589,7 @@ void dac_guard_cancel(int on) {
 
 const char *dac_guard_message(void) {
     const char *why = dac_guard_reason();
-    if (!why[0]) return "@i18n:PLAY_OUT_INTERRUPTED";
+    if (!why[0] || strstr(why, "slept")) return "@i18n:PLAY_OUT_INTERRUPTED";
     if (strstr(why, "stuck")) return "@i18n:DAC_STUCK";
     return strstr(why, "no verified") ? "@i18n:DAC_NO_TABLE" : "@i18n:DAC_REFUSED";
 }
