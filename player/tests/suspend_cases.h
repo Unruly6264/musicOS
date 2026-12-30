@@ -177,15 +177,26 @@ static void c_suspend_refused(void) {
     CHECK(g_autosleep && closed() && g_wifi_down == 1);
 }
 
+/* The thread that writes has closed the output and ends. */
+static int writer_gone(void) {
+    pthread_mutex_lock(&g_eng.mu);
+    int gone = g_eng.finished;
+    pthread_mutex_unlock(&g_eng.mu);
+    return gone;
+}
+
 /* Sleep that nobody announced.  While it plays: it stops, on this track, with
- * one message.  While paused: off by itself, and nothing until Play. */
-static void c_suspend_unnoticed(void) {
+ * one message.  While paused: off by itself, and nothing until Play.  No sample
+ * gets out after sleep if the PCM tells, otherwise at most the one write that
+ * the thread was about to make (dac_rule.h). */
+static void unnoticed(int pcm_tells) {
     device_new();
     core_play_index(&g_d.core, LONG44);
     CHECK(samples_come());
-    sleeps(5000, 0);
+    sleeps(5000, pcm_tells);
     fake_wake();
-    CHECK(DEVICE_UNTIL(!g_d.core.playback.playing, 5000));
+    CHECK(DEVICE_UNTIL(!g_d.core.playback.playing && writer_gone(), 5000));
+    if (pcm_tells) CHECK(g_samples == g_samples_then);
     CHECK(closed() && g_toasts == 1 && !strcmp(g_toast, "@i18n:PLAY_OUT_INTERRUPTED"));
     int prepares = g_prepares;
     loop(2000);
@@ -197,19 +208,21 @@ static void c_suspend_unnoticed(void) {
     CHECK(audio_pause_wait(2000) == 0);
     usleep(20000);
     int before = g_samples;
-    sleeps(5000, 0);
+    sleeps(5000, pcm_tells);
     fake_wake();
     loop(100);
     CHECK(off() && fake_pcm_open);
     loop(2000);
     CHECK(g_samples == before && off() && g_toasts == 1);
     core_toggle_play(&g_d.core);
-    CHECK(DEVICE_UNTIL(!g_d.core.playback.playing, 5000));
+    CHECK(DEVICE_UNTIL(!g_d.core.playback.playing && writer_gone(), 5000));
     CHECK(g_samples == before && closed() && g_toasts == 2);
     core_toggle_play(&g_d.core);
     CHECK(samples_come());
     core_stop(&g_d.core);
 }
+static void c_suspend_unnoticed(void) { unnoticed(1); }
+static void c_suspend_untold(void) { unnoticed(0); }
 
 /* The codec hangs: the screen goes dark as always, the device stays awake, no
  * key waits, and whoever turns the screen on is told every time. */

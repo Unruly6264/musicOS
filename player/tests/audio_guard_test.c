@@ -878,6 +878,7 @@ int main(int argc, char **argv) {
     run("suspend, paused", c_suspend_paused, FRESH);
     run("suspend, refused", c_suspend_refused, FRESH);
     run("suspend, unnoticed", c_suspend_unnoticed, FRESH);
+    run("suspend, unnoticed, the PCM does not tell", c_suspend_untold, FRESH);
     run("after a crash", c_after_crash, FRESH);
     static const struct { const char *name; void (*fn)(void); } hangs[] = {
         { "codec hangs", c_hangs }, { "play after cancel", c_play_after_cancel },

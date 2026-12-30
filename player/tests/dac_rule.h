@@ -142,30 +142,50 @@ static inline int settings_good(void) {
     return 1;
 }
 
-/* Of the PCM that is open.  Written by whoever opens it, read under the lock of
- * the fake. */
+/* Of the PCM that is open: 1 + fake_sleeps when dac_guard_unmute() was asked, if
+ * it said yes.  So it ends when the device sleeps.  Written by whoever opens the
+ * PCM, read under the lock of the fake. */
 static atomic_int g_unmuted;
+static __thread int g_asked_at = -1;    /* fake_sleeps when this thread was told to go on */
 static atomic_int g_samples;        /* frames taken */
 static atomic_int g_cannot_off;     /* the case breaks "off" on purpose */
 
 static inline int rule_unmute(void) {
-    int rc = dac_guard_unmute();
-    atomic_store(&g_unmuted, rc == 0);
+    int at = fake_sleeps, rc = dac_guard_unmute();
+    atomic_store(&g_unmuted, rc == 0 ? at + 1 : 0);
     return rc;
 }
 #define dac_guard_unmute rule_unmute
+static inline int rule_ok(void) {
+    int at = fake_sleeps, ok = dac_guard_ok();
+    if (ok) g_asked_at = at;
+    return ok;
+}
+#define dac_guard_ok rule_ok
+
+/* May this thread start the PCM or write to it?  Not after sleep.  One thing no
+ * player can help if the driver does not tell, like that of Sony: a thread that
+ * asked, was stopped by sleep right then, and goes on with what it was about to do.
+ * That is one call for each time it asked, and never a second one. */
+static inline int may_sound(void) {
+    int at = g_asked_at, now = fake_sleeps;
+    g_asked_at = -1;
+    if (g_unmuted == now + 1) return 1;
+    return !fake_pcm_told && at >= 0 && at == now - 1 && g_unmuted == now;
+}
 
 /* The device sleeps without a word to the player, and the codec forgets its
  * tables.  No sample may follow before the next dac_guard_unmute(). */
-static inline void sleeps(long ms, int pcm_tells) {
-    fake_sleep(ms, pcm_tells);
-    atomic_store(&g_unmuted, 0);
+static atomic_int g_samples_then;    /* g_samples when it fell asleep */
+static inline void sleeping(void) {
+    atomic_store(&g_samples_then, atomic_load(&g_samples));
     wipe();
 }
+static inline void sleeps(long ms, int pcm_tells) { fake_sleep(ms, pcm_tells, sleeping); }
 
 static inline void watch(const char *what, const char *name, long value) {
     if (strcmp(what, "pcm_close")) CHECK(!marked());
-    if (!strcmp(what, "pcm_writei") || !strcmp(what, "pcm_start")) CHECK(g_unmuted);
+    if (!strcmp(what, "pcm_writei") || !strcmp(what, "pcm_start")) CHECK(may_sound());
     if (!strcmp(what, "pcm_writei")) atomic_fetch_add(&g_samples, (int)value);
     if (!strcmp(what, "pcm_close"))
         CHECK(g_cannot_off || fake_card_gone || fake_value("output device") == 0);

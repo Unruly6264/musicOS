@@ -980,7 +980,7 @@ static atomic_int g_go;
 static void *sleeper_thread(void *arg) {
     (void)arg;
     while (atomic_load(&g_go)) {
-        fake_sleep(1000, 1);
+        fake_sleep(1000, 1, NULL);
         usleep(3000);
         fake_wake();
         usleep(150000);

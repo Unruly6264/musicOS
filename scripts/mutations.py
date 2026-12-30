@@ -899,14 +899,14 @@ in_file("player/daemon/audio/out_alsa.c", "out", mistakes=[
     mistake("prepare although lost", "static int out_prepare(void) {\n    if (!g_pcm || !OUTPUT_OK())", "static int out_prepare(void) {\n    if (!g_pcm)"),
     mistake("start although lost", "static int out_start(void) {\n    if (!g_pcm || !OUTPUT_OK())", "static int out_start(void) {\n    if (!g_pcm)"),
     mistake("pause although lost", "!g_can_pause || !OUTPUT_OK()", "!g_can_pause"),
-    mistake("writes although lost", "        if (!OUTPUT_OK()) { OUTPUT_OFF(); return -1; }\n", ""),
+    mistake("writes although lost", "        if (!WRITE_OK()) { OUTPUT_OFF(); return -1; }\n", ""),
     mistake("sleep seen before writing: stays on", "snd_pcm_recover(g_pcm, (int)avail, 1) < 0) {\n                OUTPUT_OFF();\n", "snd_pcm_recover(g_pcm, (int)avail, 1) < 0) {\n"),
     mistake("sleep seen while writing: stays on", "snd_pcm_recover(g_pcm, (int)w, 1) < 0) {\n                OUTPUT_OFF();\n", "snd_pcm_recover(g_pcm, (int)w, 1) < 0) {\n"),
     mistake("recovers after sleep, before writing", "!RECOVERABLE(avail) || ", ""),
     mistake("recovers after sleep, while writing", "!RECOVERABLE(w) || ", ""),
     mistake("write error: stays on", "        if (w < 0) {\n            OUTPUT_OFF();\n", "        if (w < 0) {\n"),
     mistake("asks a PCM that is being opened", "    if (!OUTPUT_OK() || !g_pcm) return 0;", "    if (!g_pcm) return 0;"),
-    mistake("lost before writing: stays on", "if (!OUTPUT_OK()) { OUTPUT_OFF(); return -1; }", "if (!OUTPUT_OK()) return -1;"),
+    mistake("lost before writing: stays on", "if (!WRITE_OK()) { OUTPUT_OFF(); return -1; }", "if (!WRITE_OK()) return -1;"),
 ])
 
 in_file("player/daemon/audio/mix_guard.h", "audio", mistakes=[

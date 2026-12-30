@@ -481,7 +481,7 @@ static ssize_t out_write(const int32_t *buf, size_t frames) {
     }
     for (;;) {
         if (!g_sess.run) return 0;
-        if (!OUTPUT_OK()) { OUTPUT_OFF(); return -1; }
+        if (!WRITE_OK()) { OUTPUT_OFF(); return -1; }
         /* Wait for ring space before writing.  The PCM is non-blocking, so a
          * write into a full ring returns -EAGAIN and the vendor driver logs
          * every occurrence ("[USB]snd_pcm_playback_ioctl1 ... error:-11"):

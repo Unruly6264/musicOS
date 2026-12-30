@@ -33,11 +33,22 @@ struct fake_control *fake_control(const char *name);    /* NULL if unknown */
 long fake_value(const char *name);
 int fake_item(const char *name, const char *item);      /* -1 if unknown */
 
-/* The device sleeps, the clocks go on by ms, and an open PCM fails with -ESTRPIPE
- * until it is closed if `pcm_tells`.  The codec wakes up later than the player:
- * the driver does that in fake_wake(). */
-void fake_sleep(long ms, int pcm_tells);
+/* The device sleeps.  As the kernel does, it stops every thread first: whatever
+ * asks the codec, the PCM or a clock, or returns from usleep(), waits until this
+ * is over, so nobody sees half of it.  The clocks go on by ms, and meanwhile()
+ * is what else happens (it may be NULL and must not call anything of the fake).
+ * pcm_tells: an open PCM is SUSPENDED from then on.  It takes no sample until it
+ * is prepared again.  Sony's driver does not do that: a thread that was about to
+ * write goes on and writes.  The codec wakes up later than the player: the driver
+ * does that in fake_wake(). */
+void fake_sleep(long ms, int pcm_tells, void (*meanwhile)(void));
 void fake_wake(void);
+extern _Atomic int fake_sleeps;         /* so many times */
+extern int fake_pcm_told;               /* pcm_tells of the last time */
+/* Called once, by the thread that is about to write samples and has nothing left
+ * to ask before. */
+typedef void (*fake_hook)(void);
+extern _Atomic(fake_hook) fake_before_write;
 /* How long the calling thread asked usleep() to wait so far.  Unlike the clock it
  * does not count how slow the computer is. */
 long fake_slept_ms(void);

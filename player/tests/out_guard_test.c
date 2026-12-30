@@ -377,6 +377,41 @@ static void c_sleep(void) {
     }
 }
 
+/* It sleeps when the thread has asked for the last time and is about to write.  If
+ * the PCM is SUSPENDED, no sample gets out.  Sony's driver does not do that: then
+ * this one write does, and nothing after it. */
+static void tells(void) { sleeps(2000, 1); }
+static void tells_short(void) { sleeps(0, 1); }
+static void tells_nothing(void) { sleeps(2000, 0); }
+static void c_sleep_before_write(void) {
+    static const fake_hook k[] = { tells, tells_short, tells_nothing };
+    for (int i = 0; i < 6; i++) {
+        int late = i % 3 == 2 ? CHUNK : 0;
+        CHECK(open_as(24) == 0 && put_chunk() == CHUNK);
+        int before = g_samples;
+        g_headphone = 0;
+        atomic_store(&fake_before_write, k[i % 3]);
+        CHECK(put_chunk() == (late ? CHUNK : -1));
+        CHECK(!fake_before_write && g_samples_then == before && g_samples == before + late);
+        if (i > 2) fake_wake();
+        CHECK(put_chunk() == -1 && g_samples == before + late);
+        CHECK(silent() && fake_out.recovered == 0 && g_headphone == 0);
+        OPS->close(0);
+        CHECK(closed());
+        fake_reset();
+        PLAYS();
+    }
+    /* A full queue that will never move, after sleep that no clock shows. */
+    CHECK(open_as(24) == 0);
+    fake_out.stands_still = 1;
+    while (fake_out.queued + CHUNK <= 4410) CHECK(put_chunk() == CHUNK);
+    int before = g_samples;
+    sleeps(0, 1);
+    CHECK(put_chunk() == -1 && g_samples == before && silent());
+    OPS->close(1);
+    CHECK(closed());
+}
+
 /* ---- volume -------------------------------------------------------------- */
 static void c_volume(void) {
     static const struct { int volume, trim; long step; } k[] = {
@@ -498,6 +533,7 @@ int main(int argc, char **argv) {
     run("no recovery", c_no_recovery, FRESH);
     run("guard lost", c_guard_lost, FRESH);
     run("sleep", c_sleep, FRESH);
+    run("sleep just before a write", c_sleep_before_write, FRESH);
     run("volume", c_volume, FRESH);
     files_fresh();
     pipe_instead(PROC_OVT);

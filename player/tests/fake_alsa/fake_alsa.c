@@ -56,15 +56,23 @@ int fake_item(const char *name, const char *item) {
     return -1;
 }
 
-static int pcm_suspended;
+static struct snd_pcm *opened;
+_Atomic int fake_sleeps;
+int fake_pcm_told;
+_Atomic(fake_hook) fake_before_write;
+/* Everybody reads the time under it, and only sleep writes.  Taken after `lock`.
+ * Readers do not wait for each other, so ThreadSanitizer still sees their races. */
+static pthread_rwlock_t awake = PTHREAD_RWLOCK_INITIALIZER;
 static _Atomic long long g_wall_ms, g_boot_ms;
 int fake_boottime_works;
 _Atomic int fake_clock_slow_ms;
 
 int fake_clock(int id, struct timespec *ts) {
-    long long ahead = id == CLOCK_MONOTONIC ? 0 : id == CLOCK_REALTIME ? 1767000000000 + g_wall_ms : g_boot_ms;
     if (fake_clock_slow_ms) usleep((useconds_t)fake_clock_slow_ms * 1000);
+    pthread_rwlock_rdlock(&awake);
+    long long ahead = id == CLOCK_MONOTONIC ? 0 : id == CLOCK_REALTIME ? 1767000000000 + g_wall_ms : g_boot_ms;
     int rc = clock_gettime(CLOCK_MONOTONIC, ts);
+    pthread_rwlock_unlock(&awake);
     ts->tv_sec += ahead / 1000;
     ts->tv_nsec += ahead % 1000 * 1000000;
     return rc;
@@ -76,12 +84,17 @@ static _Thread_local long long t_slept_us;
 int usleep(useconds_t us) {
     struct timespec ts = { us / 1000000, (long)(us % 1000000) * 1000 };
     t_slept_us += us;
-    return nanosleep(&ts, NULL);
+    int rc = nanosleep(&ts, NULL);
+    pthread_rwlock_rdlock(&awake);
+    pthread_rwlock_unlock(&awake);
+    return rc;
 }
 long fake_slept_ms(void) { return (long)(t_slept_us / 1000); }
 
 void fake_reset(void) {
-    pcm_suspended = fake_boottime_works = 0;
+    opened = NULL;
+    fake_before_write = NULL;
+    fake_pcm_told = fake_boottime_works = 0;
     fake_clock_slow_ms = 0;
     memcpy(controls, k_first, sizeof(controls));
     memset(&fake_out, 0, sizeof(fake_out));
@@ -148,12 +161,17 @@ static int active(void) {
 }
 static void idle(void) { if (!active()) fake_control("standby")->value = 1; }
 
-void fake_sleep(long ms, int pcm_tells) {
+void fake_sleep(long ms, int pcm_tells, void (*meanwhile)(void)) {
     pthread_mutex_lock(&lock);
+    pthread_rwlock_wrlock(&awake);
     fake_control("standby")->value = 1;
-    pcm_suspended = pcm_tells && fake_pcm_open;
+    fake_pcm_told = pcm_tells;
+    if (pcm_tells && opened) opened->state = SND_PCM_STATE_SUSPENDED;
     g_wall_ms += ms;
     if (fake_boottime_works) g_boot_ms += ms;
+    fake_sleeps++;
+    if (meanwhile) meanwhile();
+    pthread_rwlock_unlock(&awake);
     pthread_mutex_unlock(&lock);
 }
 
@@ -231,7 +249,9 @@ void snd_ctl_elem_value_set_enumerated(snd_ctl_elem_value_t *value, unsigned i, 
 /* What this call has to fail with, or 0.  With the lock held. */
 static int fails(const snd_pcm_t *pcm, const char *call) {
     if (pcm && pcm->card != card) return -ENODEV;
-    if (pcm && pcm_suspended && strcmp(call, "drop")) return -ESTRPIPE;
+    /* Looking at the queue does not tell, and preparing ends it. */
+    if (pcm && pcm->state == SND_PCM_STATE_SUSPENDED && strcmp(call, "drop") &&
+        strcmp(call, "avail_update") && strcmp(call, "prepare")) return -ESTRPIPE;
     if (!fake_out.fail || strcmp(fake_out.fail, call)) return 0;
     if (fake_out.after > 0) { fake_out.after--; return 0; }
     if (fake_out.times <= 0) return 0;
@@ -249,7 +269,7 @@ int snd_pcm_open(snd_pcm_t **pcm, const char *name, snd_pcm_stream_t stream, int
         (*pcm)->card = card;
         fake_pcm_open = 1;
         fake_out.opened++;
-        pcm_suspended = 0;
+        opened = *pcm;
         fake_out.queued = 0;
         if (!fake_deep_sleep) fake_control("standby")->value = 0;
         for (size_t i = 0; i < CONTROLS; i++)
@@ -262,7 +282,8 @@ int snd_pcm_open(snd_pcm_t **pcm, const char *name, snd_pcm_stream_t stream, int
 int snd_pcm_close(snd_pcm_t *pcm) {
     pthread_mutex_lock(&lock);
     watch("pcm_close", "", 0);
-    fake_pcm_open = pcm_suspended = 0;
+    fake_pcm_open = 0;
+    opened = NULL;
     idle();
     free(pcm);
     pthread_mutex_unlock(&lock);
@@ -372,7 +393,9 @@ int snd_pcm_prepare(snd_pcm_t *pcm) {
     return rc;
 }
 
-int snd_pcm_start(snd_pcm_t *pcm) { SEEN("start", pcm->state = SND_PCM_STATE_RUNNING); }
+int snd_pcm_start(snd_pcm_t *pcm) {
+    CALL("start", watch("pcm_start", "", 0); pcm->state = SND_PCM_STATE_RUNNING);
+}
 int snd_pcm_drop(snd_pcm_t *pcm) {
     SEEN("drop", pcm->state = SND_PCM_STATE_SETUP; fake_out.queued = 0; fake_out.dropped++);
 }
@@ -420,6 +443,8 @@ snd_pcm_sframes_t snd_pcm_avail_update(snd_pcm_t *pcm) {
 }
 
 snd_pcm_sframes_t snd_pcm_writei(snd_pcm_t *pcm, const void *data, snd_pcm_uframes_t frames) {
+    fake_hook hook = atomic_exchange(&fake_before_write, NULL);
+    if (hook) hook();
     pthread_mutex_lock(&lock);
     int rc = fails(pcm, "writei"), room = pcm->buffer - fake_out.queued;
     if (rc == 0 && pcm->state != SND_PCM_STATE_PREPARED && pcm->state != SND_PCM_STATE_RUNNING) rc = -EBADFD;

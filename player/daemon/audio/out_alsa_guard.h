@@ -13,6 +13,9 @@
 
 #define OUTPUT_OK() dac_guard_ok()
 #define OUTPUT_OFF() dac_guard_close()
+/* Before every write.  A full queue of a PCM that is SUSPENDED stays full, and
+ * waiting for it returns at once. */
+#define WRITE_OK() (dac_guard_ok() && snd_pcm_state(g_pcm) != SND_PCM_STATE_SUSPENDED)
 /* After waking up nobody knows what the codec still has: an error. */
 #define RECOVERABLE(err) ((err) != -ESTRPIPE)
 #define PCM_NAME DAC_GUARD_PCM
@@ -36,6 +39,7 @@ static void apply_route(void) {}
 #else
 #define OUTPUT_OK() 1
 #define OUTPUT_OFF() ((void)0)
+#define WRITE_OK() 1
 #define RECOVERABLE(err) 1
 #define PCM_NAME g_eng.pcm_device
 #endif
