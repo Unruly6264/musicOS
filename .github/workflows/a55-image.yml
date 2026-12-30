@@ -4,7 +4,7 @@ name: NW-A55 Image
 # release, no cache entry, only text about it.  What is cached is the base,
 # compiler and libraries without the player.
 #
-# So far: the base, and whether it can be used again.  The image comes next.
+# The image is built and looked at, but not started yet: QEMU comes next.
 
 on:
   push:
@@ -20,6 +20,14 @@ on:
       - 'initramfs/root-a55/**'
       - 'scripts/a55-ci-base.sh'
       - 'scripts/a55-ci-base-check.sh'
+      - 'scripts/a55-ci-image.sh'
+      - 'scripts/a55-image-check.py'
+      - 'scripts/image-guard.py'
+      - 'scripts/guard-private-files.py'
+      - 'scripts/kernel-310-check.py'
+      - 'scripts/kernel-310-exceptions.txt'
+      - 'scripts/arm_elf.py'
+      - 'scripts/gen-egl-stub.sh'
       - 'scripts/buildroot.sh'
 
 # Not cancelled by the next push, or the base would never be finished.
@@ -112,10 +120,10 @@ jobs:
           key: a55-sources-${{ steps.key.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   image:
-    name: Image (so far only the base again)
+    name: Image
     needs: base
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -135,33 +143,28 @@ jobs:
           key: ${{ needs.base.outputs.key }}
           fail-on-cache-miss: true
 
-      # Right after it was restored.  No condition, and no going on after an error.
-      - name: Check the base
-        run: scripts/a55-ci-base-check.sh check
-
-      - name: Report
+      # Begins with a55-ci-base-check.sh.  No condition, and no going on after an
+      # error.
+      - name: Build and check the image
+        id: image
         env:
-          KEY: ${{ needs.base.outputs.key }}
           CACHED: ${{ needs.base.outputs.cached }}
-        run: |
-          df -h /
-          info=build/a55-base/info.txt # written by the check
-          commit=$(git rev-parse HEAD)
-          changes=$(git status --porcelain)
-          [ -z "$changes" ] || { echo "::error::the tree was changed: $changes"; exit 1; }
-          [ "$commit" = "$GITHUB_SHA" ]
-          [ "$(sed -n 's/^key=//p' $info)" = "$KEY" ]
-          for name in built commit container buildroot legal-info; do
-            grep -q "^$name=." $info || { echo "::error::the base does not say: $name"; exit 1; }
-          done
-          ! grep -qx legal-info=failed $info || echo "::warning::license texts of the base are incomplete"
-          {
-            echo '```'
-            echo "commit=$commit"
-            echo "tree=clean"
-            echo "base from the cache: $([ "$CACHED" = true ] && echo yes || echo no, built in this run)"
-            echo "size of the base: $(stat -c %s build/a55-base/base.tar.zst) bytes"
-            echo "--- the base"
-            cat $info
-            echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+        run: scripts/a55-ci-image.sh build
+
+      # Text only, the names of `a55-ci-image.sh reports` one by one.  Also after
+      # a check that failed: they say why.
+      - name: Keep the reports
+        if: ${{ always() && steps.image.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: a55-image-reports
+          path: |
+            build/a55-reports/summary.txt
+            build/a55-reports/manifest.txt
+            build/a55-reports/image-guard.txt
+            build/a55-reports/files.txt
+            build/a55-reports/kernel-310-check.txt
+            build/a55-reports/kernel-310.txt
+            build/a55-reports/image-check.txt
+          retention-days: 30
+          if-no-files-found: warn

@@ -81,6 +81,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: ./scripts/a55-ci-base-test.sh
 
+      - name: Script that builds the image
+        if: ${{ !cancelled() }}
+        run: ./scripts/a55-ci-image-test.sh
+
+      - name: Is the finished image complete
+        if: ${{ !cancelled() }}
+        run: python3 scripts/a55-image-check-test.py
+
       - name: Check of the finished image
         if: ${{ !cancelled() }}
         run: python3 scripts/image-guard-test.py

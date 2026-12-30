@@ -1835,6 +1835,102 @@ in_file("scripts/a55-ci-base.sh", "base", mistakes=[
     mistake("builds over an older tree", '[ -z "$(ls -A "$TREE")" ] || die "$TREE is not empty"; ', ""),
 ])
 
+# The check that the finished image is complete.
+SOUND_END = '"alsamixer alsactl alsaloop alsaucm tinyplay tinymix").split()\n'
+RADIO_END = 'S41bluealsa S89eq".split()\n'
+
+in_file("scripts/a55-image-check.py", "complete", mistakes=[
+    mistake("a and b not compared", 'if sums["a"] != sums["b"]:', "if False:"),
+    mistake("sum of the manifest not compared", "if named != [sums[slot]]:", "if False:"),
+    mistake("sum compared for a only", "if named != [sums[slot]]:", 'if slot == "a" and named != [sums[slot]]:'),
+    mistake("sum compared for b only", "if named != [sums[slot]]:", 'if slot == "b" and named != [sums[slot]]:'),
+    mistake("device not checked", '(("device", "a55"), ("install", "no"))', '(("install", "no"),)'),
+    mistake("install not checked", '(("device", "a55"), ("install", "no"))', '(("device", "a55"),)'),
+    mistake("one right value among others is enough", "if found != [wanted]:", "if wanted not in found:"),
+    mistake("changes after the commit pass", "re.fullmatch(r\"(?:.*-g)?", "re.match(r\"(?:.*-g)?"),
+    mistake("any commit", "if not short or not commit.startswith(short.group(1)):", "if not short:"),
+    mistake("one digit is a commit", "([0-9a-f]{7,40})", "([0-9a-f]{1,40})"),
+    mistake("several git lines", "if len(git) == 1 else None", "if git else None"),
+    mistake("EGL not from the player", 'FROM_PLAYER = {"libEGL.so", ', "FROM_PLAYER = {"),
+    mistake("GLES not from the player", ', "libGLESv2.so"}', "}"),
+    mistake("Mali itself from the player", '"libGLESv2.so"}', '"libGLESv2.so", "libMali.so"}'),
+    mistake("/lib not looked in", 'FOLDERS = ("/lib", "/usr/lib")', 'FOLDERS = ("/usr/lib",)'),
+    mistake("/usr/lib not looked in", 'FOLDERS = ("/lib", "/usr/lib")', 'FOLDERS = ("/lib",)'),
+    mistake("links of folders not followed", "if done in self.links:", "if done in self.links and i == len(parts) - 1:"),
+    mistake("whole path of a link as a part", "self.links[done], *parts", 'self.links[done].lstrip("/"), *parts'),
+    mistake("one link only", "range(40)", "range(1)"),
+    mistake("missing library is no error", 'errors.append("%s needs %s, which is not in the image" % (path, library))', "pass"),
+    mistake("damaged program is no error", 'errors.append("%s: cannot be read: %s" % (path, e))', "pass"),
+    mistake("no programs is no error", 'errors.append("no programs in the image")', "pass"),
+] + [mistake("radio: %s forgotten" % n, RADIO_END, RADIO_END + 'RADIO.remove("%s")\n' % n)
+     for n in "S34wmt S35bt S36wifi S40bluetoothd S40btaddr S41bluealsa S89eq".split()] + [
+    mistake("radio: in any folder", 'if folder == "/etc/init.d" and name in RADIO:', "if name in RADIO:"),
+] + [mistake("sound: %s forgotten" % n, SOUND_END, SOUND_END + 'SOUND.remove("%s")\n' % n)
+     for n in ("aplay arecord amixer speaker-test bluealsa-aplay mpg123 out123 "
+               "alsamixer alsactl alsaloop alsaucm tinyplay tinymix").split()] + [
+    mistake("sound: links not looked at", "image.files | set(image.links)", "image.files"),
+    mistake("list: wrong line skipped", 'raise ValueError("%s: not a list of image-guard.py: %r" % (listing, line))', "continue"),
+    mistake("list: may be empty", "if not self.files:", "if False:"),
+    mistake("commit of the caller not checked", 'if not re.fullmatch(r"[0-9a-f]{40}", args.commit):', "if False:"),
+    mistake("errors end with 0", "        return 1\n", "        return 0\n"),
+    mistake("cannot check ends with 0", "sys.exit(2)", "sys.exit(0)"),
+])
+
+# The build of the image on GitHub.
+CHECK_GUARD = """\tchecked image-guard.txt python3 "$ROOT/scripts/image-guard.py" --image "$images/rootfs-a.ext4" \\
+\t\t--out "$OUT" --tree "$tree" --list "$REPORTS/files.txt"
+"""
+CHECK_KERNEL = """\tchecked kernel-310-check.txt python3 "$ROOT/scripts/kernel-310-check.py" --tree "$tree" \\
+\t\t--list "$REPORTS/files.txt" --report "$REPORTS/kernel-310.txt"
+"""
+CHECK_COMPLETE = """\tchecked image-check.txt python3 "$ROOT/scripts/a55-image-check.py" --images "$images" \\
+\t\t--tree "$tree" --list "$REPORTS/files.txt" --commit "${COMMIT:?}"
+"""
+BASE_CHECK = '\t"$ROOT/scripts/a55-ci-base-check.sh" inside-check\n'
+
+in_file("scripts/a55-ci-image.sh", "ciimage", mistakes=[
+    mistake("download not compared", '[ "$(sum_of "$3" "$2")" = "$2" ] || die', ": || die"),
+    mistake("failed download goes on", '|| die "cannot download $1"', "|| true"),
+    mistake("exit code of a check ignored", '"$@" >"$REPORTS/$report" 2>&1 || rc=$?', '"$@" >"$REPORTS/$report" 2>&1 || true'),
+    mistake("failed check not remembered", "{ bad=1; log", "{ log"),
+    mistake("no image-guard", CHECK_GUARD, ""),
+    mistake("no kernel check", CHECK_KERNEL, ""),
+    mistake("no check of completeness", CHECK_COMPLETE, ""),
+    mistake("bad image is no error", '[ $bad -eq 0 ] || die "the image is not good, see the reasons above"', ":"),
+    mistake("manifest not copied", 'cp "$images/musicos-rootfs.manifest" "$REPORTS/manifest.txt" || bad=1', ":"),
+    mistake("base not checked", BASE_CHECK, ""),
+    mistake("base checked after the tools", change((BASE_CHECK, ""), ("\tget_tools\n", "\tget_tools\n" + BASE_CHECK))),
+    mistake("refused base used", '"$ROOT/scripts/a55-ci-base-check.sh" inside-check', '"$ROOT/scripts/a55-ci-base-check.sh" inside-check || true'),
+    mistake("no e2fsprogs", 'PACKAGES="e2fsprogs openssl"', 'PACKAGES="openssl"'),
+    mistake("no LVGL", '\t"$ROOT/player/scripts/fetch-lvgl.sh"\n', ""),
+    mistake("web packages not installed", '\tpnpm --dir "$ROOT/webui" install --frozen-lockfile\n', ""),
+    mistake("lockfile may change", " install --frozen-lockfile", " install"),
+    mistake("image of ZX300A", '"$ROOT/scripts/buildroot.sh" a55', '"$ROOT/scripts/buildroot.sh" zx300a'),
+    mistake("image not checked", "\tcheck_image\n}", "}"),
+    mistake("files stay root's", """\ttrap 'cd "$ROOT" && for d in $MADE_HERE "$REPORTS"; do [ ! -e "$d" ] || chown -R "$OWNER" "$d"; done' EXIT\n""", ""),
+    mistake("summary: refused base", '[ -s "$info" ] || die', ": || die"),
+    mistake("summary: base may leave things out", """[ "$(grep -c "^$name=." "$info")" = 1 ] || die""", ": || die"),
+    mistake("summary: any base", """[ "$(sed -n 's/^key=//p' "$info")" = "$(base_key)" ] || die""", ": || die"),
+    mistake("summary: CACHED not needed", '[ -n "${CACHED+set}" ] || die', ": || die"),
+    mistake("summary: no image passes", '[ -s "$image" ] || die', ": || die"),
+    mistake("summary: changed tree passes", '[ -z "$changes" ] || die', ": || die"),
+    mistake("summary: any commit", '[ "${GITHUB_SHA:-$commit}" = "$commit" ] || die', ": || die"),
+    mistake("summary: no warning about licenses", """! grep -qx legal-info=failed "$info" || echo "::warning::""", """true || echo "::warning::"""),
+    mistake("summary: always passed", '"$1" = 0 ] && echo passed', "0 = 0 ] && echo passed"),
+    mistake("summary: cache the other way round", "case $CACHED in true)", "case $CACHED in false|'')"),
+    mistake("report not on the list passes", '*) die "$name is not on the list of reports" ;;', "*) ;;"),
+    mistake("hidden files not looked at", '"$REPORTS"/* "$REPORTS"/.[!.]*; do', '"$REPORTS"/*; do'),
+    mistake("link as a report", '[ -f "$f" ] && [ ! -L "$f" ] || die', '[ -f "$f" ] || die'),
+    mistake("report with NUL", """[ "$(tr -d '\\000' <"$f" | wc -c)" -eq "$(wc -c <"$f")" ] || die""", ": || die"),
+    mistake("failed build ends well", '[ $rc -eq 0 ] || die "building', ': || die "building'),
+    mistake("no summary ends well", '[ $sum -eq 0 ] || die "no summary"', ":", same="without a summary the list of reports is not complete"),
+    mistake("list of reports not enforced", '(closed_list) || { rm -rf "$REPORTS"; die "no reports: see above"; }', ":"),
+    mistake("refused reports stay", 'rm -rf "$REPORTS"; die "no reports', 'die "no reports'),
+    mistake("missing report passes", '\tfor f in $REPORT_NAMES; do [ -s "$REPORTS/$f" ] || die "no report $f"; done\n', ""),
+    mistake("old reports stay", '\trm -rf "$REPORTS"\n', ""),
+    mistake("another container", '"$CONTAINER" bash', "ubuntu:24.04 bash"),
+])
+
 # --short, for CI: something of every kind of test, together a few minutes.
 SHORT = """
 initramfs/root-a55/init: any boot_mode is a normal start

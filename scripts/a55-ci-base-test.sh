@@ -242,7 +242,7 @@ rm -rf "${B:?}"
 # Only the check unpacks it, whoever uses it.
 readers=$(cd "$ROOT" && grep -rlE 'base\.tar\.zst' .github scripts br2-external | LC_ALL=C sort | tr '\n' ' ')
 check "no other script knows the packed base: $readers" [ "$readers" = \
-	".github/workflows/a55-image.yml scripts/a55-ci-base-check.sh scripts/a55-ci-base-test.sh scripts/a55-ci-base.sh " ]
+	"scripts/a55-ci-base-check.sh scripts/a55-ci-base-test.sh scripts/a55-ci-base.sh " ]
 check "the builder does not unpack it" [ "$(grep -cE 'zstd.* -d|tar .*-x' "$ROOT/scripts/a55-ci-base.sh")" = 0 ]
 
 # --- the workflow ------------------------------------------------------------------
@@ -252,7 +252,8 @@ absent() { ! grep -nE "$1" "$T/yml"; }
 check "workflow: contents: read and nothing else" \
 	[ "$(sed -n '/^permissions:/,/^$/p' "$T/yml" | tr -d '\n')" = 'permissions:  contents: read' ]
 check "workflow: no permission for a single job" [ "$(grep -c 'permissions:' "$T/yml")" = 1 ]
-check "workflow: nothing uploaded or published" absent 'upload-artifact|ghcr\.io|docker push|gh release|docker/login'
+check "workflow: one upload, the reports (a55-ci-image-test.sh)" [ "$(grep -c 'upload-artifact' "$T/yml")" = 1 ]
+check "workflow: nothing published" absent 'ghcr\.io|docker push|gh release|docker/login'
 check "workflow: actions found" [ "$(grep -c 'uses:' "$T/yml")" -ge 6 ]
 check "workflow: every action pinned to a commit" \
 	[ "$(grep -c 'uses:' "$T/yml")" = "$(grep -cE 'uses: [^@ ]+@[0-9a-f]{40}( |$)' "$T/yml")" ]
@@ -275,18 +276,20 @@ after() { steps "$1" | grep -xA 1 "$2" | tail -n 1; }
 check "workflow: the base is saved right after it was packed" [ "$(after base 'Build and pack the base')" = 'Save the base' ]
 check "workflow: only looked for where it is built" \
 	[ "$(step 'Look for the base' | grep -c 'lookup-only: true')" = 1 ]
-check "workflow: checked right after it was restored" [ "$(after image 'Restore the base')" = 'Check the base' ]
-# No condition, nothing else in it.
-check "workflow: every time" [ "$(step 'Check the base')" = '        run: scripts/a55-ci-base-check.sh check' ]
+check "workflow: used right after it was restored" [ "$(after image 'Restore the base')" = 'Build and check the image' ]
+# That script begins with the check of the base, see a55-ci-image-test.sh.
+check "workflow: only by the script that checks it" \
+	[ "$(step 'Build and check the image' | sed -n 's/^        run: //p')" = 'scripts/a55-ci-image.sh build' ]
 check "workflow: no base is an error" [ "$(step 'Restore the base' | grep -c 'fail-on-cache-miss: true')" = 1 ]
-# Steps without a condition do not run after one that failed.
-check "workflow: nothing in that job has a condition" \
-	[ "$(sed -n '/^  image:/,$p' "$T/yml" | grep -cE '^ *(- )?(if|continue-on-error):')" = 0 ]
+# Steps without a condition do not run after one that failed.  The reports are
+# kept all the same.
+check "workflow: only the last step of that job has a condition" \
+	[ "$(sed -n '/^  image:/,$p' "$T/yml" | grep -E '^ *(- )?(if|continue-on-error):')" = \
+	"        if: \${{ always() && steps.image.outcome != 'skipped' }}" -a "$(steps image | tail -n 1)" = 'Keep the reports' ]
 check "workflow: no error is ignored" absent 'continue-on-error'
 check "workflow: the packed base is looked for, saved and restored" \
 	[ "$(grep -c 'path: build/a55-base$' "$T/yml")" = 3 ]
-check "workflow: only the report reads it otherwise" \
-	[ "$(grep -n 'base\.tar\.zst' "$T/yml" | cut -d: -f1)" -gt "$(line 'Report')" ]
+check "workflow: does not read it itself" absent 'base\.tar\.zst'
 save=$(step 'Save downloaded sources')
 check "workflow: sources are saved also when the build fails" grep -qxF \
 	"        if: \${{ always() && steps.build.outcome != '' && steps.build.outcome != 'skipped' }}" <<<"$save"
