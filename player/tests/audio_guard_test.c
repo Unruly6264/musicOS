@@ -324,6 +324,21 @@ static void c_error(void) {
     CHECK(closed());
 }
 
+/* The writer is already in the next track when it comes to an error, and nobody
+ * has looked in between: the track of before stays, paused. */
+static void c_error_next(void) {
+    core_new();
+    core_play_index(&g_core, A44);
+    CHECK(UNTIL(g_samples > 4 * 44100, 10000) && g_prepares == 1);
+    break_pcm("writei");
+    CHECK(UNTIL(audio_output_error(), 5000));
+    TICK_FOR(200);
+    CHECK(g_core.playback.song == A44 && !g_core.playback.playing && g_toasts == 1);
+    CHECK(g_prepares == 1 && off());
+    core_stop(&g_core);
+    CHECK(closed());
+}
+
 static void c_pause(void) {
     core_new();
     core_play_index(&g_core, LONG44);
@@ -655,6 +670,28 @@ static void c_mix_close_opened(void) {
     CHECK(closed());
 }
 
+/* Two at once: neither comes back before the output is closed. */
+static void *closer_main(void *arg) {
+    Opener *o = arg;
+    mix_close();
+    atomic_store(&o->rc, closed() ? 0 : -1);
+    atomic_store(&o->done, 1);
+    return NULL;
+}
+static void c_mix_close_twice(void) {
+    unsigned seed = 5;
+    for (int i = 0; i < 60; i++) {
+        Opener other;
+        CHECK(mix_open(&k_mix) == 0 && mix_plays());
+        begin(&other, closer_main);
+        usleep(rand_r(&seed) % 300);
+        mix_close();
+        CHECK(closed());
+        pthread_join(other.t, NULL);
+        CHECK(other.rc == 0 && !mix_is_open());
+    }
+}
+
 /* mix_close() at any time, and at the same time a new mix_open(). */
 static void c_mix_reopen(void) {
     unsigned seed = 3;
@@ -758,6 +795,7 @@ int main(int argc, char **argv) {
     run("another rate", c_rate, FRESH);
     run("refused", c_refused, FRESH);
     run("an error", c_error, FRESH);
+    run("an error in the next track", c_error_next, FRESH);
     run("pause", c_pause, FRESH);
     run("stop and play", c_stop_and_play, FRESH);
     run("sounds", c_sfx, FRESH);
@@ -766,6 +804,7 @@ int main(int argc, char **argv) {
     run("mix enter", c_mix_enter, FRESH);
     run("mix", c_mix, FRESH);
     run("mix closed when opened", c_mix_close_opened, FRESH);
+    run("mix closed twice", c_mix_close_twice, FRESH);
     run("mix opened again", c_mix_reopen, FRESH);
     run("threads", c_threads, FRESH);
     run("mix threads", c_mix_threads, FRESH);

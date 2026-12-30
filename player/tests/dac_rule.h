@@ -205,10 +205,23 @@ static inline void drain(void) {
 static void (*g_watch)(const char *what, const char *name, long value) = watch;
 enum { FRESH, KEEP };
 static const char *g_only;      /* first argument: only this case */
+/* fork() of a program with threads sometimes never returns under ThreadSanitizer
+ * on a Mac: it holds a lock of the sanitizer and waits for one of the C library
+ * (localeconv), and a thread inside snprintf() the other way round.  Neither is
+ * in the player, so a case has a second chance there, and only there. */
+#if defined(__APPLE__) && defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define HANGS_BY_ITSELF 1
+#endif
+#endif
+#ifndef HANGS_BY_ITSELF
+#define HANGS_BY_ITSELF 0
+#endif
 static inline void run(const char *name, void (*fn)(void), int keep) {
-    int st = 0;
+    int st = 0, chances = HANGS_BY_ITSELF && keep == FRESH ? 2 : 1;
     if (g_only && strcmp(g_only, name)) return;
     g_case = name;
+again:
     if (keep == FRESH) files_fresh();
     fflush(stdout);
     pid_t pid = fork();
@@ -222,6 +235,10 @@ static inline void run(const char *name, void (*fn)(void), int keep) {
         exit(0);
     }
     if (pid < 0 || waitpid(pid, &st, 0) != pid) perror("fork"), exit(2);
+    if (WIFSIGNALED(st) && WTERMSIG(st) == SIGALRM && --chances > 0) {
+        printf("%s: does not come back, once more\n", name);
+        goto again;
+    }
     if (WIFSIGNALED(st) && WTERMSIG(st) == SIGALRM) check(0, __LINE__, "does not come back");
     else if (st != 0) {
         char what[64];

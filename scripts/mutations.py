@@ -906,6 +906,88 @@ in_file("player/daemon/audio/out_alsa.c", "out", mistakes=[
     mistake("asks a PCM that is being opened", "    if (!OUTPUT_OK() || !g_pcm) return 0;", "    if (!g_pcm) return 0;"),
 ])
 
+in_file("player/daemon/audio/mix_guard.h", "audio", mistakes=[
+    mistake("mutex held while opening", "    pthread_mutex_unlock(&g_mu);\n    int rc = audio_out_ops.open(spec);\n    pthread_mutex_lock(&g_mu);\n", "    int rc = audio_out_ops.open(spec);\n"),
+    mistake("opening not marked", "    g_opening = 1;\n", ""),
+    mistake("old stop not forgotten", "    g_open_stopped = 0;\n", ""),
+    mistake("stopped open counts", "if (g_open_stopped && rc == 0)", "if (0)"),
+    mistake("stopped output stays open", "        audio_out_ops.close(0);\n", ""),
+    mistake("stopped open says it went well", "        rc = -1;\n", ""),
+    mistake("end of opening not told", "    g_opening = 0;\n    pthread_cond_broadcast(&g_cv);\n", "    g_opening = 0;\n"),
+    mistake("stop not noted", "    g_open_stopped = 1;\n", ""),
+    mistake("opening not cancelled", change(("    dac_guard_cancel(1);\n    while", "    while"), ("    dac_guard_cancel(0);\n}", "}"))),
+    mistake("cancel stays raised", "    dac_guard_cancel(0);\n}", "}"),
+    mistake("stop does not wait for the opening", "    while (g_opening) pthread_cond_wait(&g_cv, &g_mu);\n", ""),
+    mistake("nobody waits for a close", "    while (g_closing) pthread_cond_wait(&g_cv, &g_mu);\n", ""),
+    mistake("two closes at once", "static void session_close_begin(void) {\n    session_close_wait();\n", "static void session_close_begin(void) {\n"),
+    mistake("close not marked", "    g_closing = 1;\n", ""),
+    mistake("closing for ever", "    g_closing = 0;\n", ""),
+    mistake("end of close not told", "    g_closing = 0;\n    pthread_cond_broadcast(&g_cv);\n", "    g_closing = 0;\n"),
+    mistake("never opening", "#define SESSION_OPENING() g_opening", "#define SESSION_OPENING() 0"),
+])
+
+in_file("player/daemon/audio/mix.c", "audio", mistakes=[
+    mistake("open does not wait for close", "    session_close_wait();\n    if (g_running", "    if (g_running"),
+    mistake("second open while opening", "if (g_running || SESSION_OPENING())", "if (g_running)"),
+    mistake("second open while open", "if (g_running || SESSION_OPENING())", "if (SESSION_OPENING())"),
+    mistake("close not announced", "    session_close_begin();\n", ""),
+    mistake("close does not stop the opening", "    if (SESSION_OPENING()) session_open_stop();\n", ""),
+    mistake("close of nothing does not end", "if (!g_running) { session_close_end(); ", "if (!g_running) { "),
+    mistake("close never ends", "    session_closed();\n", ""),
+    mistake("closed before the output is", "    audio_out_ops.close(0);\n    session_closed();\n", "    session_closed();\n    audio_out_ops.close(0);\n"),
+])
+
+in_file("player/daemon/audio/internal.h", "audio", mistakes=[
+    mistake("join does not cancel", "    dac_guard_cancel(1);\n    pthread_join(t, NULL);\n    dac_guard_cancel(0);\n", "    pthread_join(t, NULL);\n"),
+    mistake("join leaves the cancel raised", "    pthread_join(t, NULL);\n    dac_guard_cancel(0);\n", "    pthread_join(t, NULL);\n"),
+    mistake("join only lowers the cancel", "    dac_guard_cancel(1);\n    pthread_join(t, NULL);\n", "    pthread_join(t, NULL);\n"),
+    mistake("cancel over before the join", "    pthread_join(t, NULL);\n    dac_guard_cancel(0);\n", "    dac_guard_cancel(0);\n    pthread_join(t, NULL);\n"),
+])
+
+in_file("player/daemon/audio/sfx.c", "audio", mistakes=[
+    mistake("refused sound stays in the ring", "        if (g_sfx && !atomic_load_explicit(&g_idle_stop, memory_order_acquire))\n            sfx_shm_discard(g_sfx);\n", ""),
+    mistake("preempted sound thrown away", "if (g_sfx && !atomic_load_explicit(&g_idle_stop, memory_order_acquire))", "if (g_sfx)"),
+    mistake("preempt does not cancel", "if (join_it) output_thread_join(th);", "if (join_it) pthread_join(th, NULL);"),
+])
+
+in_file("player/daemon/audio/jack.c", "audio", mistakes=[
+    mistake("asks although refused", "if (!dac_guard_codec_enter()) return -1;", "(void)dac_guard_codec_enter();"),
+    mistake("codec never left", "    dac_guard_codec_leave();\n", ""),
+    mistake("guard passed by", "#define ctl_read_enum ctl_read_enum_guarded\n", ""),
+    mistake("refused counts as read", "if (!dac_guard_codec_enter()) return -1;", "if (!dac_guard_codec_enter()) return 0;", same="the value stays -1, which is no position of the switch"),
+])
+
+in_file("player/daemon/audio/volume.c", "audio", mistakes=[
+    mistake("balanced calibration without balanced", "audio_high_gain(), MUSICOS_FEATURE_BALANCED && ", "audio_high_gain(), "),
+    mistake("balanced gain step without balanced", "int btl = MUSICOS_FEATURE_BALANCED && ", "int btl = "),
+])
+
+in_file("player/daemon/audio/audio.c", "audio", mistakes=[
+    mistake("mix session although guarded", "if (!spec || MUSICOS_FEATURE_DAC_GUARD) return -1;", "if (!spec) return -1;"),
+    mistake("stop does not cancel", "output_thread_join(g_eng.wr_thread)", "pthread_join(g_eng.wr_thread, NULL)"),
+])
+
+in_file("player/daemon/core/playback.c", "audio", mistakes=[
+    mistake("general output error text", "#define OUTPUT_ERROR_TEXT dac_guard_message()", "#define OUTPUT_ERROR_TEXT \"@i18n:PLAY_OUT_INTERRUPTED\""),
+    mistake("still playing after an output error", "            core->playback.playing = 0;\n            LOG_I(\"audio\", \"output error", "            LOG_I(\"audio\", \"output error"),
+    mistake("output error not told", "            toast(core, OUTPUT_ERROR_TEXT);\n", ""),
+    mistake("goes on after an output error", "        }\n        return;\n    }\n\n    char changed[", "        }\n    }\n\n    char changed["),
+])
+
+in_file("player/daemon/eq/eq_backend.c", "source", mistakes=[
+    mistake("equaliser writes past the guard", "#elif !MUSICOS_FEATURE_DAC_GUARD   /* otherwise only dac_guard.c writes there */", "#else"),
+])
+
+in_file("player/Makefile", "source", mistakes=[
+    mistake("USB DAC built for A55", "NOT_IN_A55   := daemon/btsink/% daemon/usbdac/%", "NOT_IN_A55   := daemon/btsink/%"),
+    mistake("Bluetooth sink built for A55", "NOT_IN_A55   := daemon/btsink/% daemon/usbdac/%", "NOT_IN_A55   := daemon/usbdac/%"),
+    mistake("guard not built for A55", "A55_CORESRCS := daemon/audio/dac_guard.c ", "A55_CORESRCS := "),
+])
+
+in_file("player/daemon/audio/volume.c", "source", mistakes=[
+    mistake("runs amixer past the guard", "static VolumeCalRoute current_cal_route(void) {\n", "static VolumeCalRoute current_cal_route(void) {\n    (void)system(\"amixer -c 0 sset 'output device' headphone\");\n"),
+])
+
 in_file("player/daemon/audio/dac_guard.c", "guard", mistakes=[
     mistake("a sum of zeros counts", "memcmp(t->sums[i], none, sizeof(none)) != 0 &&\n                      ", "", same="no table has a sum of zeros"),
     mistake("sum not compared", "memcmp(t->sums[i], sum, sizeof(sum)) == 0;", "1;"),

@@ -53,12 +53,12 @@ MAKE = "gmake" if shutil.which("gmake") else "make"
 # Seconds for one run of the tests.  Reaching it is a result of its own, not
 # "noticed": a test must say what is wrong.
 LIMIT = {"sh": 1200, "trial": 1200, "build": 450, "profile": 240, "menu": 300, "ums": 120,
-         "state": 120, "storage": 120, "guard": 300, "out": 180, "audio": 400, "ui": 300, "daemon": 300, "launcher": 300}
+         "state": 120, "storage": 120, "guard": 300, "out": 180, "audio": 400, "source": 120, "ui": 300, "daemon": 300, "launcher": 300}
 PLAYER = ("state", "storage", "ui", "daemon", "launcher")
 # A run without this line did not get as far as testing.
 FINISHED = {"sh": "boot-fallback-test, a55", "trial": "boot-fallback-test, a55", "build": "boot-unchanged-test, a55",
             "profile": " passed, ", "menu": "passed,", "ums": "ums_test: ",
-            "state": "checks, ", "storage": "checks, ", "guard": "dac_guard_test: ", "out": "out_guard_test: ", "audio": "audio_guard_test: ", "ui": "checks, ", "daemon": "checks, ", "launcher": "launcher_test: "}
+            "state": "checks, ", "storage": "checks, ", "guard": "dac_guard_test: ", "out": "out_guard_test: ", "audio": "audio_guard_test: ", "source": "dac-source-check: ", "ui": "checks, ", "daemon": "checks, ", "launcher": "launcher_test: "}
 NOTICED, MISSED, SLOW, BROKEN, SKIPPED = "noticed", "NOT NOTICED", "TIME LIMIT", "NO RESULT", "not done"
 
 print_lock = threading.Lock()
@@ -71,11 +71,11 @@ def say(text):
 
 
 # --- commands ------------------------------------------------------------------
-def make_flags():
+def make_flags(libraries=True):
     if not MAC:
         return []
     brew = os.environ.get("HOMEBREW_PREFIX") or ("/opt/homebrew" if os.path.isdir("/opt/homebrew") else "/usr/local")
-    paths = "-I%s/include -L%s/lib" % (brew, brew)
+    paths = "-I%s/include -L%s/lib" % (brew, brew) if libraries else ""
     return ["HOST_CC=cc -Wno-unused-command-line-argument %s -I../scripts/mac-shim -include ../scripts/mac-shim/shim.h" % paths,
             "HOST_CXX=c++ -std=c++17 " + paths]
 
@@ -93,6 +93,8 @@ def commands(kind, cases):
     start = "scripts/boot-fallback-test.sh"
     state = (["sh", "-c", "cc -O1 -g -I. -Isdk/include -Ishared/wire/include -o mutate_state "
               "tests/trial_state_test.c frontends/lvgl/page/trial_state.c && ./mutate_state"], "player", {})
+    # With made-up libraries: the headers of the real ones would come first.
+    fake = [MAKE, "-C", "player", "DEVICE=a55"] + make_flags(libraries=False)
     ui, daemon = (player + ["trial-ui-test"], ".", {}), (player + ["trial-test"], ".", {})
     if kind in ("sh", "trial"):
         every = [([start, "a55" if kind == "sh" else "trial"], ".", {})]
@@ -104,9 +106,10 @@ def commands(kind, cases):
         "ums": [([MAKE, "-C", "bootui", "test", "DEVICE=a55"] + bootui_flags(kind), ".", {})],
         "state": [state, ui, daemon],
         "storage": [(player + ["ums-storage-test"], ".", {}), daemon],
-        "guard": [(player + ["dac-guard-test"], ".", {})],
-        "out": [(player + ["out-guard-test"], ".", {})],
-        "audio": [(player + ["audio-guard-test"], ".", {})],
+        "guard": [(fake + ["dac-guard-test"], ".", {})],
+        "out": [(fake + ["out-guard-test"], ".", {})],
+        "audio": [(fake + ["audio-guard-test"], ".", {})],
+        "source": [(fake + ["dac-source-check"], ".", {})],
         "ui": [ui],
         "daemon": [daemon],
         # launcher-test itself also starts the real interfaces, which need a display.
@@ -170,7 +173,7 @@ def run(tree, kind, command, log):
     with open(log, errors="replace") as f:
         f.seek(begin)
         text = f.read()
-    bad = re.findall(r"^FAIL.*", text, re.M)
+    bad = re.findall(r"^(?:\[\w+\] )*(FAIL.*)", text, re.M)
     if bad and rc != 0:
         return NOTICED, "%d, e.g. %s" % (len(bad), re.sub(r"\s+", " ", bad[0])[:130])
     if rc != 0:
