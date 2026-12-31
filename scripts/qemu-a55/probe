@@ -34,6 +34,10 @@ watch() {
 	ls /opt3/musicOS/data/dac /dev/snd 2>&1 | lines "sound"
 	lines rootfs.log </contents/musicOS/rootfs.log
 	ls -l /contents/musicOS | lines contents
+	# Only to find out why something failed.
+	for log in musicosd.log shell.log; do
+		[ ! -e /opt3/musicOS/data/$log ] || tail -n 40 /opt3/musicOS/data/$log | lines $log
+	done
 	dmesg | grep -E 'musicos|fatal signal|Oops|segfault|unhandled|BUG:|Kernel panic|Out of memory' | lines dmesg
 	say "end=0"
 	sync
