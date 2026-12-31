@@ -257,8 +257,10 @@ chmod 0755 "$TARGET_DIR/etc/init.d/S00musicos" "$TARGET_DIR/etc/init.d/S15nvp" \
 	"$TARGET_DIR/etc/init.d/S95player-watchdog" \
 	2>/dev/null || true
 
-# arecord is a link to aplay.
-SOUND_PROGRAMS="aplay arecord amixer speaker-test bluealsa-aplay mpg123 out123"
+# Programs that play, record or change the volume without asking dac_guard.c.
+# The only list: NW-A55 removes them, and further down none may be left.
+# arecord is a link to aplay; aserver plays for other programs.
+SOUND_PROGRAMS="aplay arecord amixer alsamixer alsactl alsaloop alsaucm speaker-test aserver bluealsa-aplay mpg123 out123 tinyplay tinymix"
 
 # First NW-A55 version: no Bluetooth, Wi-Fi or hardware EQ.  Their scripts load
 # kernel modules built for other models, so they are removed rather than
@@ -275,11 +277,13 @@ if [ "$DEVICE" = "a55" ]; then
 	# Takes only volume tables whose checksum it knows; the one from the overlay
 	# would fall back to a table of NW-ZX300A, which could be far too loud.
 	install -m 0755 "$BOARD_DIR/a55/S17dac" "$TARGET_DIR/etc/init.d/S17dac"
-	# Programs that play or change the volume without asking dac_guard.c.
+	# Where packages put programs; one somewhere else stops the build.
 	for p in $SOUND_PROGRAMS; do
 		rm -f "$TARGET_DIR/bin/$p" "$TARGET_DIR/sbin/$p" "$TARGET_DIR/usr/bin/$p" "$TARGET_DIR/usr/sbin/$p"
 	done
 	echo "post-build: a55: sound programs removed"
+	# Buildroot writes the name of musicos_defconfig, which is for NW-ZX300A.
+	echo "musicOS (NW-A55)" > "$TARGET_DIR/etc/issue"
 	# Writes down how far the start got; nothing waits for it.
 	install -m 0755 "$BOARD_DIR/a55/S00b-a55log" "$TARGET_DIR/etc/init.d/S00b-a55log"
 else
@@ -306,7 +310,7 @@ for f in bin/busybox sbin/init sbin/mkfs.ext4 "$own" \
 done
 
 if [ "$DEVICE" = "a55" ]; then
-	for p in $SOUND_PROGRAMS alsamixer alsactl alsaloop alsaucm tinyplay tinymix; do
+	for p in $SOUND_PROGRAMS; do
 		found="$(find "$TARGET_DIR" -name "$p" ! -type d)"
 		[ -z "$found" ] || {
 			echo "post-build: a55: sound program in the image: $found" >&2

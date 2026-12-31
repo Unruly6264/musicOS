@@ -169,8 +169,11 @@ refused("aplay as a link", lambda w: w.link("/usr/bin/aplay", "x"), "/usr/bin/ap
 # The names post-build.sh stops at, whatever they are by now.
 with open(HERE + "/../br2-external/board/musicos/post-build.sh") as f:
     build = f.read()
-sound = re.search(r'^SOUND_PROGRAMS="(.*)"$', build, re.M).group(1) + max(re.findall(r"for p in \$SOUND_PROGRAMS(.*); do", build), key=len)
-check("names of sound programs found", len(sound.split()) >= 13, sound)
+sound = re.search(r'^SOUND_PROGRAMS="(.*)"$', build, re.M).group(1)
+check("names of sound programs found", len(sound.split()) >= 14, sound)
+with open(HERE + "/a55-image-check.py") as f:
+    own = re.search(r'^SOUND = \((.*?)\)\.split\(\)$', f.read(), re.M | re.S).group(1)
+check("the same names in a55-image-check.py", sorted(re.sub(r'"\s*"|"', "", own).split()) == sorted(sound.split()), own)
 for name in sound.split():
     refused("program " + name, lambda w, n=name: w.put("/usr/sbin/" + n), "/usr/sbin/%s: plays sound" % name)
 services = re.search(r"for s in (S34wmt.*); do", build).group(1).split()

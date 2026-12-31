@@ -78,7 +78,10 @@ clash() { DEVICE=zx300a br_rejects a55 help; }
 check "buildroot.sh rejects a conflicting device" clash
 
 # --- post-build.sh, against a fake target tree ----------------------------
-SOUND="usr/bin/aplay usr/bin/arecord usr/bin/amixer usr/bin/speaker-test usr/bin/bluealsa-aplay usr/bin/mpg123 usr/bin/out123"
+PROGRAMS=$ROOT/scripts/a55-packaged-programs.txt # of the packages, each where it belongs
+SOUND="usr/bin/aplay usr/bin/arecord usr/bin/amixer usr/bin/alsamixer usr/sbin/alsactl usr/bin/speaker-test
+	usr/bin/aserver usr/bin/bluealsa-aplay usr/bin/mpg123 usr/bin/out123"
+ISSUE=$(sed -n 's/^BR2_TARGET_GENERIC_ISSUE="\(.*\)"$/\1/p' "$ROOT/br2-external/configs/musicos_defconfig")
 OVERLAY=$ROOT/br2-external/board/musicos/rootfs-overlay
 RADIO="S34wmt S35bt S36wifi S40bluetoothd S40btaddr S41bluealsa S89eq"
 # What the packages of musicos_defconfig put next to those of the overlay, read
@@ -88,12 +91,19 @@ fake_target() {
 	rm -rf "$T/target"
 	mkdir -p "$T/target/usr/bin" "$T/target/usr/lib/musicos/wifi" "$T/target/bin" \
 		"$T/target/sbin" "$T/target/lib"
+	(
+		set -f # busybox has a program [
+		grep -v '^#' "$PROGRAMS" | while read -r _ folder names; do
+			mkdir -p "$T/target/$folder"
+			cd "$T/target/$folder"
+			for f in $names; do echo fake >"$f"; done
+			chmod +x $names
+		done
+	)
 	cp -R "$ROOT/br2-external/board/musicos/rootfs-overlay/etc" "$T/target/etc"
 	cp -R "$ROOT/br2-external/board/musicos/rootfs-overlay/usr/." "$T/target/usr"
-	for f in $SOUND usr/bin/sha256sum usr/bin/musicosd usr/bin/musicos-airplayd usr/bin/musicos-launcher \
-		usr/bin/musicos-shell usr/bin/musicos-ui-classic usr/bin/musicos-ctl \
-		usr/bin/musicos-eq-stock bin/busybox sbin/init \
-		sbin/mkfs.ext4 etc/init.d/rcS lib/ld-linux-armhf.so.3 \
+	echo "$ISSUE" >"$T/target/etc/issue"
+	for f in usr/bin/musicos-eq-stock etc/init.d/rcS lib/ld-linux-armhf.so.3 \
 		usr/lib/musicos/cxd3778gf_tone_apply.ko usr/lib/musicos/wifi/wlan_mt.ko; do
 		echo fake >"$T/target/$f"
 		chmod +x "$T/target/$f"
@@ -115,6 +125,7 @@ first_service() { # as rcS sorts them, whatever the language
 		[ "$(cd "$T/target/etc/init.d" && export LC_ALL=$l && set -- S??* && echo "$1")" = "$1" ] || return 1
 	done
 }
+greeting() { [ "$(cat "$T/target/etc/issue")" = "$1" ]; }
 all_radio() { for s in $RADIO; do [ -e "$T/target/etc/init.d/$s" ] || return 1; done; }
 no_radio()  { for s in $RADIO; do [ ! -e "$T/target/etc/init.d/$s" ] || return 1; done; }
 
@@ -126,6 +137,7 @@ for d in zx300a wm1a; do
 	all_sound() { for f in $SOUND; do [ -x "$T/target/$f" ] || return 1; done; }
 	check "$d: sound programs kept"    all_sound
 	check "$d: takes its volume table as before" cmp "$OVERLAY/etc/init.d/S17dac" "$T/target/etc/init.d/S17dac"
+	check "$d: greeting as Buildroot wrote it" greeting "musicOS (NW-ZX300A)"
 	check "$d: no trial start"         not test -e "$T/target/etc/init.d/S00a55-trial"
 	check "$d: no log of the start"    not test -e "$T/target/etc/init.d/S00b-a55log"
 done
@@ -217,6 +229,7 @@ nobody_asks() { # only post-build.sh, this test and its deliberate mistakes know
 check "a55: no workflow or script asks for it" nobody_asks
 post_build a55
 check "a55: radio and EQ services gone" no_radio
+check "a55: greeting with its own name" greeting "musicOS (NW-A55)"
 check "a55: other services kept"       test -x "$T/target/etc/init.d/S90musicosd"
 check "a55: trial start is the first service" first_service S00a55-trial
 check "a55: trial start is executable" test -x "$T/target/etc/init.d/S00a55-trial"
@@ -226,7 +239,7 @@ check "a55: log of the start is executable" test -x "$T/target/etc/init.d/S00b-a
 check "a55: its own S17dac"            cmp "$ROOT/br2-external/board/musicos/a55/S17dac" "$T/target/etc/init.d/S17dac"
 check "a55: its S17dac is executable"  test -x "$T/target/etc/init.d/S17dac"
 # Whoever plays past dac_guard.c could be far too loud.
-NAMES='aplay|arecord|amixer|alsamixer|alsactl|alsaloop|alsaucm|speaker-test|bluealsa-aplay|mpg123|out123|tinyplay|tinymix'
+NAMES='aplay|arecord|amixer|alsamixer|alsactl|alsaloop|alsaucm|aserver|speaker-test|bluealsa-aplay|mpg123|out123|tinyplay|tinymix'
 no_sound() { ! find "$T/target" | grep -E "/($NAMES)\$"; }
 check "a55: no sound programs"         no_sound
 callers() { # callers PATH...: files that name such a program outside a comment

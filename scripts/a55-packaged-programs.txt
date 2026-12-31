@@ -1,0 +1,38 @@
+# The programs that the packages of musicos_defconfig put into the image, for the
+# made-up image of device-profile-test.sh.  Read from the makefiles of Buildroot
+# 2026.02.3 and of the packages themselves, with the options musicos_defconfig
+# gives.  A line: package, folder, names.  Not from a finished image: compare with
+# files.txt of a55-image-reports when there is one.
+alsa-lib usr/bin aserver
+alsa-utils usr/bin alsamixer amixer aplay arecord speaker-test
+alsa-utils usr/sbin alsactl
+android-tools usr/bin adbd
+avahi usr/bin avahi-browse avahi-browse-domains avahi-publish avahi-publish-address avahi-publish-service avahi-resolve avahi-resolve-address avahi-resolve-host-name avahi-set-host-name
+avahi usr/sbin avahi-daemon avahi-dnsconfd
+bluez5_utils usr/bin bluemoon bluetoothctl btattach btmon ciptool gatttool hciattach hciconfig hcidump hcitool hex2hcd isotest l2ping l2test mpris-proxy rctest rfcomm sdptool
+bluez5_utils usr/libexec/bluetooth bluetoothd
+busybox . linuxrc
+busybox bin arch ash base32 base64 busybox cat chattr chgrp chmod chown cp cpio date dd df dmesg dnsdomainname dumpkmap echo egrep false fdflush fgrep getopt grep gunzip gzip hostname kill link linux32 linux64 ln login ls lsattr mkdir mknod mktemp more mount mountpoint mt mv netstat nice nuke pidof ping pipe_progress printenv ps pwd resume rm rmdir run-parts sed setarch setpriv setserial sh sleep stty su sync tar touch true umount uname usleep vi watch zcat
+busybox sbin arp blkid devmem fdisk freeramdisk fsck fstrim getty halt hdparm hwclock ifconfig ifdown ifup init insmod ip ipaddr iplink ipneigh iproute iprule iptunnel klogd loadkmap losetup lsmod makedevs mdev mkdosfs mke2fs mkswap modprobe nameif pivot_root poweroff reboot rmmod route run-init runlevel setconsole start-stop-daemon sulogin swapoff swapon switch_root sysctl syslogd udhcpc uevent vconfig watchdog
+busybox usr/bin [ [[ ar ascii awk basename bc bunzip2 bzcat chrt chvt cksum clear cmp crc32 crontab cut dc deallocvt diff dirname dos2unix du eject env expr factor fallocate find flock fold free fuser getfattr head hexdump hexedit hostid id install ipcrm ipcs killall last less logger logname lsof lspci lsscsi lsusb lzcat lzma lzopcat md5sum mesg microcom mkfifo mkpasswd nl nohup nproc nslookup od openvt passwd paste patch printf readlink realpath renice reset resize seq setfattr setkeycodes setsid sha1sum sha256sum sha3sum sha512sum shred sort strings svc svok tail tee telnet test tftp time top tr traceroute tree truncate ts tsort tty uniq unix2dos unlink unlzma unlzop unxz unzip uptime uudecode uuencode vlock w wc wget which who whoami xargs xxd xz xzcat yes
+busybox usr/sbin addgroup adduser arping chroot crond delgroup deluser dnsd ether-wake fbset fdformat fsfreeze i2cdetect i2cdump i2cget i2cset i2ctransfer inetd killall5 loadfont mim nologin partprobe rdate readprofile seedrng setlogcons ubirename
+dbus usr/bin dbus-cleanup-sockets dbus-daemon dbus-launch dbus-monitor dbus-run-session dbus-send dbus-test-tool dbus-update-activation-environment dbus-uuidgen
+dbus usr/libexec dbus-daemon-launch-helper
+dosfstools sbin dosfsck dosfslabel fatlabel fsck.fat fsck.msdos fsck.vfat mkdosfs mkfs.fat mkfs.msdos mkfs.vfat
+dropbear usr/bin dropbearconvert dropbearkey scp
+dropbear usr/sbin dropbear
+e2fsprogs bin chattr lsattr
+e2fsprogs sbin badblocks dumpe2fs e2freefrag e2fsck e2label e2undo filefrag fsck fsck.ext2 fsck.ext3 fsck.ext4 logsave mke2fs mkfs.ext2 mkfs.ext3 mkfs.ext4 mklost+found resize2fs tune2fs
+expat usr/bin xmlwf
+flac usr/bin flac metaflac
+glibc sbin ldconfig
+glibc usr/bin getconf ldd locale
+iw usr/sbin iw
+libglib2 usr/bin gapplication gdbus gi-compile-repository gi-decompile-typelib gi-inspect-typelib gio gio-querymodules gresource gsettings
+mpg123 usr/bin mpg123 mpg123-id3dump mpg123-strip out123
+musicos-bluez-alsa usr/bin a2dpconf bluealsa bluealsa-aplay bluealsa-cli
+musicos-player usr/bin musicos-airplayd musicos-ctl musicos-launcher musicos-shell musicos-ui-classic musicosd
+musicos-webd usr/bin musicos-webd
+pcre2 usr/bin pcre2grep pcre2test
+sqlite usr/bin sqlite3
+wpa_supplicant usr/sbin wpa_cli wpa_passphrase wpa_supplicant

@@ -33,9 +33,9 @@ import arm_elf  # noqa: E402
 FROM_PLAYER = {"libEGL.so", "libGLESv2.so"}
 FOLDERS = ("/lib", "/usr/lib")
 RADIO = "S34wmt S35bt S36wifi S40bluetoothd S40btaddr S41bluealsa S89eq".split()
-# Those that post-build.sh does not let through either.
+# SOUND_PROGRAMS of post-build.sh; the test compares the two.
 SOUND = ("aplay arecord amixer speaker-test bluealsa-aplay mpg123 out123 "
-         "alsamixer alsactl alsaloop alsaucm tinyplay tinymix").split()
+         "alsamixer alsactl alsaloop alsaucm aserver tinyplay tinymix").split()
 
 
 def read(path):
