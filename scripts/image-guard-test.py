@@ -73,7 +73,7 @@ class World:
             put(self.tree, "etc/init.d/" + name, open(self.board + "a55/" + name, "rb").read())
         self.package = {"busybox": ["bin/busybox", "bin/sh", "bin/["], "glibc": ["lib/libc.so.6"],
                         "alsa-utils": ["usr/share/sounds/alsa/Front_Center.wav"], "skeleton": ["etc/passwd"],
-                        "avahi": ["etc/avahi/avahi-daemon.conf"], "gone": ["usr/share/man/x.1"],
+                        "avahi": ["etc/avahi/avahi-daemon.conf"], "ffmpeg": ["usr/lib/libavutil.so.58"], "gone": ["usr/share/man/x.1"],
                         "initscripts": ["etc/init.d/rcS", "etc/init.d/rcK"], "dbus": ["etc/init.d/S30dbus-daemon"]}
         for path in self.package["initscripts"] + self.package["dbus"]:
             put(self.tree, path)
@@ -84,6 +84,9 @@ class World:
         put(self.tree, "lib/libc.so.6", elf(3, more=b"-----BEGIN %s-----\0-----BEGIN %s-----\n\0androidboot.serialno=\0" % ((b"RSA PRIVATE KEY",) * 2)))
         put(self.tree, "usr/share/sounds/alsa/Front_Center.wav", b"RIFF\0\0")
         put(self.tree, "etc/passwd")
+        # As ffmpeg.mk and "make install" of OpenSSL really leave them.
+        put(self.tree, "usr/lib/libavutil.so.58", elf(more=b"--disable-nonfree --disable-libfdk-aac --disable-libcdio\0"))
+        os.makedirs(self.tree + "/etc/ssl/private")
         for f in ("usr/lib/os-release", "etc/hostname", "etc/issue", "etc/musicos-release",
                   "usr/lib/locale/C.utf8/LC_CTYPE", "usr/lib/locale/zh_CN.utf8/LC_MESSAGES/SYS_LC_MESSAGES",
                   "usr/lib/gconv/gconv-modules", "usr/share/glib-2.0/schemas/gschemas.compiled",
@@ -250,6 +253,10 @@ def test_names():
     for d in ("firmware", "backup", "private"):
         refused("folder " + d, lambda w, d=d: w.installed("usr/%s/x" % d),
                 "/usr/%s: folder '%s'" % (d, d), "/usr/%s/x: folder '%s'" % (d, d))
+    refused("key of OpenSSL", lambda w: w.installed("etc/ssl/private/x"), "/etc/ssl/private/x: folder 'private'")
+    refused("folder in that of OpenSSL", lambda w: os.makedirs(w.tree + "/etc/ssl/private/x"),
+            "/etc/ssl/private/x: folder 'private'")
+    refused("such a folder elsewhere", lambda w: os.makedirs(w.tree + "/etc/private"), "/etc/private: folder 'private'")
     refused("empty folder", lambda w: os.makedirs(w.tree + "/lib/firmware"), "/lib/firmware: folder 'firmware'")
     for option in ("FDK_AAC", "MUSICOS_BLUEZ_ALSA_AAC", "FFMPEG_NONFREE", "FFMPEG_GPL", "MALI_BLOB", "SONY_ADBD"):
         line = "BR2_PACKAGE_%s=y" % option
@@ -278,6 +285,8 @@ def test_content():
                         ("x86", elf(machine=3)), ("cut off", elf()[:51])):
         content("program: " + label, data, "program for another processor")
     content("program with fdk-aac", elf(more=b"libfdk-aac.so.2\0"), "uses fdk-aac")
+    content("FFmpeg with fdk-aac", elf(more=b"--disable-libx264 --enable-libfdk-aac\0"), "uses fdk-aac")
+    content("FFmpeg without, but linked to it", elf(more=b"libfdk-aac.so.2\0--disable-libfdk-aac\0"), "uses fdk-aac")
     begin = b"-----BEGIN %s-----\n" % b"RSA PRIVATE KEY"
     secret = "contains a private key or an access token"
     content("key", begin + b"abc", secret)

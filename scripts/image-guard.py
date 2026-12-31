@@ -66,6 +66,10 @@ DENY_EXT = guard.DENY_EXT - {"so"}
 SOUNDS = re.compile(r"usr/share/sounds/alsa/[A-Za-z_]+\.wav\Z")
 PACKED = re.compile(r"(usr/share/musicos/web/.+\.(?:html|js|css|svg))\.gz\Z")
 DENY_NAME = re.compile(r"libmali|fdk-aac|lib(?:egl|glesv\d\w*)\.so", re.I)
+# "make install" of OpenSSL makes it, empty.  What is in it stays forbidden.
+EMPTY_FOLDER = "etc/ssl/private"
+# FFmpeg's libraries hold the options they were built with, this one included.
+FDK_AAC = re.compile(rb"(?<!--disable-)libfdk-aac")
 DENY_PACKAGES = ("mali-blob", "sony-adbd", "fdk-aac")
 DENY_OPTIONS = re.compile(r"^BR2_PACKAGE_(?:FDK_AAC|MUSICOS_BLUEZ_ALSA_AAC|FFMPEG_NONFREE|FFMPEG_GPL"
                           r"|MALI_BLOB|SONY_ADBD)=y$", re.M)
@@ -273,7 +277,7 @@ def bad_name(e, who):
         return "library that must not be in the image"
     parts = e.path.lower().split("/")
     for d in parts if e.kind == "dir" else parts[:-1]:
-        if d in guard.DENY_DIRS:
+        if d in guard.DENY_DIRS and not (e.kind == "dir" and e.path == EMPTY_FOLDER):
             return "folder '%s'" % d
     if e.kind == "dir":
         return None
@@ -314,7 +318,7 @@ def bad_content(data, who, tables):
             return "program for another processor"
         if struct.unpack_from("<H", data, 16)[0] not in (ET_EXEC, ET_DYN):
             return "kernel module or object file"
-        if b"libfdk-aac" in data:
+        if FDK_AAC.search(data):
             return "uses fdk-aac"
         if SECRET_IN_PROGRAM.search(data):
             return "contains a private key or an access token"
