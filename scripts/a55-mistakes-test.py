@@ -111,7 +111,7 @@ class World:
         shutil.copytree(HERE, self.repo + "/scripts", ignore=shutil.ignore_patterns("__pycache__"))
         for name in ("br2-external", "webd", "player", "LICENSES", "LICENSE.md"):
             os.symlink(os.path.join(ROOT, name), os.path.join(self.repo, name))
-        self.release = RELEASE
+        self.release = self.inside = RELEASE     # in the manifest, in the image
         self.package = {
             "initscripts": {"etc/init.d/rcS": b"#!/bin/sh\n"},
             "musicos-webd": {"usr/bin/musicos-webd": elf(more=b"\0getrandom\0statx\0")},
@@ -146,12 +146,12 @@ class World:
                     os.symlink(data, where)
                 else:
                     open(where, "wb").write(data)
-        open(tree + "/etc/musicos-release", "w").write(self.release)
+        open(tree + "/etc/musicos-release", "w").write(self.inside)
         open(self.out + "/.config", "w").write("BR2_arm=y\n")
         open(self.out + "/build/packages-file-list.txt", "w").write(
             "".join("%s,./%s\n" % (p, f) for p, files in self.package.items() for f in files))
         a, b = (self.images + "/rootfs-%s.ext4" % slot for slot in "ab")
-        subprocess.run(["mke2fs", "-q", "-t", "ext4", "-O", "^64bit,^metadata_csum,^orphan_file", "-d", tree, a, "8M"], check=True)
+        subprocess.run(["mke2fs", "-q", "-t", "ext4", "-b", "1024", "-O", "^64bit,^metadata_csum,^orphan_file", "-d", tree, a, "8M"], check=True)
         shutil.copyfile(a, b)
         self.sum = hashlib.sha256(open(a, "rb").read()).hexdigest()
         open(self.images + "/musicos-rootfs.manifest", "w").write(
@@ -256,10 +256,25 @@ def tests():
             w.proof = w.proof.replace(old, new)
         error("proof for QEMU " + label, other_proof, first, "have passed prepare, allow, start")
 
-    def installable(w):
-        w.release = RELEASE.replace("=no", "=yes")
-        w.wrap("a55-image-check.py", "code = 0")
-    error("a copy for a player, and the check is blind", installable, first, "the copy says install=no")
+    for where in ("release", "inside"):
+        def installable(w, where=where):
+            setattr(w, where, RELEASE.replace("=no", "=yes"))
+            w.wrap("a55-image-check.py", "code = 0")
+        error(f"a copy for a player ({where}), and the check is blind", installable, first, "the copy says install=no")
+
+    def full_folder(w):
+        """/usr/share gets a second block with the next name, so its size changes."""
+        w.package["skeleton"].update({"usr/share/" + str(n) * size: b"" for n, size in enumerate((240, 240, 240, 230))})
+
+    def grown(w, code, said):
+        again, sizes = w.top + "/again", []
+        shutil.copyfile(w.images + "/rootfs-a.ext4", again)
+        m.edit(again, m.UNKNOWN, b"x", False, w.top + "/forged")
+        for image in (w.images + "/rootfs-a.ext4", again):
+            r = subprocess.run(["debugfs", "-R", "stat /usr/share", image], capture_output=True, text=True, check=True)
+            sizes.append(r.stdout.split("Size: ")[1].split()[0])
+        check("a folder that grows is no other change", code == 0 and sizes == ["1024", "2048"], f"{said} {sizes}")
+    with_world(full_folder, grown)
 
     def debugfs(change):
         def path(w):
@@ -271,6 +286,8 @@ def tests():
         return path
     two = '[ "$1" != -w ] || ! grep -q dnsconfd "$(dirname "$0")/../commands" || echo "rm /usr/share/text" >>"$(dirname "$0")/../commands"'
     error("one file more was changed", lambda w: None, NAMES[2], "nothing else was changed", debugfs(two))
+    other = """f=$(sed -n 's/^write "\\(.*\\)" a55-mistake.txt$/\\1/p' "$(dirname "$0")/../commands"); [ -z "$f" ] || echo x >>"$f\""""
+    error("another file than the made-up one", lambda w: None, NAMES[0], "the made-up file is in the copy", debugfs(other))
     cannot("debugfs complains", lambda w: None, "debugfs: rm: no", debugfs('[ "$1" != -w ] || echo "rm: no" >&2'))
     cannot("debugfs fails", lambda w: None, "debugfs: 3", debugfs('[ "$1" != -w ] || exit 3'))
     cannot("the file is no longer there", lambda w: w.package["avahi"].pop("usr/sbin/avahi-dnsconfd"), "choose another file: /usr/sbin/avahi-dnsconfd")

@@ -168,10 +168,10 @@ class Copy:
         return r.returncode, r.stdout
 
     def files(self) -> dict[str, str]:
-        """path -> everything image-guard.py has listed about it, but for folders"""
+        """path -> everything image-guard.py has listed about it (of a folder no size)"""
         with open(self.list, encoding="utf-8", errors="surrogateescape") as f:
             lines = [line.rstrip("\n").split("\t") for line in f]
-        return {line[-1]: "\t".join(line) for line in lines if line[1][:2] != "04"}
+        return {line[-1]: "\t".join(line) for line in lines}
 
     def not_for_a_player(self) -> bool:
         there = (os.path.join(self.images, MANIFEST), os.path.join(self.tree, "etc/musicos-release"))

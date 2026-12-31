@@ -226,6 +226,8 @@ in_copies() {
 	python3 "$ROOT/scripts/a55-mistakes.py" --images "$out/images" --out "$out" \
 		--commit "$(git -C "$ROOT" rev-parse HEAD)" --work "$MISTAKES" --packages "$ROOT/build/a55-debs" \
 		--qemu-report "$REPORTS/qemu.txt" --report "$REPORTS/$MISTAKES_NAME" || rc=$?
+	# It has to say so itself: no report is no proof.
+	[ $rc -ne 0 ] || grep -qxE 'mistakes: all [0-9]+ were noticed' "$REPORTS/$MISTAKES_NAME" || rc=1
 	after=$(cd "$out/images" && sums rootfs-a.ext4 rootfs-b.ext4 musicos-rootfs.manifest) || after=
 	if [ "$after" = "$before" ]; then
 		echo "the image afterwards: sha256=${after%% *}, not changed"

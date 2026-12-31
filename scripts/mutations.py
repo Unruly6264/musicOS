@@ -1958,7 +1958,7 @@ in_file("scripts/a55-ci-image.sh", "ciimage", mistakes=[
     mistake("refused reports stay", LEFT + LIST, LEFT + LIST.replace('rm -rf "$REPORTS"; ', "")),
     mistake("missing report passes", '\tfor f in $REPORT_NAMES; do [ -s "$REPORTS/$f" ] || die "no report $f"; done\n', ""),
     mistake("old reports stay", '\trm -rf "$REPORTS"\n', ""),
-    mistake("in_qemu: no image passes", '[ -s "$image" ] || die "no image"\n\tsum=', "\tsum="),
+    mistake("in_qemu: no image passes", '[ -s "$1" ] || die "no image"\n\tsum=', "\tsum="),
     mistake("in_qemu: checks not needed", 'grep -qx checks=passed "$REPORTS/summary.txt" || die', ": || die"),
     mistake("in_qemu: sum of the image not compared", 'grep -qx "image sha256=${sum%% *}" "$REPORTS/summary.txt" || die', ": || die"),
     mistake("in_qemu: exit code of the test ignored", '--console "$REPORTS/qemu-console.txt" || rc=$?',
@@ -2284,8 +2284,8 @@ in_file("scripts/a55-qemu.py", "qemu", mistakes=step7([
 ]))
 
 in_file(".github/workflows/a55-image.yml", "qemu", mistakes=step7([
-    ("job: 90 minutes", "timeout-minutes: 150", "timeout-minutes: 90"),
-    ("job: more than GitHub allows", "timeout-minutes: 150", "timeout-minutes: 361"),
+    ("job: 90 minutes", "timeout-minutes: 180", "timeout-minutes: 90"),
+    ("job: more than GitHub allows", "timeout-minutes: 180", "timeout-minutes: 361"),
 ]))
 in_file("scripts/a55-qemu.py", "qemu", mistakes=step7([
     ("SECONDS longer than the job", '"off": 300}', '"off": 1500}'),
@@ -2322,6 +2322,119 @@ in_file("br2-external/board/musicos/rootfs-overlay/usr/bin/musicos-shutdown", "s
     step7_down("p27: /data instead of /opt3", A55_RO, A55_RO.replace("ro /opt3 2", "ro /data 2")),
     step7_down("p27: does not say that it failed", 'kmsg "/opt3 remount ro failed, p27 stays in use"', "true"),
     step7_down("p27: read-only after umount", a55_p27_after_umount),
+])
+
+# Deliberate mistakes in copies of the real image, scripts/a55-mistakes.py.
+def copies(name, old, new=None, **options):
+    return mistake("copies: " + name, old, new, **options)
+
+
+SHOULD = 'right = code == 1 and bool(found) and all(re.fullmatch(why, reason) for reason in found)'
+PROVEN = 'good = (lines.count(f"image sha256={original}") == 1 and lines.count(qemu_test.WORKS) == 1\n'
+
+in_file("scripts/a55-mistakes.py", "mistakes", mistakes=[
+    copies("program for Linux 3.10 as the newer one", "program_for((3, 11, 0))", "program_for((3, 10, 0))"),
+    copies("exit code of debugfs ignored", "if r.returncode or said:", "if said:"),
+    copies("what debugfs says ignored", "if r.returncode or said:", "if r.returncode:"),
+    copies("the version of debugfs is a complaint", r' and not re.match(r"debugfs \d", line)', ""),
+    copies("file not taken out", '([f"rm {name}"] if there else [])', "[]"),
+    copies("made-up file not written", """f'write "{scratch}" {name}', """, ""),
+    copies("mode not set", ', f"sif {name} mode 0100755"', ""),
+    copies("number of reasons not compared", "return found if len(found) == int(m.group(1)) else []", "return found"),
+    copies("reasons of any check", "{re.escape(name)}", r"\S+"),
+    copies("any line is a reason", ' if other.startswith("  ")]', "]"),
+    copies("errors not counted", "self.bad += not good", "self.bad += 0"),
+    copies("report not written", 'self.file.write(line + "\\n")', "pass"),
+    copies("manifest keeps the old sum", "manifest.replace(original.encode(), self.sum.encode())", "manifest"),
+    copies("second slot is the old one", "shutil.copyfile(self.image, os.path.join(self.images, SECOND))",
+           "shutil.copyfile(os.path.join(self.a.images, SECOND), os.path.join(self.images, SECOND))"),
+    copies("only the first column compared", r'"\t".join(line) for line in lines', "line[0] for line in lines"),
+    copies("every copy is not for a player", 'return all(complete.values(read(path), "install") == ["no"] for path in there)',
+           "return True"),
+    copies("install= only in the manifest", "for path in there)", "for path in there[:1])"),
+    copies("install= only in musicos-release", "for path in there)", "for path in there[1:])"),
+    copies("no image-guard.py", "for name in CONTROLS:", "for name in CONTROLS[1:]:"),
+    copies("no kernel check", "for name in CONTROLS:", "for name in (GUARD, COMPLETE):"),
+    copies("no check of completeness", "for name in CONTROLS:", "for name in CONTROLS[:2]:"),
+    copies("another check may refuse", "code == 0, f", "True, f"),
+    copies("who has to refuse is asked of all", "            continue\n", ""),
+    copies("refusal with any exit code", SHOULD, SHOULD.replace("code == 1 and ", "")),
+    copies("refusal without a reason", SHOULD, SHOULD.replace("bool(found) and ", "")),
+    copies("any reason", SHOULD, "right = code == 1 and bool(found)"),
+    copies("one right reason is enough", SHOULD, SHOULD.replace("all(", "any(")),
+    copies("install=no not looked at", '    report.check("the copy says install=no", copy.not_for_a_player())\n', ""),
+    copies("proof: any image", PROVEN, PROVEN.replace('lines.count(f"image sha256={original}") == 1', "True")),
+    copies("proof: need not have worked", PROVEN, PROVEN.replace("lines.count(qemu_test.WORKS) == 1", "True")),
+    copies("proof: any scenarios", ' and all(lines.count(f"--- {s}") == 1 for s in qemu_test.SHORT)', ""),
+    copies("proof: bad lines allowed", ' and not any(line.startswith("BAD ") for line in lines)', ""),
+    copies("QEMU: the whole test", '"--short", "--image"', '"--image"'),
+    copies("QEMU: any image", 'lines.count(f"image sha256={copy.sum}") == 1', "True"),
+    copies("QEMU: any scenarios", '\n                 and [line[4:] for line in lines if line.startswith("--- ")] == list(qemu_test.SHORT)', ""),
+    copies("QEMU: any exit code", "code == 1 and found == IN_QEMU", "found == IN_QEMU"),
+    copies("QEMU: any errors", "code == 1 and found == IN_QEMU", "code == 1"),
+    copies("good copy not compared with the image", '    report.check("the copy is the image", copy.sum == original, copy.sum)\n', "",
+           same="copyfile() has just made that copy; the line is for the report"),
+    copies("goes on without the proof", '    if report.bad:\n        report.tell("without this the rest would prove nothing")\n        return\n', ""),
+    copies("no proof for QEMU", "    before(report, a, original)\n", ""),
+    copies("good copy not checked", "    look(report, copy, None, None)\n", ""),
+    copies("a changed image is no reason to stop", 'raise CannotRun(f"the image has changed, choose another file: {path or LIBRARY}")',
+           "pass"),
+    copies("other changes not looked for", '        report.check("nothing else was changed", differs == [path], str(differs[:5]))\n', ""),
+    copies("made-up file not looked for",
+           '            report.check("the made-up file is in the copy", now.get(path, "").startswith(hashlib.sha256(data).hexdigest() + "\\t"))\n',
+           "            pass\n"),
+    copies("no QEMU", "            in_qemu(report, a, copy)\n", "            pass\n"),
+    copies("QEMU for every mistake", "        if who is None:\n", "        if True:\n"),
+    copies("good copy stays", "resolve\n    copy.remove()\n", "resolve\n"),
+    copies("bad copies stay", "            in_qemu(report, a, copy)\n        copy.remove()\n", "            in_qemu(report, a, copy)\n"),
+    copies("errors end with 0", "return 1 if report.bad else 0", "return 0"),
+    copies("cannot run ends with 0", "        return 2\n", "        return 0\n"),
+    copies("always says that all were noticed", "f'{report.bad} errors' if report.bad else f'all", "f'all"),
+    copies("old work folder used", "os.makedirs(a.work)  ", "os.makedirs(a.work, exist_ok=True)  "),
+])
+
+BEFORE = 'before=$(cd "$out/images" && sums rootfs-a.ext4 rootfs-b.ext4 musicos-rootfs.manifest)'
+AFTER = BEFORE.replace("before=", "after=")
+
+
+def compared(name, files):
+    """Before and afterwards only these files get a checksum."""
+    old = "rootfs-a.ext4 rootfs-b.ext4 musicos-rootfs.manifest"
+    return copies(name, change((BEFORE, BEFORE.replace(old, files)), (AFTER, AFTER.replace(old, files))))
+
+
+TEE = 'fi | tee -a "$REPORTS/$MISTAKES_NAME"\n\t'
+
+in_file("scripts/a55-ci-image.sh", "ciimage", mistakes=[
+    copies("image not checked first", '\tchecked_image "$out/images/rootfs-a.ext4"\n', ""),
+    copies("old copies stay", 'rm -rf "$MISTAKES" "${REPORTS:?}/$MISTAKES_NAME"', 'rm -rf "${REPORTS:?}/$MISTAKES_NAME"'),
+    copies("old report stays", 'rm -rf "$MISTAKES" "${REPORTS:?}/$MISTAKES_NAME"', 'rm -rf "$MISTAKES"'),
+    copies("copies stay at the end", """\ttrap 'rm -rf "$MISTAKES"' EXIT\n""", ""),
+    copies("exit code of a55-mistakes.py ignored", '--report "$REPORTS/$MISTAKES_NAME" || rc=$?', '--report "$REPORTS/$MISTAKES_NAME" || true'),
+    copies("report says not changed", 'if [ "$after" = "$before" ]; then', "if true; then"),
+    copies("changed image is no error", '[ "$after" = "$before" ] || die', ": || die"),
+    compared("second slot not compared", "rootfs-a.ext4 musicos-rootfs.manifest"),
+    compared("manifest not compared", "rootfs-a.ext4 rootfs-b.ext4"),
+    compared("first slot not compared", "rootfs-b.ext4 musicos-rootfs.manifest"),
+    copies("list of reports not enforced", TEE + LIST, TEE.rstrip("\t")),
+    copies("refused reports stay", TEE + LIST, TEE + LIST.replace('rm -rf "$REPORTS"; ', "")),
+    copies("no report passes", '\t[ $rc -ne 0 ] || grep -qxE', '\ttrue || grep -qxE'),
+    copies("result ignored", '[ $rc -eq 0 ] || die "a mistake', ': || die "a mistake'),
+    copies("mistakes.txt not on the list", '" $REPORT_NAMES $QEMU_NAMES $MISTAKES_NAME "', '" $REPORT_NAMES $QEMU_NAMES "'),
+    copies("mistakes.txt not named", '<<<"$REPORT_NAMES $QEMU_NAMES $MISTAKES_NAME"', '<<<"$REPORT_NAMES $QEMU_NAMES"'),
+    copies("no checksums goes on", BEFORE + ' || die "no checksums"', BEFORE + " || true"),
+    copies("another proof for QEMU", '--qemu-report "$REPORTS/qemu.txt"', '--qemu-report "$REPORTS/summary.txt"'),
+    copies("another folder for the copies", '--work "$MISTAKES"', '--work "$ROOT/build/a55-qemu"'),
+])
+
+in_file("scripts/a55-qemu.py", "qemu", mistakes=[
+    copies("--short ignored", "for scenario in SHORT if a.short else SECONDS:", "for scenario in SECONDS:"),
+    copies("--short always", "for scenario in SHORT if a.short else SECONDS:", "for scenario in SHORT:"),
+    copies("short test without allow", 'SHORT = ("prepare", "allow", "start")', 'SHORT = ("prepare", "start")'),
+    copies("short test with old", 'SHORT = ("prepare", "allow", "start")', 'SHORT = ("prepare", "allow", "start", "old")'),
+    copies("short test says that it works", '"qemu: no errors in the short test" if a.short else WORKS', "WORKS"),
+    copies("short test: errors not in the last line", 'f"qemu: {v.bad} errors" if v.bad else "qemu: no errors in the short test" if a.short else WORKS',
+           '"qemu: no errors in the short test" if a.short else f"qemu: {v.bad} errors" if v.bad else WORKS'),
 ])
 
 # --short, for CI: something of every kind of test, together a few minutes.

@@ -232,7 +232,7 @@ again; mkdir -p "$IMAGES"; echo image >"$IMAGES/rootfs-a.ext4"; refused "nothing
 # shellcheck disable=SC2016 # for the stand-in
 stand_in "$T/bin/python3" python3 'name=$(basename "$1"); shift
 [ ! -e "'"$T"'/fails-$name" ] || rc=1
-while [ $# -gt 0 ]; do case $1 in --work) work=$2 ;; --report) echo report >"$2" ;; --console) echo console >"$2" ;; --list) echo list >"$2" ;; esac; shift; done
+while [ $# -gt 0 ]; do case $1 in --work) work=$2 ;; --report) [ -e "$A55_REPORTS/../forget" ] || echo "mistakes: all 4 were noticed" >"$2" ;; --console) echo console >"$2" ;; --list) echo list >"$2" ;; esac; shift; done
 if [ "$name" = a55-mistakes.py ]; then
 	[ ! -e "$work" ] || echo "there is something in $work"
 	mkdir -p "$work/bad"; echo broken >"$work/bad/rootfs-a.ext4"
@@ -249,12 +249,15 @@ check "mistakes: with the image that was checked, in a folder of their own" grep
 check "mistakes: nothing there from an earlier run" eval '! said "there is something in"'
 check "mistakes: the copies are gone" gone
 check "mistakes: the report says that the image is the same" [ "$(cat "$M")" = \
-	"report"$'\n'"the image afterwards: $(sed -n 's/^image sha256=/sha256=/p' "$S"), not changed" ]
+	"mistakes: all 4 were noticed"$'\n'"the image afterwards: $(sed -n 's/^image sha256=/sha256=/p' "$S"), not changed" ]
 started; : >"$T/fails-a55-mistakes.py"
 check "a mistake is not noticed: an error" not_run mistakes
 check "a mistake is not noticed: for that reason" said "a mistake was not noticed"
 check "a mistake is not noticed: all reports" [ "$(reports)" = "$NAMES" ]
 check "a mistake is not noticed: the copies are gone" gone
+started; echo "mistakes: all 4 were noticed" >"$M"; : >"$B/forget"
+check "only the report of an earlier run: an error" not_run mistakes
+check "only the report of an earlier run: for that reason" said "a mistake was not noticed"
 for f in rootfs-a.ext4 rootfs-b.ext4 musicos-rootfs.manifest; do
 	started; echo "echo x >>'$IMAGES/$f'" >"$B/do"
 	check "$f was changed: an error" not_run mistakes
