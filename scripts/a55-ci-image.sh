@@ -5,6 +5,7 @@
 # comes out, as build/a55-reports.
 #
 #   a55-ci-image.sh build     build it, check it, write the reports
+#   a55-ci-image.sh qemu      after that: start it in QEMU (a55-qemu.py)
 #   a55-ci-image.sh reports   the names of the reports, a closed list
 #
 # build runs itself in the container of the base (inside-build), this time with
@@ -29,6 +30,7 @@ MADE_HERE="webui/node_modules webui/dist player/third_party"
 
 # Everything that may leave the runner.  a55-image.yml names the same ones.
 REPORT_NAMES="summary.txt manifest.txt image-guard.txt files.txt kernel-310-check.txt kernel-310.txt image-check.txt"
+QEMU_NAMES="qemu.txt qemu-console.txt"
 
 NODE_URL=https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz
 NODE_SUM=d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2
@@ -152,7 +154,7 @@ closed_list() {
 	for f in "$REPORTS"/* "$REPORTS"/.[!.]*; do
 		[ -e "$f" ] || [ -L "$f" ] || continue
 		name=${f##*/}
-		case " $REPORT_NAMES " in *" $name "*) ;; *) die "$name is not on the list of reports" ;; esac
+		case " $REPORT_NAMES $QEMU_NAMES " in *" $name "*) ;; *) die "$name is not on the list of reports" ;; esac
 		[ -f "$f" ] && [ ! -L "$f" ] || die "$name is not a file"
 		[ "$(tr -d '\000' <"$f" | wc -c)" -eq "$(wc -c <"$f")" ] || die "$name is not text"
 	done
@@ -181,13 +183,34 @@ build() {
 	for f in $REPORT_NAMES; do [ -s "$REPORTS/$f" ] || die "no report $f"; done
 }
 
+# On the runner, not in the container.  Only with an image that passed the checks
+# in this very run: summary.txt says so, and names its checksum.
+in_qemu() {
+	local image=$ROOT/build/a55-tree/out/images/rootfs-a.ext4 sum f rc=0
+	[ -s "$image" ] || die "no image"
+	sum=$(sums "$image") || die "no checksum"
+	grep -qx checks=passed "$REPORTS/summary.txt" || die "the image has not passed the checks"
+	grep -qx "image sha256=${sum%% *}" "$REPORTS/summary.txt" || die "not the image that was checked"
+	python3 "$ROOT/scripts/a55-qemu.py" --image "$image" --work "$ROOT/build/a55-qemu" \
+		--report "$REPORTS/qemu.txt" --console "$REPORTS/qemu-console.txt" || rc=$?
+	# A console may say anything; the reports are text.
+	if [ -e "$REPORTS/qemu-console.txt" ]; then
+		tr -d '\000\r' <"$REPORTS/qemu-console.txt" >"$ROOT/build/a55-console" &&
+			mv "$ROOT/build/a55-console" "$REPORTS/qemu-console.txt" || rc=1
+	fi
+	(closed_list) || { rm -rf "$REPORTS"; die "no reports: see above"; }
+	[ $rc -eq 0 ] || die "the image does not work in QEMU ($rc)"
+	for f in $QEMU_NAMES; do [ -s "$REPORTS/$f" ] || die "no report $f"; done
+}
+
 case ${1:-} in
 build) build ;;
-reports) tr ' ' '\n' <<<"$REPORT_NAMES" ;;
+qemu) in_qemu ;;
+reports) tr ' ' '\n' <<<"$REPORT_NAMES $QEMU_NAMES" ;;
 inside-build) inside_build ;;
 check-image) check_image ;;   # these for the test
 summary) summary "${2:-0}" ;;
 closed-list) closed_list ;;
 get) get "$2" "$3" "$4" ;;
-*) die "usage: a55-ci-image.sh build|reports" ;;
+*) die "usage: a55-ci-image.sh build|qemu|reports" ;;
 esac

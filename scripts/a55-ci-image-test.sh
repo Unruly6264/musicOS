@@ -83,12 +83,13 @@ before() { local a b; a=$(step "$1") b=$(step "$2"); [ -n "$a" ] && [ -n "$b" ] 
 never() { [ -z "$(step "$1")" ]; }
 reports() { (cd "$A55_REPORTS" && ls -A | LC_ALL=C sort | tr '\n' ' '); }
 ALL="files.txt image-check.txt image-guard.txt kernel-310-check.txt kernel-310.txt manifest.txt summary.txt "
+NAMES="files.txt image-check.txt image-guard.txt kernel-310-check.txt kernel-310.txt manifest.txt qemu-console.txt qemu.txt summary.txt "
 
 # --- everything goes well --------------------------------------------------------
 again
 check "a good image" run build
 check "all reports and nothing else" [ "$(reports)" = "$ALL" ]
-check "the script names the same reports" [ "$(bash "$C/scripts/a55-ci-image.sh" reports | LC_ALL=C sort | tr '\n' ' ')" = "$ALL" ]
+check "the script names the same reports" [ "$(bash "$C/scripts/a55-ci-image.sh" reports | LC_ALL=C sort | tr '\n' ' ')" = "$NAMES" ]
 check "the base is checked before anything uses it" before base-check apt-get
 check "and before the tools" before base-check curl
 check "LVGL before the image" before lvgl buildroot
@@ -187,6 +188,40 @@ again; mkdir -p "$B"; : >"$B/forget"
 check "a report is missing: an error" not_run build
 check "for that reason too" said "no report kernel-310.txt"
 
+# --- started in QEMU --------------------------------------------------------------------------------------
+# a55-qemu.py has a test of its own; the stand-in only writes its two files.
+# shellcheck disable=SC2016 # for the stand-in
+stand_in "$T/bin/python3" python3 'name=$(basename "$1"); shift
+[ ! -e "'"$T"'/fails-$name" ] || rc=1
+while [ $# -gt 0 ]; do case $1 in --report) [ -e "$A55_REPORTS/../forget" ] || echo report >"$2" ;; --console) printf "a\0b\r\n" >"$2" ;; --list) echo list >"$2" ;; esac; shift; done
+[ ! -e "$A55_REPORTS/../more" ] || echo x >"$A55_REPORTS/card.img"; echo fine; exit ${rc:-0}'
+built() { again; run build || bad "cannot build for the test of QEMU"; : >"$STEPS"; }
+built
+check "QEMU: works" run qemu
+check "QEMU: all reports and nothing else" [ "$(reports)" = "$NAMES" ]
+check "QEMU: with the image that was checked" grep -q "a55-qemu.py --image $IMAGES/rootfs-a.ext4 " "$STEPS"
+check "QEMU: what it needs stays out of the reports" grep -q " --work $B/a55-qemu " "$STEPS"
+check "QEMU: the console is text" [ "$(cat "$A55_REPORTS/qemu-console.txt")" = ab ]
+built; : >"$T/fails-a55-qemu.py"
+check "QEMU says no: an error" not_run qemu
+check "QEMU says no: for that reason" said "does not work in QEMU"
+check "QEMU says no: all reports" [ "$(reports)" = "$NAMES" ]
+built; : >"$B/more"
+check "QEMU leaves a card among the reports: an error" not_run qemu
+check "for that reason, and no reports" eval 'said "card.img is not on the list" && [ ! -e "$A55_REPORTS" ]'
+built; : >"$B/forget"
+check "QEMU without a report: an error" not_run qemu
+check "for that reason alone" said "no report qemu.txt"
+refused() { # refused <label> <reason>
+	check "$1: an error" not_run qemu
+	check "$1: for that reason" said "$2"
+	check "$1: not started" never python3
+}
+built; echo x >>"$IMAGES/rootfs-a.ext4"; refused "another image than the one checked" "not the image that was checked"
+built; sed -i.bak 's/^checks=.*/checks=NOT passed/' "$S"; rm "$S.bak"; refused "an image that failed the checks" "has not passed"
+built; rm "$IMAGES/rootfs-a.ext4"; refused "no image" "no image"
+again; mkdir -p "$IMAGES"; echo image >"$IMAGES/rootfs-a.ext4"; refused "nothing was built" "has not passed"
+
 # --- downloads: the real function --------------------------------------------------------------------
 real() { PATH="$T/bin:$PATH" bash "$ROOT/scripts/a55-ci-image.sh" get https://example.invalid/x "$1" "$T/got" >"$T/out" 2>&1; }
 S256=$( (sha256sum "$T/archive.tar" 2>/dev/null || shasum -a 256 "$T/archive.tar") | cut -d' ' -f1)
@@ -203,10 +238,17 @@ check "every download has a sum" [ "$(grep -cE '^(NODE|PNPM)_SUM[0-9]*=.{64,}$|:
 # --- the workflow -----------------------------------------------------------------------------------------
 Y=$ROOT/.github/workflows/a55-image.yml
 upload=$(awk '/^      - name: / { on = $0 == "      - name: Keep the reports" } on && NF' "$Y")
-check "workflow: exactly the reports are kept" [ "$(sed -n 's/^            build\/a55-reports\///p' <<<"$upload" | LC_ALL=C sort | tr '\n' ' ')" = "$ALL" ]
-check "workflow: no other path" [ "$(grep -c '^            ' <<<"$upload")" = 7 ]
+check "workflow: exactly the reports are kept" [ "$(sed -n 's/^            build\/a55-reports\///p' <<<"$upload" | LC_ALL=C sort | tr '\n' ' ')" = "$NAMES" ]
+check "workflow: no other path" [ "$(grep -c '^            ' <<<"$upload")" = 9 ]
+order=$(sed -n 's/^      - name: //p' "$Y" | sed -n '/^Build and check the image$/,$p' | tr '\n' ',')
+check "workflow: built, started in QEMU, reports kept" [ "$order" = "Build and check the image,Start the image in QEMU,Keep the reports," ]
+qemu=$(awk '/^      - name: / { on = $0 == "      - name: Start the image in QEMU" } on && NF' "$Y")
+check "workflow: QEMU only after a good build" [ "$(grep -cE 'if:|continue-on-error|\|\|' <<<"$qemu")" = 0 ]
+check "workflow: QEMU is started by the script" grep -qx '          scripts/a55-ci-image.sh qemu' <<<"$qemu"
+check "no workflow and no script here builds install=yes" eval '! grep -rn "INSTALL.*yes" "$ROOT/.github/workflows" "$ROOT/scripts/a55-ci-image.sh"'
+check "workflow: starts for the part inside QEMU" grep -qxF "      - 'scripts/qemu-a55/**'" "$Y"
 check "workflow: CACHED is given" grep -qF 'CACHED: ${{ needs.base.outputs.cached }}' "$Y"
-for f in a55-ci-image.sh a55-image-check.py image-guard.py guard-private-files.py kernel-310-check.py kernel-310-exceptions.txt arm_elf.py; do
+for f in a55-ci-image.sh a55-qemu.py a55-image-check.py image-guard.py guard-private-files.py kernel-310-check.py kernel-310-exceptions.txt arm_elf.py; do
 	check "workflow: starts for $f" grep -qxF "      - 'scripts/$f'" "$Y"
 done
 
