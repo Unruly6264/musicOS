@@ -644,6 +644,9 @@ in_file("br2-external/board/musicos/post-build.sh", "profile", mistakes=[
     mistake("alsactl not in the list", " alsactl ", " "),
     mistake("sound programs in sbin stay", ' "$TARGET_DIR/usr/sbin/$p"\n', "\n"),
     mistake("greeting of ZX300A", '\techo "musicOS (NW-A55)" > "$TARGET_DIR/etc/issue"\n', ""),
+    mistake("fsck.ext4 stays in the image", ' "$TARGET_DIR/sbin/fsck.ext4" ', " "),
+    mistake("locale archive stays in the image", ' "$TARGET_DIR/usr/lib/locale/locale-archive"\n', "\n"),
+    mistake("mkfs.ext4 removed instead of fsck.ext4", '"$TARGET_DIR/sbin/fsck.ext4"', '"$TARGET_DIR/sbin/mkfs.ext4"'),
     mistake("sound programs not looked for", "\t\t\tfail=1\n\t\t}\n", "\t\t}\n"),
     mistake("missing program is no error", "echo \"post-build: missing /$f\" >&2\n\t\tfail=1\n", "echo \"post-build: missing /$f\" >&2\n"),
     mistake("sound programs looked for in usr/bin only", "find \"$TARGET_DIR\" -name \"$p\"", "find \"$TARGET_DIR/usr/bin\" -name \"$p\""),
@@ -1589,6 +1592,11 @@ in_file("scripts/image-guard.py", "image", mistakes=[
     mistake("FFmpeg without fdk-aac refused", "(?<!--disable-)", ""),
     mistake("any option with fdk-aac passes", "(?<!--disable-)", "(?<!able-)"),
     mistake("folder of OpenSSL refused", ' and not (e.kind == "dir" and e.path == EMPTY_FOLDER)', ""),
+    mistake("mkfs.ext4 refused", '\n                                or who == "e2fsprogs" and e.kind == "link" and e.path == MAKES_EXT4', ""),
+    mistake("mkfs.ext4 of any package", 'who == "e2fsprogs" and e.kind', "e.kind"),
+    mistake("mkfs.ext4 need not be a link", ' and e.kind == "link" and e.path == MAKES_EXT4', " and e.path == MAKES_EXT4"),
+    mistake("any link of e2fsprogs", ' and e.path == MAKES_EXT4)', ")"),
+    mistake("any path that ends with mkfs.ext4", "e.path == MAKES_EXT4", 'e.path.endswith("mkfs.ext4")'),
     mistake("files in the folder of OpenSSL pass", '(e.kind == "dir" and e.path == EMPTY_FOLDER)', "e.path.startswith(EMPTY_FOLDER)"),
     mistake("folder private allowed anywhere", 'e.kind == "dir" and e.path == EMPTY_FOLDER', 'e.kind == "dir"'),
     mistake("secrets in programs pass", "SECRET_IN_PROGRAM.search(data)", "False"),
@@ -1673,6 +1681,12 @@ in_file("scripts/kernel-310-check.py", "kernel", mistakes=[
     mistake("report: exceptions missing", 'lines += ["%s, %s: %s" % (program, name, allowed[program, name]) for program, name in sorted(used)]', "pass"),
     mistake("errors end with 0", "        return 1\n", "        return 0\n"),
     mistake("cannot check ends with 1", "sys.exit(2)", "sys.exit(1)"),
+])
+
+in_file("scripts/kernel-310-exceptions.txt", "kernel", mistakes=[
+    mistake("no exception for statx of webd",
+            "musicos-webd | statx | scripts/a55-ci-image.sh: rustc-1.99.1-x86_64 | std tries it once more with a null pointer, sees that it is not there and uses stat64 from then on\n", ""),
+    mistake("exception for statx read in another Rust", "rustc-1.99.1-x86_64", "rustc-1.99.0-x86_64"),
 ])
 
 in_file("scripts/arm_elf.py", "kernel", mistakes=[
