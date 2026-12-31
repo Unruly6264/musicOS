@@ -2140,6 +2140,190 @@ in_file("scripts/qemu-a55/init", "ext4", mistakes=[
     mistake("mkfs: metadata_csum stays", ",^metadata_csum", ""),
 ])
 
+# Step 7: the trial start and switching off in QEMU.
+def step7(entries):
+    return [mistake("step 7: " + name, old, new) for name, old, new in entries]
+
+
+def without(words, *remove):
+    return "|".join(w for w in words.split("|") if w not in remove)
+
+
+def step7_words(constant, line, words, quote=lambda w: w):
+    return [("%s: %s forgotten" % (constant, w.strip()), line % words, line % without(words, w)) for w in words.split("|")]
+
+
+def step7_fresh(name, rest):
+    return ("FRESH: without %s" % name, 'FRESH = ("old", "trial", "confirm")', "FRESH = (%s)" % rest)
+
+
+in_file("scripts/a55-qemu.py", "qemu", mistakes=step7([
+    # constants
+    step7_fresh("old", '"trial", "confirm"'),
+    step7_fresh("trial", '"old", "confirm"'),
+    step7_fresh("confirm", '"old", "trial"'),
+    ("RESTARTS: without trial", 'RESTARTS = ("trial", "confirm")', 'RESTARTS = ("confirm",)'),
+    ("RESTARTS: without confirm", 'RESTARTS = ("trial", "confirm")', 'RESTARTS = ("trial",)'),
+    ("RESTARTS: also old", 'RESTARTS = ("trial", "confirm")', 'RESTARTS = ("old", "trial", "confirm")'),
+    ("TRIAL: longer", "TRIAL = 300  ", "TRIAL = 360  "),
+    ("TRIAL: shorter", "TRIAL = 300  ", "TRIAL = 240  "),
+    ("MESSAGE: CRASH forgotten", 'CRASH.pattern + "|a55test: ', '"a55test: '),
+    ("MESSAGE: a55test forgotten", '"|a55test: |musicos-trial: ', '"|musicos-trial: '),
+    ("MESSAGE: musicos-trial forgotten", '|musicos-trial: |musicos-shutdown: ")', '|musicos-shutdown: ")'),
+    ("MESSAGE: musicos-shutdown forgotten", '|musicos-shutdown: ")', '")'),
+    # Computer.start()
+    ("-no-reboot always", '([] if scenario in RESTARTS else ["-no-reboot"])', '["-no-reboot"]'),
+    ("-no-reboot never", '([] if scenario in RESTARTS else ["-no-reboot"])', "[]"),
+    ("console: began not taken", "began = self.console.tell()", "began = 0"),
+    ("console: read from the start", "f.seek(began)", "f.seek(0)"),
+    ("console: lines not added", 'return said + [f"console:{line.rstrip()}" for line in lines if MESSAGE.search(line)]',
+     "return said"),
+    # judge()
+    ("trial not judged", "        judge_trial(v, said)\n", "        pass\n"),
+    ("confirm not judged", "        judge_confirm(v, said)\n", "        pass\n"),
+    ("off not judged", "        judge_off(v, said)\n", "        pass\n"),
+    ("off judged as a start", 'elif scenario == "off":', 'elif scenario == "no such":'),
+] + [("filter not looked at in %s" % name, 'if scenario in FRESH:\n        v.check("the filter is on"',
+      'if scenario in FRESH and scenario != "%s":\n        v.check("the filter is on"' % name)
+     for name in ("old", "trial", "confirm")] + [
+    # judge_up()
+    ("up: the console read for start", 'judge_up(v, said, "dmesg")', 'judge_up(v, said, "console")'),
+    ("up: dmesg read for trial and confirm", 'judge_up(v, said, "console")', 'judge_up(v, said, "dmesg")'),
+    ("up: messages not used", "text(said, messages) if CRASH", 'text(said, "dmesg") if CRASH'),
+    # at(), disk()
+    ("at: the first of two", "if len(found) == 1 else -1.0", "if found else -1.0"),
+    ("at: missing is second 0", "if len(found) == 1 else -1.0", "if len(found) == 1 else 0.0"),
+    ("disk p29: in use is clean", '"01": "in use"}', '"01": "clean"}'),
+    ("disk p29: clean not known", '{"00": "clean", ', "{"),
+    ("disk p29: anything is clean", '.get(state, f"cannot be read: {state}")', '.get(state, "clean")'),
+    ("disk: length not looked at", 'len(block) != 48 or block[:2] != b"\\x53\\xef":\n        return f"cannot be read: {state}"\n    if "needs_recovery" in ext4_features.names(block[36:48]):',
+     'block[:2] != b"\\x53\\xef":\n        return f"cannot be read: {state}"\n    if "needs_recovery" in ext4_features.names(block[36:48].ljust(12, b"\\0")):'),
+    ("disk: magic not looked at", ' or block[:2] != b"\\x53\\xef":\n        return f"cannot be read', ':\n        return f"cannot be read'),
+    ("disk: needs_recovery not looked at", 'if "needs_recovery" in ext4_features.names(block[36:48]):', "if False:"),
+    ("disk: state not looked at", 'return "clean" if block[2:4] == b"\\1\\0" else', 'return "clean" if True else'),
+    ("disk: only the first byte of the state", 'block[2:4] == b"\\1\\0"', 'block[2:3] == b"\\1"'),
+    # judge_running()
+    ("running: not up", '    judge_up(v, said, "console")\n', ""),
+    ("running: time not looked at", 'at(said, f"musicos-trial: restart in {TRIAL} s unless confirmed") > 0)', "True)"),
+    # judge_trial()
+    ("trial: not split", "before, after = lines[:split], lines[split:]", "before, after = lines, lines"),
+    ("trial: no restart line, all is after", 'if "restarted=yes" in lines else len(lines)', 'if "restarted=yes" in lines else 0'),
+    ("trial: running without the console", "lines[split:]\n    judge_running(v, said)", "lines[split:]\n    judge_running(v, lines)"),
+    ("trial: clean before not looked at", 'disk(before, name) == "clean", disk(before, name))', "True, disk(before, name))"),
+    ("trial: refusal to confirm not looked at",
+     'has(text(before, "confirm without the screen"), "the trial screen is not visible"),', "True,"),
+    ("trial: restart not looked at in time", "end > 0 and TRIAL <= end - begin < TRIAL * 1.2,", "True,"),
+    ("trial: no word of the restart passes", "end > 0 and TRIAL", "end < 0 or TRIAL"),
+    ("trial: restart may be early", "TRIAL <= end - begin < TRIAL * 1.2", "end - begin < TRIAL * 1.2"),
+    ("trial: restart may be late", "TRIAL <= end - begin < TRIAL * 1.2", "TRIAL <= end - begin"),
+    ("trial: musicosd not looked at", "bool(last) and int(last.group(1)) <= 40,", "True,"),
+    ("trial: any answer of musicosd", r"musicosd=0 left=(\d+) ok=$", r"musicosd=\d+ left=(\d+) ok=$"),
+    ("trial: confirmation in the answer passes", r"left=(\d+) ok=$", r"left=(\d+) ok="),
+    ("trial: the first answer, not the last", "[-1:]\n", "[:1]\n"),
+    ("trial: any time left", "int(last.group(1)) <= 40", "int(last.group(1)) <= 4000"),
+    ("trial: restart not looked at", '"the computer has restarted", split < len(lines))', '"the computer has restarted", True)'),
+    ("trial: marker not needed", '"boot.menu" in files and "boot.ok" not in files,', '"boot.ok" not in files,'),
+    ("trial: boot.ok allowed", '"boot.menu" in files and "boot.ok" not in files,', '"boot.menu" in files,'),
+    ("trial: marker not looked at", '"boot.menu" in files and "boot.ok" not in files,', "True,"),
+    ("trial: in use not looked at", 'disk(after, name) == "in use",', "True,"),
+    # judge_confirm()
+    ("confirm: running not judged", "def judge_confirm(v: Verdict, said: list[str]) -> None:\n    judge_running(v, said)\n",
+     "def judge_confirm(v: Verdict, said: list[str]) -> None:\n"),
+    ("confirm: clean before not looked at", 'disk(said, name) == "clean", disk(said, name))\n    left',
+     "True, disk(said, name))\n    left"),
+    ("confirm: time not looked at", "left.isdigit() and 0 < int(left) < TRIAL, left)", "True, left)"),
+    ("confirm: no number passes", "left.isdigit() and 0 < int(left)", "not left.isdigit() or 0 < int(left)"),
+    ("confirm: when it was over passes", "0 < int(left) < TRIAL", "int(left) < TRIAL"),
+    ("confirm: before it began passes", "0 < int(left) < TRIAL, left)", "0 < int(left), left)"),
+    ("confirm: counter's word not looked at", 'at(said, "musicos-trial: confirmed") > 0)', "True)"),
+    ("confirm: marker before not looked at", '"boot.menu" in text(said, "file"), str(', "True, str("),
+    ("confirm: new marker not needed", '"boot.ok" in now and "boot.menu" not in now,', '"boot.menu" not in now,'),
+    ("confirm: old marker allowed", '"boot.ok" in now and "boot.menu" not in now,', '"boot.ok" in now,'),
+    ("confirm: markers not looked at", '"boot.ok" in now and "boot.menu" not in now,', "True,"),
+    ("confirm: counting not looked at", 'value(said, "left later") == left and value(said, "counter") == "0",', "True,"),
+    ("confirm: the time may go on", 'value(said, "left later") == left and ', ""),
+    ("confirm: the counter may stay", ' and value(said, "counter") == "0",', ","),
+    ("confirm: restart not looked at",
+     '"restarted=yes" not in said and at(said, "musicos-trial: not confirmed, restart") < 0)', "True)"),
+    ("confirm: a restart passes", '"restarted=yes" not in said and ', ""),
+    ("confirm: the wish to restart passes", ' and at(said, "musicos-trial: not confirmed, restart") < 0)', ")"),
+    ("confirm: musicosd later not looked at",
+     '"musicosd still answers a minute after the time", value(said, "musicosd later") == "0")',
+     '"musicosd still answers a minute after the time", True)'),
+    ("confirm: shutdown not looked at", 'v.check("musicos-shutdown gets to its end", ', 'v.check("musicos-shutdown gets to its end", True or '),
+    ("confirm: begin of shutdown not needed", 'at(said, "musicos-shutdown: begin poweroff") > 0\n            and ', ""),
+    ("confirm: end of shutdown not needed",
+     '\n            and at(said, "musicos-shutdown: shutting down") > at(said, "musicos-shutdown: begin poweroff")', ""),
+    ("confirm: end of shutdown may be before its begin",
+     'at(said, "musicos-shutdown: shutting down") > at(said, "musicos-shutdown: begin poweroff")',
+     'at(said, "musicos-shutdown: shutting down") > 0'),
+    ("confirm: complaints not looked at", "not wrong, \"; \".join(wrong))\n\n\nWRONG", "True, \"; \".join(wrong))\n\n\nWRONG"),
+    ("confirm: the time limit is a complaint", ' and "musicos-shutdown: timeout after " not in line]', "]"),
+] + step7_words("WRONG", 'WRONG = re.compile("%s")', "fail|abort|busy|still|has not arrived") + [
+    # shutdown_times()
+    ("times: since the start, not since begin", "{now - steps[0][0]:6.1f}", "{now:6.1f}"),
+    ("times: not until the next message", "f'{later - now:.1f}'", "f'{later - steps[0][0]:.1f}'"),
+    ("times: nothing without messages", 'return ["musicos-shutdown: no messages"]', "return []"),
+    ("times: limit over not said", 'if late else "its time limit', 'if False else "its time limit'),
+    ("times: limit over not found", 'words.startswith("timeout after ")]', 'words.startswith("no such")]'),
+    ("times: no word that the limit held", 'else "its time limit was not reached")', 'else "")'),
+    ("times: limit over without NOTE", 'f"NOTE its time limit was over: ', 'f"its time limit was over: '),
+    # judge_off()
+    ("off: marker not looked at", '"boot.ok" in files and "boot.menu" not in files,', "True,"),
+    ("off: new marker not needed", '"boot.ok" in files and "boot.menu" not in files,', '"boot.menu" not in files,'),
+    ("off: old marker allowed", '"boot.ok" in files and "boot.menu" not in files,', '"boot.ok" in files,'),
+    ("off: slot not looked at", '"slot a is still remembered", text(said, "boot.default") == ["a"],',
+     '"slot a is still remembered", True,'),
+    ("off: disks not looked at", 'disk(said, name) == "clean", disk(said, name))\n\n\ndef main',
+     "True, disk(said, name))\n\n\ndef main"),
+    # main()
+    ("trial and confirm get the card as it is", "elif scenario in FRESH:", 'elif scenario == "old":'),
+    ("times after no scenario", 'if scenario == "confirm":\n                    for line', 'if False:\n                    for line'),
+    ("times after every scenario", 'if scenario == "confirm":\n                    for line', 'if True:\n                    for line'),
+    ("times after off instead", 'if scenario == "confirm":\n                    for line', 'if scenario == "off":\n                    for line'),
+]))
+
+in_file(".github/workflows/a55-image.yml", "qemu", mistakes=step7([
+    ("job: 90 minutes", "timeout-minutes: 150", "timeout-minutes: 90"),
+    ("job: more than GitHub allows", "timeout-minutes: 150", "timeout-minutes: 361"),
+]))
+in_file("scripts/a55-qemu.py", "qemu", mistakes=step7([
+    ("SECONDS longer than the job", '"off": 300}', '"off": 1500}'),
+]))
+
+
+def step7_down(name, old, new=None):
+    return mistake("step 7: " + name, old, new)
+
+
+A55_P27 = """	if grep -qx device=a55 /etc/musicos-release; then
+		sync
+		mount -o remount,ro /opt3 2>/dev/null || \\
+			kmsg "/opt3 remount ro failed, p27 stays in use"
+	fi
+"""
+
+
+def a55_p27_after_umount(text):
+    end = '\t\t\tkmsg "/opt3 remount ro failed"\n\tfi\n'
+    assert text.count(A55_P27) == 1 and text.count(end) == 1
+    return text.replace(A55_P27, "").replace(end, end + A55_P27)
+
+
+A55_IF = "if grep -qx device=a55 /etc/musicos-release; then\n\t\tsync\n"
+A55_RO = 'mount -o remount,ro /opt3 2>/dev/null || \\\n\t\t\tkmsg "/opt3 remount ro failed, p27'
+
+in_file("br2-external/board/musicos/rootfs-overlay/usr/bin/musicos-shutdown", "sh", cases="^c_down", mistakes=[
+    step7_down("p27 read-only on every player", A55_IF, "if true; then\n\t\tsync\n"),
+    step7_down("p27 read-only never", A55_IF, "if false; then\n\t\tsync\n"),
+    step7_down("p27: no sync before read-only", A55_IF, "if grep -qx device=a55 /etc/musicos-release; then\n"),
+    step7_down("p27: not made read-only", A55_RO, 'true || \\\n\t\t\tkmsg "/opt3 remount ro failed, p27'),
+    step7_down("p27: remount rw", A55_RO, A55_RO.replace("remount,ro", "remount,rw")),
+    step7_down("p27: /data instead of /opt3", A55_RO, A55_RO.replace("ro /opt3 2", "ro /data 2")),
+    step7_down("p27: does not say that it failed", 'kmsg "/opt3 remount ro failed, p27 stays in use"', "true"),
+    step7_down("p27: read-only after umount", a55_p27_after_umount),
+])
+
 # --short, for CI: something of every kind of test, together a few minutes.
 SHORT = """
 initramfs/root-a55/init: any boot_mode is a normal start

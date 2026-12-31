@@ -142,6 +142,7 @@ check("report: all eight scenarios", re.findall("^--- (.*)", report, re.M)
 check("report: how long switching off took, once", report.count("\nmusicos-shutdown, seconds since its begin, and until the next message:\n"
       "     0.0    0.5  begin poweroff (force=0 pid=9)\n     0.5    4.5  stopping S90musicosd\n     5.0         shutting down\n"
       "its time limit was not reached\n") == 1, report)
+check("report: nothing about switching off after the others", "musicos-shutdown: no messages" not in report)
 check("report: also what the kernel has said", "     | console:[  322.5] musicos-trial: not confirmed, restart\n" in report)
 check("report: sum of the image", f"image sha256={SUM}\n" in report)
 check("report: sum of the changed copy and what was changed",
@@ -276,6 +277,8 @@ for label, scenario, old, new, reason in (
         ("confirmed when it was over", "confirm", LEFT, LEFT.replace("270", "0"), "confirmed within the time"),
         ("confirmed before it began", "confirm", LEFT, LEFT.replace("270", "300"), "confirmed within the time"),
         ("the counter does not say it", "confirm", "musicos-trial: confirmed", "musicos-trial: x", "S00a55-trial says so"),
+        ("the counter says it twice", "confirm", "console:[   50.0] musicos-trial: confirmed\n",
+         "console:[   50.0] musicos-trial: confirmed\nconsole:[   60.0] musicos-trial: confirmed\n", "S00a55-trial says so"),
         ("no marker from the beginning", "confirm", "file:boot.menu", "file:x", "the marker for Sony's system was there"),
         ("the marker stays", "confirm", "now:boot.ok", "now:boot.ok\nnow:boot.menu", "the marker for Sony's system is gone"),
         ("no new name for the marker", "confirm", "now:boot.ok\n", "", "the marker for Sony's system is gone"),
@@ -299,6 +302,7 @@ for label, scenario, old, new, reason in (
             ("/data", f"data={CLEAN}", f"data={IN_USE}", "in use"),
             ("/data", f"data={CLEAN}", "data=53ef00" + CLEAN[6:], "state 0000"),
             ("/data", f"data={CLEAN}", "data=53ef03" + CLEAN[6:], "state 0300"),
+            ("/data", f"data={CLEAN}", "data=53ef0101" + CLEAN[8:], "state 0101"),
             ("/data", f"data={CLEAN}", "data=53ee" + CLEAN[4:], "cannot be read"),
             ("/data", f"data={CLEAN}", f"data={CLEAN[:-2]}", "cannot be read"),
             ("/data", f"data={CLEAN}", "data=", "cannot be read"), ("/opt3", f"p27={CLEAN}", "p27=no", "cannot be read"),

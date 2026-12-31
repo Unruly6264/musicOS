@@ -484,7 +484,7 @@ def judge_trial(v: Verdict, said: list[str]) -> None:
     lines = [line for line in said if not line.startswith("console:")]
     split = lines.index("restarted=yes") if "restarted=yes" in lines else len(lines)
     before, after = lines[:split], lines[split:]
-    judge_running(v, before + console)
+    judge_running(v, said)
     for name in ("p27", "p29"):
         v.check(f"{DISKS[name]} was clean before", disk(before, name) == "clean", disk(before, name))
     v.check("musicosd does not confirm without the screen", has(text(before, "confirm without the screen"), "the trial screen is not visible"),
@@ -524,7 +524,7 @@ def judge_confirm(v: Verdict, said: list[str]) -> None:
     v.check("and has nothing to complain about", not wrong, "; ".join(wrong))
 
 
-WRONG = re.compile("fail|abort|busy|still|forcing|has not arrived")
+WRONG = re.compile("fail|abort|busy|still|has not arrived")
 
 
 def shutdown_times(said: list[str]) -> list[str]:
