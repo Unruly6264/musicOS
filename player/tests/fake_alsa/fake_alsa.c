@@ -60,7 +60,8 @@ int fake_item(const char *name, const char *item) {
 static struct snd_pcm *opened;
 _Atomic int fake_sleeps;
 int fake_pcm_told;
-_Atomic(fake_hook) fake_before_write, fake_before_trylock;
+_Atomic(fake_hook) fake_before_write, fake_before_trylock, fake_before_delay;
+_Atomic int fake_stale;
 /* Everybody reads the time under it, and only sleep writes.  Taken after `lock`.
  * Readers do not wait for each other, so ThreadSanitizer still sees their races. */
 static pthread_rwlock_t awake = PTHREAD_RWLOCK_INITIALIZER;
@@ -100,7 +101,8 @@ long fake_slept_ms(void) { return (long)(t_slept_us / 1000); }
 
 void fake_reset(void) {
     opened = NULL;
-    fake_before_write = fake_before_trylock = NULL;
+    fake_before_write = fake_before_trylock = fake_before_delay = NULL;
+    fake_stale = 0;
     fake_pcm_told = fake_boottime_works = 0;
     fake_clock_slow_ms = 0;
     memcpy(controls, k_first, sizeof(controls));
@@ -436,7 +438,16 @@ int snd_pcm_recover(snd_pcm_t *pcm, int err, int silent) {
     return rc;
 }
 
-int snd_pcm_delay(snd_pcm_t *pcm, snd_pcm_sframes_t *frames) { CALL("delay", *frames = fake_out.queued); }
+int snd_pcm_delay(snd_pcm_t *pcm, snd_pcm_sframes_t *frames) {
+    fake_hook hook = atomic_exchange(&fake_before_delay, NULL);
+    if (hook) hook();
+    pthread_mutex_lock(&lock);
+    int rc = pcm == opened ? fails(pcm, "delay") : -ENODEV;
+    if (pcm != opened) fake_stale++;
+    if (rc == 0) *frames = fake_out.queued;
+    pthread_mutex_unlock(&lock);
+    return rc;
+}
 
 snd_pcm_state_t snd_pcm_state(snd_pcm_t *pcm) {
     pthread_mutex_lock(&lock);

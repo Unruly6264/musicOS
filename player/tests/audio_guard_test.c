@@ -51,8 +51,23 @@ static int test_prepare(void) {
     else if (g_not_cancelled) CHECK(!strstr(dac_guard_reason(), "cancelled"));
     return rc;
 }
+/* The lock of out_alsa_guard.h, seen by the cases "... while asked". */
+static _Thread_local int t_asks;            /* this thread asks for the delay */
+static _Thread_local void (*t_at_lock)(void);       /* what it does before the lock, once */
+static atomic_int g_closer_waits;           /* the other one found the lock taken */
+static int test_lock(pthread_mutex_t *m) {
+    void (*hook)(void) = t_at_lock;
+    t_at_lock = NULL;
+    if (hook) hook();
+    if (t_asks) return pthread_mutex_lock(m);
+    if (pthread_mutex_trylock(m) == 0) return 0;
+    atomic_store(&g_closer_waits, 1);
+    return pthread_mutex_lock(m);
+}
 #define dac_guard_prepare test_prepare
+#define pthread_mutex_lock test_lock
 #include "daemon/audio/out_alsa.c"
+#undef pthread_mutex_lock
 #undef dac_guard_prepare
 
 #define JACK DAC_GUARD_TEST_DIR "/jack"
@@ -142,6 +157,7 @@ static char g_seen[512];            /* one letter each, not the same one twice *
 static int g_rates[16], g_rate_count;       /* samples came at these rates */
 static atomic_int g_jack_asked, g_pcm_closed;
 static void (*g_at_headphone)(void);        /* while the output is switched on */
+static _Atomic(fake_hook) g_at_close;      /* inside snd_pcm_close() */
 
 static _Atomic(const char *) g_break;      /* this call fails once */
 
@@ -169,6 +185,8 @@ static void see(const char *what, const char *name, long value) {
         g_rates[g_rate_count++] = fake_out.rate;
     pthread_mutex_unlock(&g_seen_mu);
     watch(what, name, value);
+    fake_hook at_close = c == 'c' ? atomic_load(&g_at_close) : NULL;
+    if (at_close) at_close();
     if (c == 'c') wipe();
     if (c == 'c') atomic_fetch_add(&g_pcm_closed, 1);
     if (c == '1' && g_at_headphone) g_at_headphone();
@@ -224,7 +242,7 @@ static void core_new(void) {
 
 static int off(void) { return fake_value("output device") == 0 && !dac_guard_ok() && !dac_guard_armed(); }
 /* Only while no thread has the output. */
-static int closed(void) { return off() && !fake_pcm_open && !g_pcm && !g_scratch; }
+static int closed(void) { return off() && !fake_pcm_open && !g_pcm && !g_scratch && !fake_stale; }
 static int samples_come(void) {
     int before = g_samples;
     return UNTIL(g_samples > before + 4410, 5000) && dac_guard_ok();
@@ -812,6 +830,105 @@ static void c_mix_reopen(void) {
     printf("reopen: the first one gave up %d times of 150\n", cancelled);
 }
 
+/* ---- somebody asks for the position while the output is closed ------------ */
+/* The order is forced, not hoped for.  Whoever asks has seen an open output and
+ * is about to ask it: only now the other thread is told to close.  It either
+ * closes, and then the question goes to a PCM that is gone, or it says that it
+ * has to wait.  The time limits only end a test that has failed anyway. */
+static void (*g_close_it)(void);
+static void close_meanwhile(void) {
+    g_close_it();
+    CHECK(UNTIL(atomic_load(&g_closer_waits) || atomic_load(&g_pcm_closed), 5000));
+}
+static void asked_and_closed(void (*close_it)(void)) {
+    g_close_it = close_it;
+    g_pcm_closed = 0;
+    g_closer_waits = 0;
+    t_asks = 1;
+    atomic_store(&fake_before_delay, close_meanwhile);
+    (void)audio_position_seconds();
+    CHECK(!atomic_load(&fake_before_delay));    /* it was asked */
+    CHECK(fake_stale == 0);
+    CHECK(UNTIL(atomic_load(&g_pcm_closed) == 1, 5000));
+}
+
+/* The other way round: snd_pcm_close() has begun and does not come back.  Until
+ * it does nobody waits for it, asks the PCM or opens another one. */
+static atomic_int g_close_began, g_close_may_end;
+static void close_hangs(void) {
+    atomic_store(&g_close_began, 1);
+    CHECK(UNTIL(atomic_load(&g_close_may_end), 5000));
+}
+static void until_close_began(void) {
+    g_close_it();
+    CHECK(UNTIL(atomic_load(&g_close_began), 5000));
+}
+static void asked_while_closing(void (*close_it)(void)) {
+    int before = g_prepares;
+    OutputSpec spec = { 48000, 2, 24 };
+    g_pcm_closed = 0;
+    g_close_it = close_it;
+    g_close_began = g_close_may_end = 0;
+    g_at_close = close_hangs;
+    t_asks = 1;
+    t_at_lock = until_close_began;      /* it has seen an open output */
+    QUICK((void)audio_position_seconds());
+    CHECK(!t_at_lock && atomic_load(&g_close_began));
+    if (t_at_lock) exit(1);             /* no lock at all: nobody closes */
+    QUICK((void)audio_position_seconds());
+    QUICK(CHECK(audio_out_ops.open(&spec) == -1 && g_prepares == before));
+    QUICK(CHECK(!audio_out_ops.device_settable()));
+    atomic_store(&g_close_may_end, 1);
+    CHECK(UNTIL(atomic_load(&g_pcm_closed) == 1, 5000));
+    g_at_close = NULL;
+    CHECK(fake_stale == 0);
+}
+
+/* The thread of the clicks closes by itself, nobody has to join it.  Here a
+ * second of silence is over at once, so it is held at its first write. */
+static atomic_int g_clicks_held, g_clicks_go;
+static void hold_clicks(void) {
+    atomic_store(&g_clicks_held, 1);
+    CHECK(UNTIL(atomic_load(&g_clicks_go), 5000));
+}
+static void sounds_off(void) {
+    CHECK(audio_settings_ui_sfx_write(0) == 0);
+    atomic_store(&g_clicks_go, 1);
+}
+static void sfx_plays(void) {
+    g_clicks_held = g_clicks_go = 0;
+    atomic_store(&fake_before_write, hold_clicks);
+    CHECK(audio_settings_ui_sfx_write(1) == 0);
+    sfx_click();
+    audio_sfx_tick(5, 0);
+    CHECK(UNTIL(atomic_load(&g_clicks_held), 5000) && dac_guard_ok());
+}
+static void c_sfx_asked(void) {
+    sfx_begin();
+    sfx_plays();
+    asked_and_closed(sounds_off);
+    audio_sfx_idle_preempt();
+    CHECK(closed());
+    sfx_plays();
+    asked_while_closing(sounds_off);
+    audio_sfx_idle_preempt();
+    CHECK(closed());
+    sfx_end();
+}
+
+static Opener g_closer;
+static void mix_close_begins(void) { begin(&g_closer, closer_main); }
+static void c_mix_asked(void) {
+    CHECK(mix_open(&k_mix) == 0 && mix_plays());
+    asked_and_closed(mix_close_begins);
+    pthread_join(g_closer.t, NULL);
+    CHECK(g_closer.rc == 0 && closed());
+    CHECK(mix_open(&k_mix) == 0 && mix_plays());
+    asked_while_closing(mix_close_begins);
+    pthread_join(g_closer.t, NULL);
+    CHECK(g_closer.rc == 0 && closed());
+}
+
 /* ---- threads ------------------------------------------------------------- */
 static atomic_int g_stop;
 static void *keys_main(void *arg) {
@@ -906,6 +1023,8 @@ int main(int argc, char **argv) {
     run("mix closed when opened", c_mix_close_opened, FRESH);
     run("mix closed twice", c_mix_close_twice, FRESH);
     run("mix opened again", c_mix_reopen, FRESH);
+    run("sounds, asked while closing", c_sfx_asked, FRESH);
+    run("mix, asked while closing", c_mix_asked, FRESH);
     run("threads", c_threads, FRESH);
     run("mix threads", c_mix_threads, FRESH);
     run("suspend, paused", c_suspend_paused, FRESH);

@@ -52,6 +52,12 @@ extern _Atomic(fake_hook) fake_before_write;
 /* Called once, by the thread that is about to try a lock: whatever it has seen
  * until then may be over when it has the lock. */
 extern _Atomic(fake_hook) fake_before_trylock;
+/* Called once, by the thread that has decided to ask a PCM for its delay and has
+ * not done it yet. */
+extern _Atomic(fake_hook) fake_before_delay;
+/* So many times a PCM was asked that is not open (any more).  Such a handle is
+ * only compared, never followed: the real library would read freed memory. */
+extern _Atomic int fake_stale;
 /* How long the calling thread asked usleep() to wait so far.  Unlike the clock it
  * does not count how slow the computer is. */
 long fake_slept_ms(void);

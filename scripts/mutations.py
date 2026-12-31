@@ -1051,6 +1051,7 @@ in_file("player/daemon/audio/out_alsa_guard.h", "out", mistakes=[
     mistake("trim makes it louder", "    if (trim_steps > 0) trim_steps = 0;\n", ""),
     mistake("calibration writes", "static void out_hw_volume_raw_set(int raw) { (void)raw; }", "static void out_hw_volume_raw_set(int raw) { dac_guard_set_volume(raw); }"),
     mistake("full queue of a suspended PCM", "#define WRITE_OK() (dac_guard_ok() && snd_pcm_state(g_pcm) != SND_PCM_STATE_SUSPENDED)", "#define WRITE_OK() dac_guard_ok()"),
+    mistake("asks an output that is not good", "    if (!OUTPUT_OK()) return 0;     /* also after sleep */\n", ""),
     mistake("only the PCM is asked before a write", "#define WRITE_OK() (dac_guard_ok() && snd_pcm_state(g_pcm) != SND_PCM_STATE_SUSPENDED)", "#define WRITE_OK() (snd_pcm_state(g_pcm) != SND_PCM_STATE_SUSPENDED)"),
 ])
 
@@ -1087,7 +1088,6 @@ in_file("player/daemon/audio/out_alsa.c", "out", mistakes=[
     mistake("recovers after sleep, before writing", "!RECOVERABLE(avail) || ", ""),
     mistake("recovers after sleep, while writing", "!RECOVERABLE(w) || ", ""),
     mistake("write error: stays on", "        if (w < 0) {\n            OUTPUT_OFF();\n", "        if (w < 0) {\n"),
-    mistake("asks a PCM that is being opened", "    if (!OUTPUT_OK() || !g_pcm) return 0;", "    if (!g_pcm) return 0;"),
     mistake("lost before writing: stays on", "if (!WRITE_OK()) { OUTPUT_OFF(); return -1; }", "if (!WRITE_OK()) return -1;"),
 ])
 

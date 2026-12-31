@@ -21,7 +21,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAKE = os.environ.get("MAKE") or ("gmake" if shutil.which("gmake") else "make")
-GUARD, OUT, JACK = ("daemon/audio/" + n for n in ("dac_guard.c", "out_alsa.c", "jack.c"))
+GUARD, OUT, OUT_GUARD, JACK = ("daemon/audio/" + n for n in ("dac_guard.c", "out_alsa.c", "out_alsa_guard.h", "jack.c"))
 
 # (what, regular expression, where it is looked for, files that may have it)
 CODE, TEXT, BOTH = "code", "text", "both"
@@ -30,7 +30,7 @@ RULES = [
     ("opens the controls of the codec", r"\bsnd_ctl_open\w*", BOTH, (GUARD, JACK)),
     ("opens a sound device", r"\bsnd_pcm_open\w*|\bSNDRV_PCM_\w+", BOTH, (OUT,)),
     ("uses the ALSA mixer", r"\bsnd_(?:mixer|hctl|sctl)_\w+", BOTH, ()),
-    ("uses ALSA", r"\bsnd_\w+", BOTH, (GUARD, OUT, JACK)),
+    ("uses ALSA", r"\bsnd_\w+", BOTH, (GUARD, OUT, OUT_GUARD, JACK)),
     ("names the tables of the codec in /proc", r"icx_audio|cxd3778gf_data|/proc/asound", TEXT, (GUARD,)),
     ("names a device node of ALSA", r"/dev/snd", TEXT, ()),
     ("runs a sound program", r"\b(?:amixer|alsamixer|alsactl|aplay|arecord|speaker-test|tinymix|tinyplay)\b", TEXT, ()),

@@ -20,8 +20,6 @@
 #include <string.h>
 #include <unistd.h>
 
-
-
 int audio_clamp_volume(int v);
 
 #define WRITER_WAIT_MS 10
@@ -369,6 +367,7 @@ static int out_open(OutputSpec *spec) {
             continue;
         }
         if (dac_guard_unmute() == 0) {
+            ASK_FROM(g_pcm);
             g_sess.spec = *spec;
             g_sess.run = 1;
             g_sess.xruns = 0;
@@ -427,6 +426,7 @@ static void out_close(int drain) {
         OUTPUT_OFF();
         snd_pcm_drop(g_pcm);
     }
+    ASK_FROM(NULL);
     snd_pcm_close(g_pcm);
     g_pcm = NULL;
     free(g_scratch);
@@ -521,13 +521,14 @@ static ssize_t out_write(const int32_t *buf, size_t frames) {
     }
 }
 
+#if !MUSICOS_FEATURE_DAC_GUARD
 static long out_delay_frames_local(void) {
-    /* First the guard: other threads ask, also while the PCM is opened. */
-    if (!OUTPUT_OK() || !g_pcm) return 0;
+    if (!g_pcm) return 0;
     snd_pcm_sframes_t delay = 0;
     if (snd_pcm_delay(g_pcm, &delay) < 0 || delay < 0) return 0;
     return (long)delay;
 }
+#endif
 
 static int out_device_settable(void) {
     return g_pcm == 0;
