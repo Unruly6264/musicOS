@@ -24,6 +24,7 @@ on:
       - 'scripts/a55-ci-image.sh'
       - 'scripts/a55-image-check.py'
       - 'scripts/a55-qemu.py'
+      - 'scripts/ext4_features.py'
       - 'scripts/qemu-a55/**'
       - 'scripts/image-guard.py'
       - 'scripts/guard-private-files.py'
@@ -157,7 +158,8 @@ jobs:
       - name: Start the image in QEMU
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends qemu-system-arm
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-arm \
+            gcc-arm-linux-gnueabihf linux-libc-dev-armhf-cross
           scripts/a55-ci-image.sh qemu
 
       # Text only, the names of `a55-ci-image.sh reports` one by one.  Also after

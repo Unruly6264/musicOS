@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """a55-qemu.py - does the finished NW-A55 image start?  In an emulated computer.
 
-    a55-qemu.py --image rootfs-a.ext4 --work FOLDER --report FILE --console FILE
-                [--qemu PROGRAM] [--qemu-option=OPTION ...]
+    a55-qemu.py --image rootfs-a.ext4 --work FOLDER --packages FOLDER
+                --report FILE --console FILE
+                [--cc COMPILER] [--qemu PROGRAM] [--qemu-option=OPTION ...]
 
 An ARM computer of QEMU (machine virt) with Debian's kernel 6.12 and an SD card
 that has the partitions 19, 27 and 29 of the player, so that they get the same
@@ -14,10 +15,15 @@ that computer with the same card; qemu-a55/init does its part.
            install=no, so nothing is mounted and nothing remembered
   allow    install=yes in slot a, in the copy on that card and nowhere else
   start    start-musicos.sh for slot b: refused, slot a comes next and starts, up
-           to a musicosd that answers
+           to a musicosd and a musicos-webd that answer, with dbus, avahi and
+           dropbear
+  old      the same from the card as it was before start, but every program gets
+           ENOSYS for the calls that came after Linux 3.10 (qemu-a55/old-kernel.c)
 
-A green result means "works in QEMU", never "works on the A55": no display, no
-buttons, no sound, no USB, and not Sony's kernel.
+--packages keeps what was downloaded, for the next time; the checksum is looked
+at every time.
+
+A green result means "works in QEMU", never "works on the A55": see LIMITS.
 
 Exit status: 0 good, 1 errors, 2 the test could not run.
 """
@@ -25,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import io
 import lzma
 import os
@@ -35,9 +42,14 @@ import struct
 import subprocess
 import sys
 import tarfile
+import time
 import urllib.request
 import uuid
 import zlib
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ext4_features  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 START = os.path.join(HERE, "..", "initramfs", "root-a55", "start-musicos.sh")
@@ -57,9 +69,16 @@ MODULES = ["sdhci-pci", "virtio_blk", "loop", "crc32c_generic", "ext4", "vfat",
 MIB = 1024 * 1024
 CARD = 1024 * MIB        # a power of two, QEMU wants that
 PARTS = {19: (1, 16), 27: (17, 600), 29: (617, 400)}   # number: first MiB, MiB
-SECONDS = {"prepare": 900, "refused": 300, "allow": 600, "start": 400}   # about 5 times what a Mac needs
+SECONDS = {"prepare": 900, "refused": 300, "allow": 600, "start": 400, "old": 400}   # about 5 times what a Mac needs
 # What the kernel says when a program or it itself crashes; needs print-fatal-signals=1.
 CRASH = re.compile("fatal signal|Oops|segfault|unhandled|BUG:|Kernel panic|Out of memory")
+
+
+LIMITS = """\
+What this does not say: it is not Sony's kernel.  "old" only takes away the calls
+that 3.10 does not have.  New options of old calls, and what Sony has switched off
+in its kernel, are not tested.  Nor are the display, touch, buttons, Mali, sound
+and its safety, USB, the hardware watchdog, sleep and the start from our /init."""
 
 
 class CannotRun(Exception):
@@ -67,23 +86,41 @@ class CannotRun(Exception):
 
 
 # --- the computer --------------------------------------------------------------------
-def download(work: str, name: str) -> bytes:
+TRIES, PAUSE = 4, 10      # seconds, twice as long each time
+
+
+def fetch(url: str) -> bytes:
+    with urllib.request.urlopen(url, timeout=120) as answer:
+        return answer.read()
+
+
+def package(folder: str, name: str) -> bytes:
+    """From the folder or from Debian; the right checksum either way."""
     path, wanted = DEBS[name]
-    file = os.path.join(work, os.path.basename(path))
-    if not os.path.exists(file):
-        try:
-            with urllib.request.urlopen(SNAPSHOT + path.replace("+", "%2B"), timeout=120) as answer:
-                data = answer.read()
-        except OSError as error:
-            raise CannotRun(f"cannot download {path}: {error}")
-        with open(file, "wb") as out:
-            out.write(data)
-    with open(file, "rb") as f:
-        data = f.read()
-    if hashlib.sha256(data).hexdigest() != wanted:
+    file = os.path.join(folder, os.path.basename(path))
+    if os.path.exists(file):
+        data = read(file)
+        if hashlib.sha256(data).hexdigest() == wanted:
+            return data
+        print(f"a55-qemu: wrong checksum in {folder}, once more from Debian: {os.path.basename(path)}", file=sys.stderr)
         os.remove(file)
-        raise CannotRun(f"wrong checksum: {path}")
-    return data
+    why = ""
+    for n in range(TRIES):
+        if n:
+            time.sleep(PAUSE * 2 ** (n - 1))
+        try:
+            data = fetch(SNAPSHOT + path.replace("+", "%2B"))
+        except (OSError, http.client.HTTPException) as error:
+            why = f"cannot download {path}: {error}"
+            continue
+        if hashlib.sha256(data).hexdigest() == wanted:
+            os.makedirs(folder, exist_ok=True)
+            with open(file + ".new", "wb") as out:
+                out.write(data)
+            os.replace(file + ".new", file)
+            return data
+        why = f"wrong checksum: {path}"
+    raise CannotRun(f"{why} ({TRIES} times)")
 
 
 def deb_files(deb: bytes, wanted) -> dict[str, bytes]:
@@ -137,15 +174,24 @@ def read(path: str) -> bytes:
         return f.read()
 
 
-def first_programs(work: str) -> tuple[str, str]:
+def old_kernel(work: str, cc: str) -> bytes:
+    """The program with the filter, for ARM."""
+    out = os.path.join(work, "old-kernel")
+    subprocess.run([cc, "-Os", "-marm", "-static", "-nostdlib", "-ffreestanding", "-fno-stack-protector",
+                    "-o", out, os.path.join(HERE, "qemu-a55", "old-kernel.c")], check=True)
+    return read(out)
+
+
+def first_programs(work: str, packages: str, cc: str) -> tuple[str, str]:
     """Kernel and initramfs as files."""
-    kernel = deb_files(download(work, "kernel"), lambda p: p.startswith("boot/vmlinuz") or p.endswith(".ko.xz"))
-    busybox = deb_files(download(work, "busybox"), lambda p: p.endswith("bin/busybox"))
+    kernel = deb_files(package(packages, "kernel"), lambda p: p.startswith("boot/vmlinuz") or p.endswith(".ko.xz"))
+    busybox = deb_files(package(packages, "busybox"), lambda p: p.endswith("bin/busybox"))
     modules = module_order(kernel)
     files = [(d, 0o040755, b"") for d in ("sbin", "modules", "dev")]
     files += [("sbin/busybox", 0o100755, next(iter(busybox.values()))),
               ("init", 0o100755, read(os.path.join(HERE, "qemu-a55", "init"))),
               ("probe", 0o100755, read(os.path.join(HERE, "qemu-a55", "probe"))),
+              ("old-kernel", 0o100755, old_kernel(work, cc)),
               ("start-musicos.sh", 0o100755, read(START)),
               ("modules/order", 0o100644, "".join(f"{n}.ko\n" for n, _ in modules).encode())]
     files += [(f"modules/{n}.ko", 0o100644, data) for n, data in modules]
@@ -182,10 +228,23 @@ def make_card(path: str) -> None:
         f.write(bytes(entries) + header(last, 1, last - 32))
 
 
+def copy_card(old: str, new: str) -> None:
+    """Without writing what is empty, which is most of it."""
+    with open(old, "rb") as a, open(new, "wb") as b:
+        b.truncate(CARD)
+        while True:
+            data = a.read(MIB)
+            if not data:
+                break
+            if data.count(0) != len(data):
+                b.seek(a.tell() - len(data))
+                b.write(data)
+
+
 class Computer:
-    def __init__(self, qemu: list[str], work: str, image: str, console):
+    def __init__(self, qemu: list[str], work: str, image: str, console, packages: str, cc: str):
         self.qemu, self.work, self.image, self.console = qemu, work, image, console
-        self.kernel, self.initramfs = first_programs(work)
+        self.kernel, self.initramfs = first_programs(work, packages, cc)
         self.card = os.path.join(work, "card.img")
         make_card(self.card)
 
@@ -277,8 +336,10 @@ def judge(v: Verdict, scenario: str, said: list[str], image_sum: str) -> None:
                 str(diff))
         v.check("slot b is still the image as built", value(said, "sum b") == f"{image_sum}  -")
         v.check("slot a is another file now", value(said, "sum a") not in ("", f"{image_sum}  -"))
-    elif scenario == "start":
+    else:
         judge_start(v, said, log)
+    if scenario == "old":
+        judge_old(v, said)
 
 
 def judge_start(v: Verdict, said: list[str], log: list[str]) -> None:
@@ -301,23 +362,63 @@ def judge_start(v: Verdict, said: list[str], log: list[str]) -> None:
                 [m[0], m[2], m[3].split(",")[0]] == [device, kind, mode], " ".join(m[:4]))
     v.check("the sound tables are missing and dac.log says so",
             sum("the player stays silent" in line for line in text(said, "dac")) == 2, str(text(said, "dac")))
+    judge_services(v, said)
+    judge_data(v, value(said, "data features"))
     dead = [line for line in text(said, "dmesg") if CRASH.search(line)]
     v.check("the messages of the kernel were read", bool(text(said, "dmesg")))
     v.check("no program crashed", not dead, "; ".join(dead[:3]))
 
 
+def judge_services(v: Verdict, said: list[str]) -> None:
+    v.check("musicos-webd answers", value(said, "webd").startswith("{") and '"' in value(said, "webd"), value(said, "webd"))
+    v.check("dropbear answers", value(said, "dropbear").startswith("SSH-2.0-"), value(said, "dropbear"))
+    v.check("avahi says it runs", value(said, "avahi code") == "0", value(said, "avahi code"))
+    v.check("dbus answers", value(said, "dbus code") == "0", value(said, "dbus code"))
+    for name in SERVICES:
+        v.check(f"{name} is there at the end", value(said, f"pid {name}").isdigit())
+
+
+SERVICES = ("musicosd", "musicos-webd", "dropbear", "avahi-daemon", "dbus-daemon")
+
+
+def judge_data(v: Verdict, digits: str) -> None:
+    """The file system S00musicos has made with the mkfs.ext4 of the image."""
+    what = "the features of /data are all known to Linux 3.10"
+    try:
+        words = bytes.fromhex(digits)
+    except ValueError:
+        words = b""
+    if len(words) != ext4_features.SIZE or "extent" not in ext4_features.names(words):
+        v.check(what, False, f"cannot be read: {digits}")
+        return
+    wrong = ext4_features.forbidden(words, mounted=True)
+    v.check(what, not wrong, ", ".join(wrong))
+
+
+def judge_old(v: Verdict, said: list[str]) -> None:
+    for call in ("getrandom", "statx"):
+        v.check(f"this kernel has {call}", value(said, f"before {call}") == "there")
+        v.check(f"behind the filter it says ENOSYS to {call}", value(said, f"after {call}") == "ENOSYS")
+        v.check(f"inside musicOS too: {call}", value(said, f"inside {call}") == "ENOSYS")
+    v.check("the filter is on", value(said, "filter") == "on")
+    for name in ("init",) + SERVICES:
+        v.check(f"{name} runs behind the filter", value(said, f"seccomp {name}") == "2")
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    for name in ("--image", "--work", "--report", "--console"):
+    for name in ("--image", "--work", "--packages", "--report", "--console"):
         p.add_argument(name, required=True)
+    p.add_argument("--cc", default="arm-linux-gnueabihf-gcc", help="a compiler for 32-bit ARM")
     p.add_argument("--qemu", default="qemu-system-arm")
     p.add_argument("--qemu-option", action="append", default=[])
     a = p.parse_args()
     qemu = [a.qemu] + a.qemu_option
     v = Verdict()
     try:
-        if not shutil.which(a.qemu):
-            raise CannotRun(f"no {a.qemu}")
+        for program in (a.qemu, a.cc):
+            if not shutil.which(program):
+                raise CannotRun(f"no {program}")
         version = subprocess.run([a.qemu, "--version"], capture_output=True, text=True, check=True).stdout.splitlines()[0]
         os.makedirs(a.work, exist_ok=True)
         before = hashlib.sha256(read(a.image)).hexdigest()
@@ -329,8 +430,13 @@ def main() -> int:
             for name, (path, digest) in DEBS.items():
                 tell(f"{name} package={os.path.basename(path)} sha256={digest}")
             tell(f"image sha256={before}")
-            computer = Computer(qemu, a.work, os.path.abspath(a.image), console)
+            computer = Computer(qemu, a.work, os.path.abspath(a.image), console, a.packages, a.cc)
+            fresh = computer.card + ".fresh"
             for scenario in SECONDS:
+                if scenario == "start":
+                    copy_card(computer.card, fresh)
+                elif scenario == "old":      # as if "start" had not been
+                    os.replace(fresh, computer.card)
                 said = computer.start(scenario)
                 judge(v, scenario, said, before)
                 tell(f"--- {scenario}")
@@ -340,11 +446,12 @@ def main() -> int:
                 report.write("".join(f"     | {line}\n" for line in said))
                 if scenario == "allow":
                     tell(f"changed copy in slot a, install=yes instead of install=no: sha256={value(said, 'sum a')[:64]}")
-                if value(said, "end") != "0" and scenario != "start":
+                if value(said, "end") != "0" and scenario in ("prepare", "refused", "allow"):
                     tell("the rest needs this one")
                     break
             v.check("the image itself is unchanged", hashlib.sha256(read(a.image)).hexdigest() == before)
             tell(v.lines[-1])
+            tell(LIMITS)
             tell(f"qemu: {'works in QEMU' if not v.bad else f'{v.bad} errors'}")
     except (CannotRun, OSError, subprocess.SubprocessError) as error:
         print(f"a55-qemu: {error}", file=sys.stderr)

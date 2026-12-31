@@ -192,6 +192,7 @@ in_qemu() {
 	grep -qx checks=passed "$REPORTS/summary.txt" || die "the image has not passed the checks"
 	grep -qx "image sha256=${sum%% *}" "$REPORTS/summary.txt" || die "not the image that was checked"
 	python3 "$ROOT/scripts/a55-qemu.py" --image "$image" --work "$ROOT/build/a55-qemu" \
+		--packages "$ROOT/build/a55-debs" \
 		--report "$REPORTS/qemu.txt" --console "$REPORTS/qemu-console.txt" || rc=$?
 	# A console may say anything; the reports are text.
 	if [ -e "$REPORTS/qemu-console.txt" ]; then

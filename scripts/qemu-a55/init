@@ -122,7 +122,7 @@ allow)
 	say "sum b=$(sha256sum </opt3/musicOS/rootfs-b.ext4)"
 	must umount /opt3
 	;;
-start)
+start | old)
 	as_on_the_player
 	# Slot b still says install=no: refused, and then a has to work.
 	start_musicos b
@@ -130,10 +130,13 @@ start)
 	read -r newinit </tmp/newroot.init
 	# In place of adbd, which has no USB here.  The image itself stays as it is.
 	must cp /probe /newroot/dev/a55test.sh
+	must cp /old-kernel /newroot/dev/a55test-old
+	must cp /sbin/busybox /newroot/dev/busybox-a55test   # for nc, which the image has not
 	must mount -o bind /newroot/dev/a55test.sh /newroot/etc/init.d/S91adbd
 	must umount /system; must umount /contents
 	say "switch_root=$newinit"
 	cd /
+	[ "$TEST" != old ] || exec switch_root /newroot /dev/a55test-old "$newinit"
 	exec switch_root /newroot "$newinit"
 	say "failed=switch_root"
 	;;

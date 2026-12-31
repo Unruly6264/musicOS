@@ -248,7 +248,7 @@ check "workflow: QEMU is started by the script" grep -qx '          scripts/a55-
 check "no workflow and no script here builds install=yes" eval '! grep -rn "INSTALL.*yes" "$ROOT/.github/workflows" "$ROOT/scripts/a55-ci-image.sh"'
 check "workflow: starts for the part inside QEMU" grep -qxF "      - 'scripts/qemu-a55/**'" "$Y"
 check "workflow: CACHED is given" grep -qF 'CACHED: ${{ needs.base.outputs.cached }}' "$Y"
-for f in a55-ci-image.sh a55-qemu.py a55-image-check.py image-guard.py guard-private-files.py kernel-310-check.py kernel-310-exceptions.txt arm_elf.py; do
+for f in a55-ci-image.sh a55-qemu.py ext4_features.py a55-image-check.py image-guard.py guard-private-files.py kernel-310-check.py kernel-310-exceptions.txt arm_elf.py; do
 	check "workflow: starts for $f" grep -qxF "      - 'scripts/$f'" "$Y"
 done
 

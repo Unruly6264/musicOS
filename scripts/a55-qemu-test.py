@@ -50,8 +50,13 @@ SAID = {
              "musicosd pid later=535\ntrial left=272\nmount:/dev/loop0 / ext4 ro,relatime 0 0\n"
              "mount:/dev/block/mmcblk0p27 /opt3 ext4 rw,relatime 0 0\nmount:/dev/block/mmcblk0p29 /contents vfat rw 0 0\n"
              "mount:/dev/loop1 /data ext4 rw,relatime 0 0\ndac:dac: no ovt.bin, the player stays silent\n"
-             "dac:dac: no tct.bin, the player stays silent\ndmesg:[ 1.0] musicos: rootfs ready\nend=0\n",
+             "dac:dac: no tct.bin, the player stays silent\ndmesg:[ 1.0] musicos: rootfs ready\n"
+             "data features=3c000000460200006b000000\nwebd={\"x\":1}\ndropbear=SSH-2.0-dropbear\navahi code=0\ndbus code=0\n"
+             + "".join(f"pid {n}={i}\nseccomp {n}=0\n" for i, n in enumerate(q.SERVICES, 500)) + "seccomp init=0\nend=0\n",
 }
+SAID["old"] = re.sub("(seccomp [a-z-]+)=0", r"\1=2", SAID["start"].replace(
+    "scenario=start", "scenario=old")).replace("end=0", "".join(
+    f"before {c}=there\nafter {c}=ENOSYS\ninside {c}=ENOSYS\n" for c in ("getrandom", "statx")) + "filter=on\nend=0")
 T = tempfile.TemporaryDirectory(prefix="a55-qemu-test.")
 PROGRAM = os.path.join(T.name, "qemu")
 FILE = {n: os.path.join(T.name, n) for n in ("image", "report", "console")}
@@ -70,7 +75,7 @@ if "HANG" in text: time.sleep(60)
 sys.exit(3 if "CODE" in text else 0)
 """)
 os.chmod(PROGRAM, 0o755)
-q.first_programs = lambda work: ("vmlinuz", "initramfs")
+q.first_programs = lambda work, packages, cc: ("vmlinuz", "initramfs")
 
 
 def run(changes=(), *more):
@@ -86,7 +91,8 @@ def run(changes=(), *more):
         f.write(IMAGE)
     with contextlib.suppress(FileNotFoundError):
         os.remove(os.path.join(T.name, "asked"))
-    sys.argv = ["a55-qemu.py", "--work", os.path.join(T.name, "work"), "--qemu", PROGRAM, *more]
+    sys.argv = ["a55-qemu.py", "--work", os.path.join(T.name, "work"), "--qemu", PROGRAM,
+                "--packages", os.path.join(T.name, "packages"), "--cc", "true", *more]
     for name, path in FILE.items():
         sys.argv += ["--" + name, path]
     out = io.StringIO()
@@ -98,7 +104,7 @@ def run(changes=(), *more):
 code, out = run()
 check("everything as it should be", code == 0 and "BAD" not in out and out.endswith("qemu: works in QEMU\n"), out)
 report = open(FILE["report"]).read()
-check("report: all four scenarios", re.findall("^--- (.*)", report, re.M) == ["prepare", "refused", "allow", "start"])
+check("report: all five scenarios", re.findall("^--- (.*)", report, re.M) == ["prepare", "refused", "allow", "start", "old"])
 check("report: sum of the image", f"image sha256={SUM}\n" in report)
 check("report: sum of the changed copy and what was changed",
       f"changed copy in slot a, install=yes instead of install=no: sha256={'1' * 64}\n" in report)
@@ -109,7 +115,7 @@ console = open(FILE["console"]).read()
 check("the console is kept, with a heading each", re.findall("^===== (.*)|^console of (.*)", console, re.M)
       == [p for n in SAID for p in ((n, ""), ("", n))], console)
 asked = open(os.path.join(T.name, "asked")).read().splitlines()
-check("the image cannot be written to", len(asked) == 4 and all(f"readonly=on,file={FILE['image']}" in a for a in asked))
+check("the image cannot be written to", len(asked) == 5 and all(f"readonly=on,file={FILE['image']}" in a for a in asked))
 check("the same card every time", len({re.search("id=card,format=raw,file=([^ ]+)", a).group(1) for a in asked}) == 1)
 check("no network", all("-nodefaults" in a and "net" not in a.replace(T.name, "") for a in asked), asked[0])
 
@@ -159,6 +165,22 @@ for label, scenario, old, new, reason in (
         ("no messages of the kernel", "start", "dmesg:[ 1.0] musicos: rootfs ready\n", "", "messages of the kernel"),
         ("a program crashes", "start", "end=0", "dmesg:[ 2.0] potentially unexpected fatal signal 11.\nend=0", "no program crashed"),
         ("the kernel crashes", "start", "end=0", "dmesg:[ 2.0] Internal error: Oops: 5\nend=0", "no program crashed"),
+        ("webd is silent", "start", 'webd={"x":1}', "webd=wget: refused", "musicos-webd answers"),
+        ("dropbear is silent", "start", "dropbear=SSH-2.0-dropbear", "dropbear=", "dropbear answers"),
+        ("avahi does not run", "start", "avahi code=0", "avahi code=255", "avahi says"),
+        ("dbus is silent", "start", "dbus code=0", "dbus code=1", "dbus answers"),
+        ("webd is gone", "start", "pid musicos-webd=501", "pid musicos-webd=", "musicos-webd is there"),
+        ("metadata_csum in /data", "start", "6b000000", "6b040000", "known to Linux 3.10: metadata_csum"),
+        ("orphan_file in /data", "start", "=3c000000", "=3c100000", "known to Linux 3.10: orphan_file"),
+        ("an unknown feature in /data", "start", "46020000", "46020080", "known to Linux 3.10: incompat-0x80000000"),
+        ("/data cannot be read", "start", "=3c000000460200006b000000", "=", "known to Linux 3.10: cannot be read"),
+        ("a kernel without getrandom", "old", "before getrandom=there", "before getrandom=ENOSYS", "this kernel has getrandom"),
+        ("the filter lets statx through", "old", "after statx=ENOSYS", "after statx=there", "ENOSYS to statx"),
+        ("no filter inside", "old", "inside getrandom=ENOSYS", "inside getrandom=there", "inside musicOS too: getrandom"),
+        ("no filter", "old", "filter=on", "filter=failed", "the filter is on"),
+        ("webd without the filter", "old", "seccomp musicos-webd=2", "seccomp musicos-webd=0", "musicos-webd runs behind"),
+        ("init without the filter", "old", "seccomp init=2", "seccomp init=0", "init runs behind"),
+        ("musicosd is silent on an old kernel", "old", "musicosd code=0", "musicosd code=1", "BAD  musicosd answers"),
         ("the image is changed", "start", "end=0", "end=0\nx=SPOIL", "the image itself is unchanged")):
     code, out = run([(scenario, old, new)])
     wrong = [line for line in out.splitlines() if line.startswith("BAD")]
@@ -232,15 +254,16 @@ def member(name, data):
 deb = b"!<arch>\n" + member(b"debian-binary", b"2.0") + member(b"data.tar.xz", tar.getvalue())
 check("package: only what is asked for", q.deb_files(deb, lambda p: p.endswith("busybox")) == {"usr/bin/busybox": b"four"})
 check("package: without data", refuses(lambda: q.deb_files(deb[:72], bool), "no data"))
+q.PAUSE, q.fetch = 0, lambda url: b"also wrong"
 q.DEBS["test"] = ("x/test.deb", hashlib.sha256(b"right").hexdigest())
 path = os.path.join(T.name, "test.deb")
 for content, ok in ((b"right", True), (b"wrong", False)):
     with open(path, "wb") as f:
         f.write(content)
     if ok:
-        check("package: right sum", q.download(T.name, "test") == b"right")
+        check("package: right sum", q.package(T.name, "test") == b"right")
     else:
-        check("package: wrong sum", refuses(lambda: q.download(T.name, "test"), "wrong checksum"))
+        check("package: wrong sum", refuses(lambda: q.package(T.name, "test"), "wrong checksum"))
         check("package: a wrong one is not kept", not os.path.exists(path))
 
 archive = q.cpio([("bin", 0o040755, b""), ("bin/x", 0o100755, b"12345")])
@@ -259,7 +282,7 @@ for n in (19, 27):
 check("start-musicos.sh is the one of the player", os.path.samefile(q.START, os.path.join(ROOT, "initramfs", "root-a55", "start-musicos.sh"))
       and "sed" not in "".join(line for line in init.splitlines() if "start-musicos" in line))
 check("install=yes only in the scenario allow", init.count("install=yes") == 1
-      and init.index("\nallow)") < init.index("install=yes") < init.index("\nstart)"))
+      and init.index("\nallow)") < init.index("install=yes") < init.index("\nstart | old)"))
 
 print(f"a55-qemu-test: {good} of {good + bad} passed")
 sys.exit(1 if bad else 0)
