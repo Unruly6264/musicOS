@@ -649,17 +649,21 @@ c_trial_refused() { # c_trial_refused <how>: the marker cannot be removed for ce
 # restart.  Whatever is on the disk by then, no loop follows.
 # A second is short here, and a computer that stalls lets some of them pass: so
 # it is tried at that second or the next one that is seen, the result is judged by
-# the seconds that were left, and much too late means once more.
+# the seconds that were left, and much too late means once more.  At 0 only a
+# part of the last second is left, on a slow computer less than a program needs to
+# start: every further try begins earlier in that second.
 c_trial_last() { # c_trial_last <second, or restart: when that has begun> <seconds a sync takes>
 	l="trial start, confirmed at $1, sync takes $2 s"
 	case $1 in
 	restart) at='until $BB grep -q "not confirmed, restart" /dev/kmsg; do $BB sleep 0.2; done' ;;
-	0) at='l=99; until [ "${l:-99}" -le 1 ]; do $BB sleep 0.1; read -r l < /run/trial-boot.left; done; $BB sleep 0.8' ;;
+	0) at='l=99; until [ "${l:-99}" -le 1 ]; do $BB sleep 0.1; read -r l < /run/trial-boot.left; done; $BB sleep $PAUSE' ;;
 	*) at="l=99; until [ \"\${l:-99}\" -le $1 ]; do \$BB sleep 0.2; read -r l < /run/trial-boot.left; done" ;;
 	esac
 	case $1 in 20) least=15 ;; 3) least=2 ;; *) least=1 ;; esac
-	for try in 1 2; do
-		EDIT='s/^TRIAL=300 /TRIAL=60 /' LIMIT=300 FAULTS="sync - * slow$2" run_musicos "$at" \
+	try=0
+	for pause in 0.8 0.5 0.2; do
+		try=$((try + 1))
+		EDIT='s/^TRIAL=300 /TRIAL=60 /' LIMIT=300 FAULTS="sync - * slow$2" run_musicos "PAUSE=$pause; $at" \
 			'until read -r l < /run/trial-boot.left; do :; done; echo $l > /confirm.at' \
 			"$TRIAL_SH confirm; echo \$? > /confirm.rc" || return
 		at_s=$(cat "$R/confirm.at" 2>/dev/null)
