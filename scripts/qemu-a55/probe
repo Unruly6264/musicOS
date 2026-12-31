@@ -1,0 +1,46 @@
+#!/bin/sh
+# In place of /etc/init.d/S91adbd inside musicOS, for scripts/a55-qemu.py: waits
+# until musicosd answers, says what is there and switches the computer off.
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+say() { echo "$*" >/dev/a55test; }
+lines() { while IFS= read -r line; do say "$1:$line"; done; }
+
+watch() {
+	umount -l /etc/init.d/S91adbd
+	n=0
+	until answer=$(musicos-ctl system.info 2>&1); do
+		n=$((n + 1))
+		[ $n -lt 60 ] || break
+		sleep 1
+	done
+	say "musicosd code=$(musicos-ctl system.info >/dev/null 2>&1; echo $?) after $n s"
+	printf '%s\n' "$answer" | lines info
+	# rcS may still be at the services behind this one.
+	n=0
+	while pidof rcS >/dev/null && [ $n -lt 60 ]; do n=$((n + 1)); sleep 1; done
+	say "rcS ended=$(pidof rcS >/dev/null && echo no || echo yes)"
+	sleep 20
+	pid=$(cat /run/musicosd.pid)
+	say "musicosd pid=$pid"
+	say "musicosd program=$(readlink "/proc/$pid/exe")"
+	musicos-ctl system.info >/dev/null 2>&1; say "musicosd later=$?"
+	say "musicosd pid later=$(cat /run/musicosd.pid)"
+	say "trial left=$(cat /run/trial-boot.left)"
+	lines mount </proc/mounts
+	ps | grep -v '\[' | lines ps
+	lines release </etc/musicos-release
+	[ ! -e /var/log/dac.log ] || lines dac </var/log/dac.log
+	ls /opt3/musicOS/data/dac /dev/snd 2>&1 | lines "sound"
+	lines rootfs.log </contents/musicOS/rootfs.log
+	ls -l /contents/musicOS | lines contents
+	dmesg | grep -E 'musicos|fatal signal|Oops|segfault|unhandled|BUG:|Kernel panic|Out of memory' | lines dmesg
+	say "end=0"
+	sync
+	poweroff -f
+}
+
+[ "$1" = start ] || exit 0
+# Not a child of rcS, which waits for nobody but ends its own.
+(trap '' HUP; watch </dev/null >/dev/console 2>&1) &
+exit 0
