@@ -75,9 +75,9 @@ name = re.search("a55test=([a-z]+)", line).group(1)
 print("console of", name, flush=True)
 with open(os.path.join({T.name!r}, "asked"), "a") as f: f.write(line + "\\n")
 with open(re.search("id=card,format=raw,file=([^ ]+)", line).group(1), "r+b") as card:   # who was here
-    card.seek(500 << 20)
+    card.seek(6 << 20)
     before = card.read(64).rstrip(b"\\0")
-    card.seek(500 << 20)
+    card.seek(6 << 20)
     card.write(before + name.encode() + b",")
 with open(os.path.join({T.name!r}, "card-" + name), "wb") as f: f.write(before)
 with open(os.path.join({T.name!r}, "said-" + name)) as f: text = f.read()
@@ -87,6 +87,7 @@ if "HANG" in text: time.sleep(60)
 sys.exit(3 if "CODE" in text else 0)
 """)
 os.chmod(PROGRAM, 0o755)
+CARD, q.CARD = q.CARD, 8 * q.MIB      # copied for every mistake below; the real one comes later
 q.first_programs = lambda work, packages, cc: ("vmlinuz", "initramfs")
 
 
@@ -226,6 +227,8 @@ check("nothing more without a card", code == 1 and "--- refused" not in out and 
 code, out = run((), "--qemu", os.path.join(T.name, "none"))
 check("no QEMU: could not run", code == 2 and "no " in out, out)
 
+q.CARD = CARD
+
 # --- the card ---------------------------------------------------------------------------------
 card = os.path.join(T.name, "card")
 q.make_card(card)
@@ -243,7 +246,7 @@ check("card: partitions 19, 27 and 29", sorted(used) == [19, 27, 29])
 ends = sorted(used.values())
 check("card: none in another or outside", all(a[1] < b[0] for a, b in zip(ends, ends[1:])) and ends[-1][1] < q.CARD // 512 - 33)
 
-CARD, q.CARD = q.CARD, 5 * q.MIB
+q.CARD = 5 * q.MIB
 for label, pieces in (("empty", {}), ("first and last byte", {0: b"a", 5 * q.MIB - 1: b"z"}),
                       ("in the middle of a block", {2 * q.MIB + 77: b"x"}), ("over the end of a block", {3 * q.MIB - 2: b"1234"}),
                       ("full", {0: bytes(range(1, 256)) * (5 * q.MIB // 255 + 1)})):
