@@ -74,12 +74,15 @@ class World:
         self.package = {"busybox": ["bin/busybox", "bin/sh", "bin/["], "glibc": ["lib/libc.so.6"],
                         "alsa-utils": ["usr/share/sounds/alsa/Front_Center.wav"], "skeleton": ["etc/passwd"],
                         "avahi": ["etc/avahi/avahi-daemon.conf"], "ffmpeg": ["usr/lib/libavutil.so.58"], "gone": ["usr/share/man/x.1"],
-                        "initscripts": ["etc/init.d/rcS", "etc/init.d/rcK"], "dbus": ["etc/init.d/S30dbus-daemon"]}
+                        "initscripts": ["etc/init.d/rcS", "etc/init.d/rcK"], "dbus": ["etc/init.d/S30dbus-daemon"],
+                        "e2fsprogs": ["sbin/mke2fs", "sbin/mkfs.ext4"]}
         for path in self.package["initscripts"] + self.package["dbus"]:
             put(self.tree, path)
         put(self.tree, "bin/busybox", elf(2))
         put(self.tree, "bin/sh", link="busybox")
         put(self.tree, "bin/[", link="busybox")
+        put(self.tree, "sbin/mke2fs", elf(2))
+        put(self.tree, "sbin/mkfs.ext4", link="mke2fs")
         # Programs do know these two, without a value.
         put(self.tree, "lib/libc.so.6", elf(3, more=b"-----BEGIN %s-----\0-----BEGIN %s-----\n\0androidboot.serialno=\0" % ((b"RSA PRIVATE KEY",) * 2)))
         put(self.tree, "usr/share/sounds/alsa/Front_Center.wav", b"RIFF\0\0")
@@ -181,7 +184,7 @@ def test_origin():
     with_world(fine)
 
     unknown = "of unknown origin"
-    for path in ("usr/bin/new", "etc/init.e/S99new", "usr/lib/locale/new", "usr/share/licenses/musicOS/NEW.txt", "dev/new",
+    for path in ("usr/bin/new", "etc/init.e/S99new", "usr/lib/locale/new", "usr/lib/locale/locale-archive", "usr/share/licenses/musicOS/NEW.txt", "dev/new",
                  "etc/hostname2", "usr/lib/gconv/sub/x.so", "usr/share/licenses/buildroot/new"):
         refused("unknown file " + path, lambda w, p=path: put(w.tree, p), "/%s: %s" % (path, unknown))
     refused("unknown link", lambda w: put(w.tree, "usr/bin/new", link="/bin/busybox"), "/usr/bin/new: " + unknown)
@@ -231,6 +234,13 @@ def test_origin():
 def test_names():
     for ext in ("img", "bin", "upg", "ext4", "ko", "tbl", "a", "o", "gz", "zst", "db", "ttf", "mp3", "flac", "wav", "pem", "key", "env"):
         named("usr/lib/thing." + ext, "forbidden extension ." + ext)
+    # Only this link of this package.
+    refused("mkfs.ext4 that is a file", lambda w: (os.remove(w.tree + "/sbin/mkfs.ext4"), put(w.tree, "sbin/mkfs.ext4", elf(2))),
+            "/sbin/mkfs.ext4: forbidden extension .ext4")
+    refused("mkfs.ext4 of another package", lambda w: (w.package.update({"e2fsprogs": ["sbin/mke2fs"], "skeleton": ["etc/passwd", "sbin/mkfs.ext4"]}),
+                                                       w.write_out()), "/sbin/mkfs.ext4: forbidden extension .ext4")
+    for path in ("usr/sbin/mkfs.ext4", "sbin/fsck.ext4", "sbin/mkfs.ext4.ext4"):
+        refused("link " + path, lambda w, p=path: w.installed(p, package="e2fsprogs", link="mke2fs"), "/%s: forbidden extension .ext4" % path)
     named("usr/lib/THING.KO", "forbidden extension .ko")
     named("usr/share/sounds/alsa/Front_Center2.wav", "forbidden extension .wav", "alsa-utils")
     named("usr/share/music/a.wav", "forbidden extension .wav", "alsa-utils")

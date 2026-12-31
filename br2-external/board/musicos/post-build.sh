@@ -284,6 +284,9 @@ if [ "$DEVICE" = "a55" ]; then
 	echo "post-build: a55: sound programs removed"
 	# Buildroot writes the name of musicos_defconfig, which is for NW-ZX300A.
 	echo "musicOS (NW-A55)" > "$TARGET_DIR/etc/issue"
+	# Nothing uses these two: no script checks an ext4 (e2fsck stays, for a
+	# person), and nobody sets a language, so C is used, which glibc has built in.
+	rm -f "$TARGET_DIR/sbin/fsck.ext4" "$TARGET_DIR/usr/lib/locale/locale-archive"
 	# Writes down how far the start got; nothing waits for it.
 	install -m 0755 "$BOARD_DIR/a55/S00b-a55log" "$TARGET_DIR/etc/init.d/S00b-a55log"
 else

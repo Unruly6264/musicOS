@@ -68,6 +68,9 @@ PACKED = re.compile(r"(usr/share/musicos/web/.+\.(?:html|js|css|svg))\.gz\Z")
 DENY_NAME = re.compile(r"libmali|fdk-aac|lib(?:egl|glesv\d\w*)\.so", re.I)
 # "make install" of OpenSSL makes it, empty.  What is in it stays forbidden.
 EMPTY_FOLDER = "etc/ssl/private"
+# S00musicos makes the data image with it.  A link holds no data, and mke2fs, to
+# which it leads, is checked like any other file.
+MAKES_EXT4 = "sbin/mkfs.ext4"
 # FFmpeg's libraries hold the options they were built with, this one included.
 FDK_AAC = re.compile(rb"(?<!--disable-)libfdk-aac")
 DENY_PACKAGES = ("mali-blob", "sony-adbd", "fdk-aac")
@@ -285,7 +288,8 @@ def bad_name(e, who):
         return "name of a Sony audio table or a secret"
     ext = parts[-1].rsplit(".", 1)[-1] if "." in parts[-1] else ""
     if ext in DENY_EXT and not (who == "alsa-utils" and SOUNDS.match(e.path)
-                                or who == "musicos-webd" and PACKED.match(e.path)):
+                                or who == "musicos-webd" and PACKED.match(e.path)
+                                or who == "e2fsprogs" and e.kind == "link" and e.path == MAKES_EXT4):
         return "forbidden extension .%s" % ext
     return None
 

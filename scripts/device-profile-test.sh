@@ -89,7 +89,7 @@ RADIO="S34wmt S35bt S36wifi S40bluetoothd S40btaddr S41bluealsa S89eq"
 PACKAGED="rcK S01seedrng S01syslogd S02klogd S02sysctl S11modules S30dbus-daemon S40bluetoothd S40network S50crond S50dropbear"
 fake_target() {
 	rm -rf "$T/target"
-	mkdir -p "$T/target/usr/bin" "$T/target/usr/lib/musicos/wifi" "$T/target/bin" \
+	mkdir -p "$T/target/usr/bin" "$T/target/usr/lib/musicos/wifi" "$T/target/usr/lib/locale" "$T/target/bin" \
 		"$T/target/sbin" "$T/target/lib"
 	(
 		set -f # busybox has a program [
@@ -104,7 +104,8 @@ fake_target() {
 	cp -R "$ROOT/br2-external/board/musicos/rootfs-overlay/usr/." "$T/target/usr"
 	echo "$ISSUE" >"$T/target/etc/issue"
 	for f in usr/bin/musicos-eq-stock etc/init.d/rcS lib/ld-linux-armhf.so.3 \
-		usr/lib/musicos/cxd3778gf_tone_apply.ko usr/lib/musicos/wifi/wlan_mt.ko; do
+		usr/lib/musicos/cxd3778gf_tone_apply.ko usr/lib/musicos/wifi/wlan_mt.ko \
+		usr/lib/locale/locale-archive; do
 		echo fake >"$T/target/$f"
 		chmod +x "$T/target/$f"
 	done
@@ -127,6 +128,8 @@ first_service() { # as rcS sorts them, whatever the language
 }
 greeting() { [ "$(cat "$T/target/etc/issue")" = "$1" ]; }
 all_radio() { for s in $RADIO; do [ -e "$T/target/etc/init.d/$s" ] || return 1; done; }
+unused() { [ -e "$T/target/sbin/fsck.ext4" ] && [ -e "$T/target/usr/lib/locale/locale-archive" ]; }
+no_unused() { [ ! -e "$T/target/sbin/fsck.ext4" ] && [ ! -e "$T/target/usr/lib/locale/locale-archive" ]; }
 no_radio()  { for s in $RADIO; do [ ! -e "$T/target/etc/init.d/$s" ] || return 1; done; }
 
 for d in zx300a wm1a; do
@@ -134,6 +137,7 @@ for d in zx300a wm1a; do
 	check "$d: device recorded"        release "device=$d"
 	check "$d: no word about installing" not grep -q install= "$T/target/etc/musicos-release"
 	check "$d: radio services kept"    all_radio
+	check "$d: fsck.ext4 and the languages kept" unused
 	all_sound() { for f in $SOUND; do [ -x "$T/target/$f" ] || return 1; done; }
 	check "$d: sound programs kept"    all_sound
 	check "$d: takes its volume table as before" cmp "$OVERLAY/etc/init.d/S17dac" "$T/target/etc/init.d/S17dac"
@@ -230,6 +234,8 @@ check "a55: no workflow or script asks for it" nobody_asks
 post_build a55
 check "a55: radio and EQ services gone" no_radio
 check "a55: greeting with its own name" greeting "musicOS (NW-A55)"
+check "a55: no fsck.ext4, no languages" no_unused
+check "a55: e2fsck and mkfs.ext4 stay"  test -x "$T/target/sbin/e2fsck" -a -x "$T/target/sbin/mkfs.ext4"
 check "a55: other services kept"       test -x "$T/target/etc/init.d/S90musicosd"
 check "a55: trial start is the first service" first_service S00a55-trial
 check "a55: trial start is executable" test -x "$T/target/etc/init.d/S00a55-trial"
