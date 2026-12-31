@@ -8,12 +8,30 @@ lines() { while IFS= read -r line; do say "$1:$line"; done; }
 
 lines_as_they_are() { while IFS= read -r line; do say "$line"; done; }
 
+# What musicos-webd gives for a path, and the file it has to come from.  Both
+# files go through Path::is_file() in try_serve_spa_or_asset(), webd/src/webui.rs:
+# that is fs::metadata(), so statx, or what std uses where the kernel has none.
+# When that fails "/" still answers 200, with a page built into the program, and
+# only the content tells.
+WEB=/usr/share/musicos/web
+page() { # page NAME PATH [FILE]
+	rm -f /tmp/a55test-page
+	wget -q -O /tmp/a55test-page "http://127.0.0.1:8080$2" 2>&1 | lines "$1 wget"
+	say "$1 answer=$(sha256sum </tmp/a55test-page)"
+	say "$1 file=$(sha256sum <"$WEB${3:-$2}")"
+}
+
 # Those that only start when the user wants them, and what all of them answer.
 services() {
 	musicos-ctl web.set_mode '{"mode":"tunnel"}' 2>&1 | lines set_mode
 	n=0
 	until answer=$(wget -q -O - http://127.0.0.1:8080/api/v1/status 2>&1) || [ $n -ge 60 ]; do n=$((n + 1)); sleep 1; done
 	say "webd=$(echo "$answer" | tr -d '\n')"
+	page index / /index.html
+	lines page </tmp/a55test-page
+	asset=$(sed -n 's/.*src="\(\/assets\/[^"]*\.js\)".*/\1/p' /tmp/a55test-page)
+	say "asset=$asset"
+	page asset "$asset"
 	# Without a key of the user musicos-ssh refuses.  This one opens nothing.
 	mkdir -p /opt3/musicOS/data/ssh
 	echo "ssh-ed25519 none a55test" >/opt3/musicOS/data/ssh/authorized_keys

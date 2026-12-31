@@ -15,8 +15,8 @@ that computer with the same card; qemu-a55/init does its part.
            install=no, so nothing is mounted and nothing remembered
   allow    install=yes in slot a, in the copy on that card and nowhere else
   start    start-musicos.sh for slot b: refused, slot a comes next and starts, up
-           to a musicosd and a musicos-webd that answer, with dbus, avahi and
-           dropbear
+           to a musicosd and a musicos-webd that answer, also with files from
+           the disk, with dbus, avahi and dropbear
   old      the same from the card as it was before start, but every program gets
            ENOSYS for the calls that came after Linux 3.10 (qemu-a55/old-kernel.c)
 
@@ -371,6 +371,7 @@ def judge_start(v: Verdict, said: list[str], log: list[str]) -> None:
 
 def judge_services(v: Verdict, said: list[str]) -> None:
     v.check("musicos-webd answers", value(said, "webd").startswith("{") and '"' in value(said, "webd"), value(said, "webd"))
+    judge_pages(v, said)
     v.check("dropbear answers", value(said, "dropbear").startswith("SSH-2.0-"), value(said, "dropbear"))
     v.check("avahi says it runs", value(said, "avahi code") == "0", value(said, "avahi code"))
     v.check("dbus answers", value(said, "dbus code") == "0", value(said, "dbus code"))
@@ -378,6 +379,19 @@ def judge_services(v: Verdict, said: list[str]) -> None:
         v.check(f"{name} is there at the end", value(said, f"pid {name}").isdigit())
 
 
+def judge_pages(v: Verdict, said: list[str]) -> None:
+    """Only a webd that can ask for the kind of a file gives these, see qemu-a55/probe."""
+    page = "\n".join(text(said, "page"))
+    script = value(said, "asset")
+    v.check("the first page is the one of webui", '<div id="root">' in page, page or "nothing")
+    v.check("it names its script", bool(re.fullmatch(r"/assets/[\w.-]+\.js", script)) and f'src="{script}"' in page, script)
+    for name, what in (("index", "the first page"), ("asset", "its script")):
+        answer, file = value(said, f"{name} answer"), value(said, f"{name} file")
+        v.check(f"musicos-webd gives {what} as it is on the disk",
+                bool(re.fullmatch("[0-9a-f]{64}  -", file)) and file != NOTHING and answer == file, f"{answer}, not {file}")
+
+
+NOTHING = hashlib.sha256(b"").hexdigest() + "  -"
 SERVICES = ("musicosd", "musicos-webd", "dropbear", "avahi-daemon", "dbus-daemon")
 
 

@@ -4,15 +4,18 @@ stand-in says what the emulated computer would say, one mistake at a time, and
 the right check has to notice.  Also the card, the initramfs and the packages."""
 import contextlib
 import hashlib
+import http.client
 import importlib.util
 import io
 import lzma
 import os
 import re
+import shutil
 import struct
 import sys
 import tarfile
 import tempfile
+import types
 import zlib
 
 sys.dont_write_bytecode = True
@@ -38,6 +41,9 @@ IMAGE = b"an image, install=no"
 SUM = hashlib.sha256(IMAGE).hexdigest()
 HEAD = "kernel=6\np19=179:19 p27=179:27 p29=179:29\n"
 NO = "boot.log:Thu Dec 31 2026 refused /opt3/musicOS/rootfs-%s.ext4: device=a55 1 of 1 lines, install=yes 0 of 1\n"
+PAGE = ("index answer={0}  -\nindex file={0}  -\npage:<title>musicOS</title>\npage:<div id=\"root\"></div>\n"
+        "page:<script crossorigin src=\"/assets/index-B_1-x.js\"></script>\nasset=/assets/index-B_1-x.js\n"
+        "asset answer={1}  -\nasset file={1}  -\n").format("a" * 64, "b" * 64)
 SAID = {
     "prepare": f"scenario=prepare\n{HEAD}sum a={SUM}  -\nsum b={SUM}  -\nend=0\n",
     "refused": f"scenario=refused\n{HEAD}start code=1\n{NO % 'a'}{NO % 'b'}boot.default.missing=1\n"
@@ -51,7 +57,7 @@ SAID = {
              "mount:/dev/block/mmcblk0p27 /opt3 ext4 rw,relatime 0 0\nmount:/dev/block/mmcblk0p29 /contents vfat rw 0 0\n"
              "mount:/dev/loop1 /data ext4 rw,relatime 0 0\ndac:dac: no ovt.bin, the player stays silent\n"
              "dac:dac: no tct.bin, the player stays silent\ndmesg:[ 1.0] musicos: rootfs ready\n"
-             "data features=3c000000460200006b000000\nwebd={\"x\":1}\ndropbear=SSH-2.0-dropbear\navahi code=0\ndbus code=0\n"
+             "data features=3c000000460200006b000000\nwebd={\"x\":1}\n" + PAGE + "dropbear=SSH-2.0-dropbear\navahi code=0\ndbus code=0\n"
              + "".join(f"pid {n}={i}\nseccomp {n}=0\n" for i, n in enumerate(q.SERVICES, 500)) + "seccomp init=0\nend=0\n",
 }
 SAID["old"] = re.sub("(seccomp [a-z-]+)=0", r"\1=2", SAID["start"].replace(
@@ -68,6 +74,12 @@ line = " ".join(sys.argv)
 name = re.search("a55test=([a-z]+)", line).group(1)
 print("console of", name, flush=True)
 with open(os.path.join({T.name!r}, "asked"), "a") as f: f.write(line + "\\n")
+with open(re.search("id=card,format=raw,file=([^ ]+)", line).group(1), "r+b") as card:   # who was here
+    card.seek(500 << 20)
+    before = card.read(64).rstrip(b"\\0")
+    card.seek(500 << 20)
+    card.write(before + name.encode() + b",")
+with open(os.path.join({T.name!r}, "card-" + name), "wb") as f: f.write(before)
 with open(os.path.join({T.name!r}, "said-" + name)) as f: text = f.read()
 with open(re.search("id=port,path=([^ ]+)", line).group(1), "w") as f: f.write(text)
 if "SPOIL" in text: open(re.search("readonly=on,file=([^ ]+)", line).group(1), "a").write("x")
@@ -117,6 +129,12 @@ check("the console is kept, with a heading each", re.findall("^===== (.*)|^conso
 asked = open(os.path.join(T.name, "asked")).read().splitlines()
 check("the image cannot be written to", len(asked) == 5 and all(f"readonly=on,file={FILE['image']}" in a for a in asked))
 check("the same card every time", len({re.search("id=card,format=raw,file=([^ ]+)", a).group(1) for a in asked}) == 1)
+cards = {n: open(os.path.join(T.name, "card-" + n), "rb").read() for n in SAID}
+check("a new card at first", cards["prepare"] == b"", cards)
+check("each finds what the one before has left", cards["allow"] == b"prepare,refused," and cards["start"] == b"prepare,refused,allow,", cards)
+check("old finds the card as it was before start", cards["old"] == cards["start"], cards)
+check("no second card stays behind", sorted(os.listdir(os.path.join(T.name, "work"))) == ["card.img", "port.txt"],
+      os.listdir(os.path.join(T.name, "work")))
 check("no network", all("-nodefaults" in a and "net" not in a.replace(T.name, "") for a in asked), asked[0])
 
 ALL_BUT_B = NO % "b"
@@ -166,6 +184,16 @@ for label, scenario, old, new, reason in (
         ("a program crashes", "start", "end=0", "dmesg:[ 2.0] potentially unexpected fatal signal 11.\nend=0", "no program crashed"),
         ("the kernel crashes", "start", "end=0", "dmesg:[ 2.0] Internal error: Oops: 5\nend=0", "no program crashed"),
         ("webd is silent", "start", 'webd={"x":1}', "webd=wget: refused", "musicos-webd answers"),
+        ("the page built into webd", "start", f"index answer={'a' * 64}", f"index answer={'c' * 64}", "webd gives the first page"),
+        ("no page", "start", f"index answer={'a' * 64}  -", "index answer=", "webd gives the first page"),
+        ("no page on the disk either", "start", PAGE.split("page:")[0], "index answer=\nindex file=\n", "webd gives the first page"),
+        ("another page on the disk too", "start", '<div id="root">', "<h1>", "the one of webui"),
+        ("the script is not found", "start", f"asset answer={'b' * 64}", f"asset answer={'c' * 64}", "webd gives its script"),
+        ("an empty script", "start", f"asset answer={'b' * 64}  -\nasset file={'b' * 64}", f"asset answer={q.NOTHING}\nasset file={q.NOTHING[:64]}",
+         "webd gives its script"),
+        ("no script in the page", "start", "\nasset=/assets/index-B_1-x.js", "\nasset=", "it names its script"),
+        ("a script the page does not name", "start", "\nasset=/assets/index-B_1-x.js", "\nasset=/assets/other.js", "it names its script"),
+        ("the built-in page on an old kernel", "old", f"index answer={'a' * 64}", f"index answer={'c' * 64}", "webd gives the first page"),
         ("dropbear is silent", "start", "dropbear=SSH-2.0-dropbear", "dropbear=", "dropbear answers"),
         ("avahi does not run", "start", "avahi code=0", "avahi code=255", "avahi says"),
         ("dbus is silent", "start", "dbus code=0", "dbus code=1", "dbus answers"),
@@ -215,6 +243,23 @@ check("card: partitions 19, 27 and 29", sorted(used) == [19, 27, 29])
 ends = sorted(used.values())
 check("card: none in another or outside", all(a[1] < b[0] for a, b in zip(ends, ends[1:])) and ends[-1][1] < q.CARD // 512 - 33)
 
+CARD, q.CARD = q.CARD, 5 * q.MIB
+for label, pieces in (("empty", {}), ("first and last byte", {0: b"a", 5 * q.MIB - 1: b"z"}),
+                      ("in the middle of a block", {2 * q.MIB + 77: b"x"}), ("over the end of a block", {3 * q.MIB - 2: b"1234"}),
+                      ("full", {0: bytes(range(1, 256)) * (5 * q.MIB // 255 + 1)})):
+    data = bytearray(q.CARD)
+    for at, piece in pieces.items():
+        data[at:at + len(piece)] = piece
+    old, new = os.path.join(T.name, "old-card"), os.path.join(T.name, "new-card")
+    with open(old, "wb") as f:
+        f.write(data[:q.CARD])
+    with open(new, "wb") as f:
+        f.write(b"\xff" * (q.CARD + 5))      # what an earlier one has left
+    q.copy_card(old, new)
+    with open(old, "rb") as a, open(new, "rb") as b:
+        check(f"copy of a card: {label}", a.read() == data[:q.CARD] == b.read())
+q.CARD = CARD
+
 # --- packages, modules and the initramfs ------------------------------------------------------------
 
 
@@ -254,17 +299,59 @@ def member(name, data):
 deb = b"!<arch>\n" + member(b"debian-binary", b"2.0") + member(b"data.tar.xz", tar.getvalue())
 check("package: only what is asked for", q.deb_files(deb, lambda p: p.endswith("busybox")) == {"usr/bin/busybox": b"four"})
 check("package: without data", refuses(lambda: q.deb_files(deb[:72], bool), "no data"))
-q.PAUSE, q.fetch = 0, lambda url: b"also wrong"
-q.DEBS["test"] = ("x/test.deb", hashlib.sha256(b"right").hexdigest())
-path = os.path.join(T.name, "test.deb")
-for content, ok in ((b"right", True), (b"wrong", False)):
-    with open(path, "wb") as f:
-        f.write(content)
-    if ok:
-        check("package: right sum", q.package(T.name, "test") == b"right")
-    else:
-        check("package: wrong sum", refuses(lambda: q.package(T.name, "test"), "wrong checksum"))
-        check("package: a wrong one is not kept", not os.path.exists(path))
+q.DEBS["test"] = ("x/te+st.deb", hashlib.sha256(b"right").hexdigest())
+folder = os.path.join(T.name, "debs")
+path = os.path.join(folder, "te+st.deb")
+OFF, CUT = OSError("no network"), http.client.IncompleteRead(b"ri")
+q.time = types.SimpleNamespace(sleep=lambda seconds: slept.append(seconds))
+
+
+def get(there, *answers):
+    """What package() gives with that file in the folder and those answers of the
+    server, whatever else it is: content or error, addresses, pauses, the file."""
+    global slept
+    slept, asked, answers = [], [], list(answers)
+    shutil.rmtree(folder, ignore_errors=True)
+    if there is not None:
+        os.mkdir(folder)
+        with open(path, "wb") as f:
+            f.write(there)
+
+    def fetch(url):
+        asked.append(url)
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    q.fetch = fetch
+    with contextlib.redirect_stderr(io.StringIO()):
+        try:
+            result = q.package(folder, "test")
+        except q.CannotRun as error:
+            result = str(error)
+    kept = {n: open(os.path.join(folder, n), "rb").read() for n in os.listdir(folder)} if os.path.isdir(folder) else {}
+    return result, len(asked), slept, kept, set(asked)
+
+
+KEPT = {"te+st.deb": b"right"}
+check("package: from the folder, without the network", get(b"right") == (b"right", 0, [], KEPT, set()))
+first = get(None, b"right")
+check("package: downloaded and kept", first[:4] == (b"right", 1, [], KEPT), first)
+check("package: from the address of the snapshot", first[4] == {q.SNAPSHOT + "x/te%2Bst.deb"}, first)
+for label, answer in (("the network fails", OFF), ("the answer is cut off", CUT), ("wrong content", b"wrong")):
+    got = get(None, answer, b"right")
+    check(f"package: {label} once, the second try is good", got[:4] == (b"right", 2, [10], KEPT), got)
+got = get(None, OFF, OFF, OFF, b"right")
+check("package: the fourth try is good", got[:4] == (b"right", 4, [10, 20, 40], KEPT), got)
+got = get(None, *[OFF] * 9)
+check("package: no network, given up after four", got[1:4] == (4, [10, 20, 40], {}) and "no network (4 times)" in got[0], got)
+got = get(None, *[b"wrong"] * 9)
+check("package: wrong content four times, not kept", got[1:4] == (4, [10, 20, 40], {}) and "wrong checksum" in got[0], got)
+got = get(b"wrong", b"right")
+check("package: a wrong one in the folder is downloaded anew", got[:4] == (b"right", 1, [], KEPT), got)
+got = get(b"wrong", *[OFF] * 9)
+check("package: and does not stay without a network", got[1] == 4 and got[3] == {} and "no network" in got[0], got)
 
 archive = q.cpio([("bin", 0o040755, b""), ("bin/x", 0o100755, b"12345")])
 check("initramfs: in fours", len(archive) % 4 == 0 and archive.startswith(b"070701"))
@@ -281,6 +368,11 @@ for n in (19, 27):
     check(f"p{n} read-only, as menu.sh does", f"-t ext4 -o ro /dev/block/mmcblk0p{n}" in init and f"-t ext4 -o ro /dev/block/mmcblk0p{n}" in player)
 check("start-musicos.sh is the one of the player", os.path.samefile(q.START, os.path.join(ROOT, "initramfs", "root-a55", "start-musicos.sh"))
       and "sed" not in "".join(line for line in init.splitlines() if "start-musicos" in line))
+probe = open(os.path.join(HERE, "qemu-a55", "probe")).read()
+webd = {n: open(os.path.join(ROOT, "webd", "src", n + ".rs")).read() for n in ("webui", "config")}
+serve = webd["webui"].split("fn try_serve_spa_or_asset", 1)[1].split("\nfn ", 1)[0]
+check("the pages are where webd has them", 'web_root: PathBuf::from("%s")' % re.search("^WEB=(.*)", probe, re.M).group(1) in webd["config"])
+check("webd asks for the kind of both files", "index_path.is_file()" in serve and "candidate.is_file()" in serve)
 check("install=yes only in the scenario allow", init.count("install=yes") == 1
       and init.index("\nallow)") < init.index("install=yes") < init.index("\nstart | old)"))
 
