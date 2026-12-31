@@ -641,6 +641,9 @@ in_file("br2-external/board/musicos/post-build.sh", "profile", mistakes=[
     mistake("S17dac not executable", "install -m 0755 \"$BOARD_DIR/a55/S17dac", "install -m 0644 \"$BOARD_DIR/a55/S17dac"),
     mistake("sound programs stay", "\t\trm -f \"$TARGET_DIR/bin/$p\"", "\t\t: \"$TARGET_DIR/bin/$p\""),
     mistake("amixer not in the list", "aplay arecord amixer ", "aplay arecord "),
+    mistake("alsactl not in the list", " alsactl ", " "),
+    mistake("sound programs in sbin stay", ' "$TARGET_DIR/usr/sbin/$p"\n', "\n"),
+    mistake("greeting of ZX300A", '\techo "musicOS (NW-A55)" > "$TARGET_DIR/etc/issue"\n', ""),
     mistake("sound programs not looked for", "\t\t\tfail=1\n\t\t}\n", "\t\t}\n"),
     mistake("missing program is no error", "echo \"post-build: missing /$f\" >&2\n\t\tfail=1\n", "echo \"post-build: missing /$f\" >&2\n"),
     mistake("sound programs looked for in usr/bin only", "find \"$TARGET_DIR\" -name \"$p\"", "find \"$TARGET_DIR/usr/bin\" -name \"$p\""),
@@ -1570,7 +1573,7 @@ in_file("scripts/image-guard.py", "image", mistakes=[
     mistake("unknown origin passes", 'return None, "of unknown origin"', 'return "?", None'),
     mistake("bad library names pass", "DENY_NAME.search(os.path.basename(e.path))", "False"),
     mistake("an empty folder is not judged", 'parts if e.kind == "dir" else parts[:-1]', "parts[:-1]"),
-    mistake("bad folders pass", "if d in guard.DENY_DIRS:", "if False:"),
+    mistake("bad folders pass", "if d in guard.DENY_DIRS and not (", "if False and not ("),
     mistake("Sony names pass", "guard.DENY_NAME.match(parts[-1])", "False"),
     mistake("extension with case", 'e.path.lower().split("/")', 'e.path.split("/")'),
     mistake("forbidden extensions pass", "ext in DENY_EXT and", "False and"),
@@ -1582,7 +1585,12 @@ in_file("scripts/image-guard.py", "image", mistakes=[
     mistake("any class and byte order", r'data[4:6] != b"\1\1" or ', ""),
     mistake("any machine", 'struct.unpack_from("<H", data, 18)[0] != ARM', "False"),
     mistake("kernel modules pass", "not in (ET_EXEC, ET_DYN)", "not in (1, ET_EXEC, ET_DYN)"),
-    mistake("fdk-aac user passes", 'b"libfdk-aac" in data', "False"),
+    mistake("fdk-aac user passes", "FDK_AAC.search(data)", "False"),
+    mistake("FFmpeg without fdk-aac refused", "(?<!--disable-)", ""),
+    mistake("any option with fdk-aac passes", "(?<!--disable-)", "(?<!able-)"),
+    mistake("folder of OpenSSL refused", ' and not (e.kind == "dir" and e.path == EMPTY_FOLDER)', ""),
+    mistake("files in the folder of OpenSSL pass", '(e.kind == "dir" and e.path == EMPTY_FOLDER)', "e.path.startswith(EMPTY_FOLDER)"),
+    mistake("folder private allowed anywhere", 'e.kind == "dir" and e.path == EMPTY_FOLDER', 'e.kind == "dir"'),
     mistake("secrets in programs pass", "SECRET_IN_PROGRAM.search(data)", "False"),
     mistake("programs as texts pass", 'None if who not in TEXT_ONLY else "program where only text belongs"', "None"),
     mistake("headers at the start pass", "data[offset:offset + len(magic)] == magic", "False"),
@@ -1836,7 +1844,7 @@ in_file("scripts/a55-ci-base.sh", "base", mistakes=[
 ])
 
 # The check that the finished image is complete.
-SOUND_END = '"alsamixer alsactl alsaloop alsaucm tinyplay tinymix").split()\n'
+SOUND_END = '"alsamixer alsactl alsaloop alsaucm aserver tinyplay tinymix").split()\n'
 RADIO_END = 'S41bluealsa S89eq".split()\n'
 
 in_file("scripts/a55-image-check.py", "complete", mistakes=[
@@ -1867,7 +1875,7 @@ in_file("scripts/a55-image-check.py", "complete", mistakes=[
     mistake("radio: in any folder", 'if folder == "/etc/init.d" and name in RADIO:', "if name in RADIO:"),
 ] + [mistake("sound: %s forgotten" % n, SOUND_END, SOUND_END + 'SOUND.remove("%s")\n' % n)
      for n in ("aplay arecord amixer speaker-test bluealsa-aplay mpg123 out123 "
-               "alsamixer alsactl alsaloop alsaucm tinyplay tinymix").split()] + [
+               "alsamixer alsactl alsaloop alsaucm aserver tinyplay tinymix").split()] + [
     mistake("sound: links not looked at", "image.files | set(image.links)", "image.files"),
     mistake("list: wrong line skipped", 'raise ValueError("%s: not a list of image-guard.py: %r" % (listing, line))', "continue"),
     mistake("list: may be empty", "if not self.files:", "if False:"),
