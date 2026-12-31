@@ -258,7 +258,7 @@ def test_check():
     number = words(0xe300718d, 0xef000000)
     rc, said, report = run(OURS, "")
     check("nothing wrong", rc == 0 and "OK (1 programs and libraries, 1 of them ours)" in said, said)
-    rc, said, _ = run(dict(OURS, **{"/usr/bin/musicos-webd": ("musicos-webd", make(imports=("getrandom",)))}))
+    rc, said, _ = run(dict(OURS, **{"/usr/bin/musicos-webd": ("musicos-webd", make(imports=("getrandom", "statx")))}))
     check("the exceptions of this repository", rc == 0, said)
 
     for label, kernel in (("3.11", (3, 11, 0)), ("3.10.1", (3, 10, 1)), ("5.10", (5, 10, 0))):

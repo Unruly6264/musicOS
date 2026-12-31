@@ -4,3 +4,6 @@
 #
 # program | system call | file here: text in it | what happens on 3.10 instead
 musicos-webd | getrandom | webd/src/smoke.rs: verifies `/dev/urandom` fallback on 3.10 `ENOSYS` | std and the crate getrandom read /dev/urandom after ENOSYS
+# Read in std/src/sys/fs/unix.rs of exactly this version, try_statx(): both calls
+# are in it.  Another Rust: read it again.
+musicos-webd | statx | scripts/a55-ci-image.sh: rustc-1.99.1-x86_64 | std tries it once more with a null pointer, sees that it is not there and uses stat64 from then on
