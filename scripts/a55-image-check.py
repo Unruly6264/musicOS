@@ -7,6 +7,7 @@
 --list are from image-guard.py.  Looks at the image, not at Buildroot's target/:
 
 - rootfs-a and rootfs-b are the same and have the SHA-256 the manifest gives
+- their file system has only features that Linux 3.10 knows (ext4_features.py)
 - manifest and /etc/musicos-release: exactly one device=a55 and one install=no,
   and the manifest names the commit the image was built from, without changes
 - every library a program needs is in /lib or /usr/lib, but for the two of Mali,
@@ -28,6 +29,7 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import arm_elf  # noqa: E402
+import ext4_features  # noqa: E402
 
 # scripts/gen-egl-stub.sh links against stand-ins of these.
 FROM_PLAYER = {"libEGL.so", "libGLESv2.so"}
@@ -117,6 +119,20 @@ def check_images(folder, commit, errors):
         errors.append("manifest: git= is %s, wanted the commit %s" % (git or "missing", commit))
 
 
+def check_file_system(folder, errors):
+    name = "rootfs-a.ext4"
+    try:
+        words = ext4_features.of_file(os.path.join(folder, name))
+    except ValueError as e:
+        errors.append("%s: %s" % (name, e))
+        return
+    print("features of %s: %s" % (name, " ".join(ext4_features.names(words))))
+    if "extent" not in ext4_features.names(words):
+        errors.append("%s: not ext4, it has no extents" % name)
+    for feature in ext4_features.forbidden(words):
+        errors.append("%s: Linux 3.10 does not know %s" % (name, feature))
+
+
 def check_libraries(image, errors):
     programs = 0
     for path in sorted(image.files):
@@ -158,6 +174,7 @@ def main():
 
     errors, image = [], Image(args.tree, args.list)
     check_images(args.images, args.commit, errors)
+    check_file_system(args.images, errors)
     check_identity("/etc/musicos-release", image.read("/etc/musicos-release"), errors)
     check_libraries(image, errors)
     check_left_out(image, errors)

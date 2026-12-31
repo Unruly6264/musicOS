@@ -25,6 +25,14 @@ def check(label, ok, more=""):
         print("FAIL  %s\n      %s" % (label, str(more).strip().replace("\n", "\n      ")[:900]))
 
 
+def file_system(compat=0x3c, incompat=0x242, ro_compat=0x6b, magic=0xef53):
+    """An empty first block and the superblock of what mkfs.ext4 makes for us."""
+    block = bytearray(4096)
+    struct.pack_into("<H", block, 1024 + 56, magic)
+    struct.pack_into("<3I", block, 1024 + 92, compat, incompat, ro_compat)
+    return bytes(block)
+
+
 def elf(*needed):
     """The least arm_elf.py reads: names, the dynamic section, names of sections."""
     strings, at = b"\0", []
@@ -48,7 +56,7 @@ class World:
         self.images = top + "/images"
         os.makedirs(self.images)
         for slot in "ab":
-            self.write_image(slot, b"image")
+            self.write_image(slot, file_system())
         self.git, self.extra, self.sums, self.commit = COMMIT[:7], RELEASE, {}, COMMIT
         self.put("/etc/musicos-release", RELEASE.encode())
         self.put("/etc/init.d/rcS")
@@ -124,6 +132,23 @@ accepted("the whole commit", field("git", COMMIT))
 refused("other image in b", lambda w: w.write_image("b", b"other"), "rootfs-a.ext4 and rootfs-b.ext4 differ")
 refused("wrong sum of a", lambda w: w.sums.update(a="0" * 64), "SHA-256 of rootfs-a.ext4")
 refused("wrong sum of b", lambda w: w.sums.update(b="0" * 64), "SHA-256 of rootfs-b.ext4")
+
+
+def both(data):
+    return lambda w: [w.write_image(slot, data) for slot in "ab"]
+
+
+for label, data, *why in (
+        ("metadata_csum", file_system(ro_compat=0x46b), "does not know metadata_csum"),
+        ("64bit", file_system(incompat=0x2c2), "does not know 64bit"),
+        ("orphan_file", file_system(compat=0x103c), "does not know orphan_file"),
+        ("one nobody knows", file_system(incompat=0x80000242), "does not know incompat-0x80000000"),
+        ("what mkfs.ext4 makes without our options", file_system(0x103c, 0x2c2, 0x46b), "orphan_file", "64bit", "metadata_csum"),
+        ("not cleanly unmounted", file_system(incompat=0x246), "does not know needs_recovery"),
+        ("ext3", file_system(incompat=0x2), "it has no extents"),
+        ("no file system", file_system(magic=0), "not an ext4 file system"),
+        ("cut off", file_system()[:2047], "not an ext4 file system")):
+    refused("file system: " + label, both(data), *why)
 for label, text, why in (
         ("no device", "install=no\n", "device= is missing"),
         ("no install", "device=a55\n", "install= is missing"),

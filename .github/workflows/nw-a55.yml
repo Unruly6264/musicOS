@@ -89,6 +89,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 scripts/a55-qemu-test.py
 
+      - name: Options of mkfs.ext4 and Linux 3.10
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ext4-options-test.py
+
       - name: Is the finished image complete
         if: ${{ !cancelled() }}
         run: python3 scripts/a55-image-check-test.py

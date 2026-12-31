@@ -58,14 +58,16 @@ MAKE = "gmake" if shutil.which("gmake") else "make"
 # "noticed": a test must say what is wrong.
 LIMIT = {"sh": 1200, "trial": 1200, "build": 450, "profile": 240, "table": 600, "menu": 300, "ums": 120,
          "state": 120, "storage": 120, "guard": 300, "out": 180, "audio": 400, "source": 120, "pages": 300, "classic": 60, "jack": 60, "rpc": 400, "ui": 300, "daemon": 300, "launcher": 300,
-         "image": 200, "kernel": 120, "base": 240, "ciimage": 200, "complete": 120}
+         "image": 200, "kernel": 120, "base": 240, "ciimage": 200, "complete": 120,
+         "qemu": 600, "ext4": 60}
 PLAYER = ("state", "storage", "pages", "rpc", "ui", "daemon", "launcher")
 # A run without this line did not get as far as testing.
 FINISHED = {"sh": "boot-fallback-test, a55", "trial": "boot-fallback-test, a55", "build": "boot-unchanged-test, a55",
             "profile": " passed, ", "table": "dac-table-test: ", "menu": "passed,", "ums": "ums_test: ",
             "state": "checks, ", "storage": "checks, ", "guard": "dac_guard_test: ", "out": "out_guard_test: ", "audio": "audio_guard_test: ", "source": "dac-source-check: ", "pages": "wireless_ui_test: ", "classic": "classic_settings_test: ", "jack": "jack_test: ", "rpc": "rpc_test: ", "ui": "checks, ", "daemon": "checks, ", "launcher": "launcher_test: ",
             "image": "image-guard-test: ", "kernel": "kernel-310-check-test: ", "base": "a55-ci-base-test: ",
-            "ciimage": "a55-ci-image-test: ", "complete": "a55-image-check-test: "}
+            "ciimage": "a55-ci-image-test: ", "complete": "a55-image-check-test: ",
+            "qemu": "a55-qemu-test: ", "ext4": "ext4-options-test: "}
 NOTICED, WRONG, MISSED, SLOW, BROKEN, SKIPPED = "noticed", "wrong cases", "NOT NOTICED", "TIME LIMIT", "NO RESULT", "not done"
 
 print_lock = threading.Lock()
@@ -116,6 +118,8 @@ def commands(kind, cases):
         "base": [(["scripts/a55-ci-base-test.sh"], ".", {})],
         "ciimage": [(["scripts/a55-ci-image-test.sh"], ".", {})],
         "complete": [(["python3", "scripts/a55-image-check-test.py"], ".", {})],
+        "qemu": [(["python3", "scripts/a55-qemu-test.py"], ".", {})],
+        "ext4": [(["python3", "scripts/ext4-options-test.py"], ".", {})],   # nor mkfs.ext4: only the text
         "menu": [([MAKE, "-C", "bootui", "timeout-test", "DEVICE=a55"] + bootui_flags(kind), ".", {})],
         "ums": [([MAKE, "-C", "bootui", "test", "DEVICE=a55"] + bootui_flags(kind), ".", {})],
         "state": [state, ui, daemon],

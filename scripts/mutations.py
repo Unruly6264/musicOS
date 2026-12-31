@@ -1908,6 +1908,8 @@ CHECK_KERNEL = """\tchecked kernel-310-check.txt python3 "$ROOT/scripts/kernel-3
 CHECK_COMPLETE = """\tchecked image-check.txt python3 "$ROOT/scripts/a55-image-check.py" --images "$images" \\
 \t\t--tree "$tree" --list "$REPORTS/files.txt" --commit "${COMMIT:?}"
 """
+LEFT = "\t# The workflow keeps the reports after an error too, so nothing may be left.\n\t"
+LIST = '(closed_list) || { rm -rf "$REPORTS"; die "no reports: see above"; }'
 BASE_CHECK = '\t"$ROOT/scripts/a55-ci-base-check.sh" inside-check\n'
 
 in_file("scripts/a55-ci-image.sh", "ciimage", mistakes=[
@@ -1934,7 +1936,7 @@ in_file("scripts/a55-ci-image.sh", "ciimage", mistakes=[
     mistake("summary: base may leave things out", """[ "$(grep -c "^$name=." "$info")" = 1 ] || die""", ": || die"),
     mistake("summary: any base", """[ "$(sed -n 's/^key=//p' "$info")" = "$(base_key)" ] || die""", ": || die"),
     mistake("summary: CACHED not needed", '[ -n "${CACHED+set}" ] || die', ": || die"),
-    mistake("summary: no image passes", '[ -s "$image" ] || die', ": || die"),
+    mistake("summary: no image passes", '[ -s "$image" ] || die "no image"\n\tcommit=', "\tcommit="),
     mistake("summary: changed tree passes", '[ -z "$changes" ] || die', ": || die"),
     mistake("summary: any commit", '[ "${GITHUB_SHA:-$commit}" = "$commit" ] || die', ": || die"),
     mistake("summary: no warning about licenses", """! grep -qx legal-info=failed "$info" || echo "::warning::""", """true || echo "::warning::"""),
@@ -1946,8 +1948,8 @@ in_file("scripts/a55-ci-image.sh", "ciimage", mistakes=[
     mistake("report with NUL", """[ "$(tr -d '\\000' <"$f" | wc -c)" -eq "$(wc -c <"$f")" ] || die""", ": || die"),
     mistake("failed build ends well", '[ $rc -eq 0 ] || die "building', ': || die "building'),
     mistake("no summary ends well", '[ $sum -eq 0 ] || die "no summary"', ":", same="without a summary the list of reports is not complete"),
-    mistake("list of reports not enforced", '(closed_list) || { rm -rf "$REPORTS"; die "no reports: see above"; }', ":"),
-    mistake("refused reports stay", 'rm -rf "$REPORTS"; die "no reports', 'die "no reports'),
+    mistake("list of reports not enforced", LEFT + LIST, LEFT + ":"),
+    mistake("refused reports stay", LEFT + LIST, LEFT + LIST.replace('rm -rf "$REPORTS"; ', "")),
     mistake("missing report passes", '\tfor f in $REPORT_NAMES; do [ -s "$REPORTS/$f" ] || die "no report $f"; done\n', ""),
     mistake("old reports stay", '\trm -rf "$REPORTS"\n', ""),
     mistake("another container", '"$CONTAINER" bash', "ubuntu:24.04 bash"),
