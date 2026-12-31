@@ -20,6 +20,13 @@ that computer with the same card; qemu-a55/init does its part.
   old      the same from the card as it was before start, but every program gets
            ENOSYS for the calls that came after Linux 3.10 (qemu-a55/old-kernel.c)
 
+  trial    as old, and nobody confirms: S00a55-trial restarts the computer after
+           5 minutes; the marker for Sony's system is still there then
+  confirm  as old, confirmed over musicosd: no restart, also a minute after the
+           time; then musicos-shutdown switches the computer off
+  off      looks at the disks confirm has left: all clean, unmounted or read-only at
+           the end.  trial has shown that a restart without that is noticed
+
 --packages keeps what was downloaded, for the next time; the checksum is looked
 at every time.
 
@@ -69,9 +76,14 @@ MODULES = ["sdhci-pci", "virtio_blk", "loop", "crc32c_generic", "ext4", "vfat",
 MIB = 1024 * 1024
 CARD = 1024 * MIB        # a power of two, QEMU wants that
 PARTS = {19: (1, 16), 27: (17, 600), 29: (617, 400)}   # number: first MiB, MiB
-SECONDS = {"prepare": 900, "refused": 300, "allow": 600, "start": 400, "old": 400}   # about 5 times what a Mac needs
+SECONDS = {"prepare": 900, "refused": 300, "allow": 600, "start": 400, "old": 400,
+           "trial": 1200, "confirm": 1200, "off": 300}   # about 5 times what a Mac needs
+FRESH = ("old", "trial", "confirm")     # begin with the card from before "start", and are behind the filter
+RESTARTS = ("trial", "confirm")         # may restart; anywhere else that is the end
+TRIAL = 300                             # seconds, from S00a55-trial
 # What the kernel says when a program or it itself crashes; needs print-fatal-signals=1.
 CRASH = re.compile("fatal signal|Oops|segfault|unhandled|BUG:|Kernel panic|Out of memory")
+MESSAGE = re.compile(CRASH.pattern + "|a55test: |musicos-trial: |musicos-shutdown: ")
 
 
 LIMITS = """\
@@ -253,8 +265,8 @@ class Computer:
         port = os.path.join(self.work, "port.txt")
         open(port, "wb").close()
         # Without highmem=off the PCI bus is above 4 GiB, where this kernel cannot reach.
-        command = self.qemu + [
-            "-M", "virt,highmem=off", "-cpu", "cortex-a7", "-smp", "2", "-m", "512", "-nodefaults", "-no-reboot",
+        command = self.qemu + ([] if scenario in RESTARTS else ["-no-reboot"]) + [
+            "-M", "virt,highmem=off", "-cpu", "cortex-a7", "-smp", "2", "-m", "512", "-nodefaults",
             "-display", "none", "-serial", "stdio",
             "-kernel", self.kernel, "-initrd", self.initramfs,
             "-append", f"console=ttyAMA0 panic=-1 loglevel=7 print-fatal-signals=1 a55test={scenario}",
@@ -266,6 +278,7 @@ class Computer:
             "-device", "virtserialport,chardev=port,name=a55test"]
         self.console.write(f"\n===== {scenario}\n".encode())
         self.console.flush()
+        began = self.console.tell()
         with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=self.console,
                               stderr=subprocess.STDOUT, start_new_session=True) as run:
             try:
@@ -277,7 +290,11 @@ class Computer:
                 if run.poll() is None:
                     os.killpg(run.pid, signal.SIGKILL)
         with open(port, encoding="utf-8", errors="replace") as f:
-            return f.read().splitlines() + note
+            said = f.read().splitlines() + note
+        with open(self.console.name, "rb") as f:
+            f.seek(began)
+            lines = f.read().decode("utf-8", "replace").splitlines()
+        return said + [f"console:{line.rstrip()}" for line in lines if MESSAGE.search(line)]
 
 
 # --- what has to be true ---------------------------------------------------------------
@@ -336,10 +353,18 @@ def judge(v: Verdict, scenario: str, said: list[str], image_sum: str) -> None:
                 str(diff))
         v.check("slot b is still the image as built", value(said, "sum b") == f"{image_sum}  -")
         v.check("slot a is another file now", value(said, "sum a") not in ("", f"{image_sum}  -"))
+    elif scenario == "trial":
+        judge_trial(v, said)
+    elif scenario == "confirm":
+        judge_confirm(v, said)
+    elif scenario == "off":
+        judge_off(v, said)
     else:
         judge_start(v, said, log)
     if scenario == "old":
         judge_old(v, said)
+    if scenario in FRESH:
+        v.check("the filter is on", value(said, "filter") == "on")
 
 
 def judge_start(v: Verdict, said: list[str], log: list[str]) -> None:
@@ -347,11 +372,10 @@ def judge_start(v: Verdict, said: list[str], log: list[str]) -> None:
     v.check("slot b refused first", has(log, REFUSED.format("b")))
     v.check("then slot a", text(said, "image") == ["/opt3/musicOS/rootfs-a.ext4"], str(text(said, "image")))
     v.check("slot a is remembered", text(said, "boot.default") == ["a"], str(text(said, "boot.default")))
-    v.check("musicosd answers", value(said, "musicosd code").startswith("0 "), value(said, "musicosd code"))
+    judge_up(v, said, "dmesg")
     v.check("musicosd still answers 20 s later", value(said, "musicosd later") == "0")
     pid = value(said, "musicosd pid")
     v.check("it is the same musicosd", pid.isdigit() and pid == value(said, "musicosd pid later"))
-    v.check("all services were started", value(said, "rcS ended") == "yes")
     v.check("the trial counts", value(said, "trial left").isdigit() and 0 < int(value(said, "trial left")) < 300)
     mounts = {m.split()[1]: m.split() for m in text(said, "mount") if len(m.split()) > 3}
     for where, device, kind, mode in (("/", "/dev/loop0", "ext4", "ro"), ("/data", "/dev/loop1", "ext4", "rw"),
@@ -364,8 +388,13 @@ def judge_start(v: Verdict, said: list[str], log: list[str]) -> None:
             sum("the player stays silent" in line for line in text(said, "dac")) == 2, str(text(said, "dac")))
     judge_services(v, said)
     judge_data(v, value(said, "data features"))
-    dead = [line for line in text(said, "dmesg") if CRASH.search(line)]
     v.check("the messages of the kernel were read", bool(text(said, "dmesg")))
+
+
+def judge_up(v: Verdict, said: list[str], messages: str) -> None:
+    v.check("musicosd answers", value(said, "musicosd code").startswith("0 "), value(said, "musicosd code"))
+    v.check("all services were started", value(said, "rcS ended") == "yes")
+    dead = [line for line in text(said, messages) if CRASH.search(line)]
     v.check("no program crashed", not dead, "; ".join(dead[:3]))
 
 
@@ -414,9 +443,110 @@ def judge_old(v: Verdict, said: list[str]) -> None:
         v.check(f"this kernel has {call}", value(said, f"before {call}") == "there")
         v.check(f"behind the filter it says ENOSYS to {call}", value(said, f"after {call}") == "ENOSYS")
         v.check(f"inside musicOS too: {call}", value(said, f"inside {call}") == "ENOSYS")
-    v.check("the filter is on", value(said, "filter") == "on")
     for name in ("init",) + SERVICES:
         v.check(f"{name} runs behind the filter", value(said, f"seccomp {name}") == "2")
+
+
+# --- the trial start and switching off
+def at(said: list[str], words: str) -> float:
+    """Second since the start at which the kernel's messages say that, once."""
+    found = [m for m in (re.search(r"\[ *(\d+\.\d+)\] " + re.escape(words), line) for line in text(said, "console")) if m]
+    return float(found[0].group(1)) if len(found) == 1 else -1.0
+
+
+def disk(said: list[str], name: str) -> str:
+    """How it was left: "clean", "in use" or what else is wrong."""
+    state = value(said, f"disk {name}")
+    if name == "p29":
+        return {"00": "clean", "01": "in use"}.get(state, f"cannot be read: {state}")
+    try:
+        block = bytes.fromhex(state)
+    except ValueError:
+        block = b""
+    if len(block) != 48 or block[:2] != b"\x53\xef":
+        return f"cannot be read: {state}"
+    if "needs_recovery" in ext4_features.names(block[36:48]):
+        return "in use"
+    return "clean" if block[2:4] == b"\1\0" else f"state {block[2:4].hex()}"
+
+
+DISKS = {"p27": "/opt3", "p29": "/contents", "data": "/data"}
+
+
+def judge_running(v: Verdict, said: list[str]) -> None:
+    """What trial and confirm have in common."""
+    judge_up(v, said, "console")
+    v.check("the time of the trial runs", at(said, f"musicos-trial: restart in {TRIAL} s unless confirmed") > 0)
+
+
+def judge_trial(v: Verdict, said: list[str]) -> None:
+    console = [line for line in said if line.startswith("console:")]
+    lines = [line for line in said if not line.startswith("console:")]
+    split = lines.index("restarted=yes") if "restarted=yes" in lines else len(lines)
+    before, after = lines[:split], lines[split:]
+    judge_running(v, before + console)
+    for name in ("p27", "p29"):
+        v.check(f"{DISKS[name]} was clean before", disk(before, name) == "clean", disk(before, name))
+    v.check("musicosd does not confirm without the screen", has(text(before, "confirm without the screen"), "the trial screen is not visible"),
+            str(text(before, "confirm without the screen")))
+    begin, end = at(console, f"musicos-trial: restart in {TRIAL} s unless confirmed"), at(console, "musicos-trial: not confirmed, restart")
+    v.check("S00a55-trial says that it restarts, after 5 minutes", end > 0 and TRIAL <= end - begin < TRIAL * 1.2,
+            f"{end - begin:.0f} s" if end > 0 else "says nothing")
+    alive = [line for line in console if "a55test: " in line][-1:]
+    last = re.search(r"a55test: \d+ musicosd=0 left=(\d+) ok=$", "".join(alive))
+    v.check("musicosd answered until then", bool(last) and int(last.group(1)) <= 40, str(alive))
+    v.check("the computer has restarted", split < len(lines))
+    files = text(after, "file")
+    v.check("the marker for Sony's system is still there", "boot.menu" in files and "boot.ok" not in files, str(files))
+    for name, where in DISKS.items():
+        v.check(f"{where} was in use, and that is noticed", disk(after, name) == "in use", disk(after, name))
+
+
+def judge_confirm(v: Verdict, said: list[str]) -> None:
+    judge_running(v, said)
+    for name in ("p27", "p29"):
+        v.check(f"{DISKS[name]} was clean before", disk(said, name) == "clean", disk(said, name))
+    left = value(said, "confirmed with left")
+    v.check("confirmed within the time", left.isdigit() and 0 < int(left) < TRIAL, left)
+    v.check("S00a55-trial says so", at(said, "musicos-trial: confirmed") > 0)
+    now = text(said, "now")
+    v.check("the marker for Sony's system was there", "boot.menu" in text(said, "file"), str(text(said, "file")))
+    v.check("the marker for Sony's system is gone", "boot.ok" in now and "boot.menu" not in now, str(now))
+    v.check("nobody counts any more", value(said, "left later") == left and value(said, "counter") == "0",
+            f"{value(said, 'left later')}, {value(said, 'counter')} programs")
+    v.check("no restart", "restarted=yes" not in said and at(said, "musicos-trial: not confirmed, restart") < 0)
+    v.check("musicosd still answers a minute after the time", value(said, "musicosd later") == "0")
+    down = [line for line in text(said, "console") if "musicos-shutdown: " in line]
+    v.check("musicos-shutdown gets to its end", at(said, "musicos-shutdown: begin poweroff") > 0
+            and at(said, "musicos-shutdown: shutting down") > at(said, "musicos-shutdown: begin poweroff"), str(down))
+    # Its time limit is not a complaint: shutdown_times() tells, for a person to judge.
+    wrong = [line for line in down if WRONG.search(line) and "musicos-shutdown: timeout after " not in line]
+    v.check("and has nothing to complain about", not wrong, "; ".join(wrong))
+
+
+WRONG = re.compile("fail|abort|busy|still|forcing|has not arrived")
+
+
+def shutdown_times(said: list[str]) -> list[str]:
+    """How long musicos-shutdown needed for each step, from the kernel's messages."""
+    steps = [(float(m.group(1)), m.group(2)) for m in
+             (re.search(r"\[ *(\d+\.\d+)\] musicos-shutdown: (.*)", line) for line in text(said, "console")) if m]
+    if not steps:
+        return ["musicos-shutdown: no messages"]
+    out = ["musicos-shutdown, seconds since its begin, and until the next message:"]
+    for (now, words), later in zip(steps, [s[0] for s in steps[1:]] + [None]):
+        out.append(f"  {now - steps[0][0]:6.1f} {'' if later is None else f'{later - now:.1f}':>6}  {words}")
+    late = [words for _, words in steps if words.startswith("timeout after ")]
+    out.append(f"NOTE its time limit was over: {late[0]}" if late else "its time limit was not reached")
+    return out
+
+
+def judge_off(v: Verdict, said: list[str]) -> None:
+    files = text(said, "file")
+    v.check("the marker for Sony's system stays away", "boot.ok" in files and "boot.menu" not in files, str(files))
+    v.check("slot a is still remembered", text(said, "boot.default") == ["a"], str(text(said, "boot.default")))
+    for name, where in DISKS.items():
+        v.check(f"{where} is clean after that", disk(said, name) == "clean", disk(said, name))
 
 
 def main() -> int:
@@ -449,8 +579,8 @@ def main() -> int:
             for scenario in SECONDS:
                 if scenario == "start":
                     copy_card(computer.card, fresh)
-                elif scenario == "old":      # as if "start" had not been
-                    os.replace(fresh, computer.card)
+                elif scenario in FRESH:      # as if the ones since had not been
+                    copy_card(fresh, computer.card)
                 said = computer.start(scenario)
                 judge(v, scenario, said, before)
                 tell(f"--- {scenario}")
@@ -458,6 +588,9 @@ def main() -> int:
                     tell(line)
                 v.lines = []
                 report.write("".join(f"     | {line}\n" for line in said))
+                if scenario == "confirm":
+                    for line in shutdown_times(said):
+                        tell(line)
                 if scenario == "allow":
                     tell(f"changed copy in slot a, install=yes instead of install=no: sha256={value(said, 'sum a')[:64]}")
                 if value(said, "end") != "0" and scenario in ("prepare", "refused", "allow"):

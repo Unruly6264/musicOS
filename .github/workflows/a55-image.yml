@@ -127,7 +127,9 @@ jobs:
     name: Image
     needs: base
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    # All scenarios of a55-qemu.py may hang until their time is over (SECONDS, 89
+    # minutes) and the reports still get out; a55-qemu-test.py compares the two.
+    timeout-minutes: 150
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

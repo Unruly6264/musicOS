@@ -2000,7 +2000,7 @@ in_file("scripts/a55-qemu.py", "qemu", mistakes=[
     mistake("copy ends at the first empty block", "                b.write(data)\n",
             "                b.write(data)\n            else:\n                break\n"),
     # main()
-    mistake("old gets the card after start", "os.replace(fresh, computer.card)", "os.remove(fresh)"),
+    mistake("old gets the card after start", "copy_card(fresh, computer.card)", "pass"),
     mistake("card copied after start", change(
         ('if scenario == "start":\n                    copy_card(computer.card, fresh)\n                elif', "if"),
         ("said = computer.start(scenario)\n",
@@ -2044,9 +2044,9 @@ in_file("scripts/a55-qemu.py", "qemu", mistakes=[
     true("start code not looked at", 'value(said, "start code") == "0"'),
     true("refusal of slot b not looked at", 'has(log, REFUSED.format("b"))', ")"),
     true("image of start not looked at", 'text(said, "image") == ["/opt3/musicOS/rootfs-a.ext4"]'),
-    true("remembered slot not looked at", 'text(said, "boot.default") == ["a"]'),
+    mistake("remembered slot not looked at", '"slot a is remembered", text(said, "boot.default") == ["a"]', '"slot a is remembered", True'),
     true("musicosd not asked", 'value(said, "musicosd code").startswith("0 ")'),
-    true("musicosd not asked later", 'value(said, "musicosd later") == "0"', ")"),
+    mistake("musicosd not asked later", '20 s later", value(said, "musicosd later") == "0"', '20 s later", True'),
     true("pid not compared", 'pid.isdigit() and pid == value(said, "musicosd pid later")', ")"),
     mistake("no pid is a pid", "pid.isdigit() and pid == value", "pid == value"),
     mistake("another pid passes", ' and pid == value(said, "musicosd pid later")', ""),
@@ -2093,7 +2093,7 @@ in_file("scripts/a55-qemu.py", "qemu", mistakes=[
             'v.check(what, True, f"cannot be read: {digits}")'),
     mistake("data: length not looked at", "len(words) != ext4_features.SIZE or ", ""),
     mistake("data: extents not needed", ' or "extent" not in ext4_features.names(words)', ""),
-    true("data: forbidden features pass", "not wrong"),
+    mistake("data: forbidden features pass", "v.check(what, not wrong", "v.check(what, True"),
     mistake("data: taken as not mounted", "forbidden(words, mounted=True)", "forbidden(words)"),
     # judge_old()
     true("old: call before the filter not looked at", 'value(said, f"before {call}") == "there"', ")"),

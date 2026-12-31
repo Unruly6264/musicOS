@@ -63,6 +63,21 @@ SAID = {
 SAID["old"] = re.sub("(seccomp [a-z-]+)=0", r"\1=2", SAID["start"].replace(
     "scenario=start", "scenario=old")).replace("end=0", "".join(
     f"before {c}=there\nafter {c}=ENOSYS\ninside {c}=ENOSYS\n" for c in ("getrandom", "statx")) + "filter=on\nend=0")
+CLEAN, IN_USE = ("53ef01" + "00" * 33 + words for words in ("3c000000420200006b000000", "3c000000460200006b000000"))
+DISKS = f"disk p27={CLEAN}\ndisk p29=00\ndisk data={CLEAN}\n"
+BEFORE = DISKS.replace(f"data={CLEAN}", "data=") + "file:boot.menu\nboot.default.missing=1\n"     # no data.ext4 yet
+RUNS = "filter=on\nmusicosd code=0 after 3 s\nrcS ended=yes\nconsole:[   20.5] musicos-trial: restart in 300 s unless confirmed\n"
+SAID["trial"] = (f"scenario=trial\n{HEAD}{BEFORE}{RUNS}confirm without the screen:error: BUSY: the trial screen is not visible\n"
+                 "console:[   40.0] a55test: 0 musicosd=0 left=280 ok=\nconsole:[  315.0] a55test: 28 musicosd=0 left=9 ok=\n"
+                 "console:[  322.5] musicos-trial: not confirmed, restart\n"
+                 f"restarted=yes\n{HEAD}{DISKS.replace(CLEAN, IN_USE).replace('p29=00', 'p29=01')}file:boot.default\nfile:boot.menu\n"
+                 "boot.default:a\nend=0\n")
+SAID["confirm"] = (f"scenario=confirm\n{HEAD}{BEFORE}{RUNS}confirm:{{}}\nconsole:[   50.0] musicos-trial: confirmed\n"
+                   "confirmed with left=270\nnow:boot.ok\nnow:data.ext4\nleft later=270\ncounter=0\nmusicosd later=0\n"
+                   "console:[  400.0] musicos-shutdown: begin poweroff (force=0 pid=9)\n"
+                   "console:[  400.5] musicos-shutdown: stopping S90musicosd\n"
+                   "console:[  405.0] musicos-shutdown: shutting down\nend=0\n")
+SAID["off"] = f"scenario=off\n{HEAD}{DISKS}file:boot.default\nfile:boot.ok\nfile:data.ext4\nboot.default:a\nend=0\n"
 T = tempfile.TemporaryDirectory(prefix="a55-qemu-test.")
 PROGRAM = os.path.join(T.name, "qemu")
 FILE = {n: os.path.join(T.name, n) for n in ("image", "report", "console")}
@@ -81,7 +96,9 @@ with open(re.search("id=card,format=raw,file=([^ ]+)", line).group(1), "r+b") as
     card.write(before + name.encode() + b",")
 with open(os.path.join({T.name!r}, "card-" + name), "wb") as f: f.write(before)
 with open(os.path.join({T.name!r}, "said-" + name)) as f: text = f.read()
-with open(re.search("id=port,path=([^ ]+)", line).group(1), "w") as f: f.write(text)
+lines = text.splitlines(True)
+with open(re.search("id=port,path=([^ ]+)", line).group(1), "w") as f: f.writelines(x for x in lines if not x.startswith("console:"))
+print("".join(x[8:] for x in lines if x.startswith("console:")), end="", flush=True)
 if "SPOIL" in text: open(re.search("readonly=on,file=([^ ]+)", line).group(1), "a").write("x")
 if "HANG" in text: time.sleep(60)
 sys.exit(3 if "CODE" in text else 0)
@@ -120,7 +137,12 @@ def run(changes=(), *more):
 code, out = run()
 check("everything as it should be", code == 0 and "BAD" not in out and out.endswith("qemu: works in QEMU\n"), out)
 report = open(FILE["report"]).read()
-check("report: all five scenarios", re.findall("^--- (.*)", report, re.M) == ["prepare", "refused", "allow", "start", "old"])
+check("report: all eight scenarios", re.findall("^--- (.*)", report, re.M)
+      == ["prepare", "refused", "allow", "start", "old", "trial", "confirm", "off"])
+check("report: how long switching off took, once", report.count("\nmusicos-shutdown, seconds since its begin, and until the next message:\n"
+      "     0.0    0.5  begin poweroff (force=0 pid=9)\n     0.5    4.5  stopping S90musicosd\n     5.0         shutting down\n"
+      "its time limit was not reached\n") == 1, report)
+check("report: also what the kernel has said", "     | console:[  322.5] musicos-trial: not confirmed, restart\n" in report)
 check("report: sum of the image", f"image sha256={SUM}\n" in report)
 check("report: sum of the changed copy and what was changed",
       f"changed copy in slot a, install=yes instead of install=no: sha256={'1' * 64}\n" in report)
@@ -131,17 +153,22 @@ console = open(FILE["console"]).read()
 check("the console is kept, with a heading each", re.findall("^===== (.*)|^console of (.*)", console, re.M)
       == [p for n in SAID for p in ((n, ""), ("", n))], console)
 asked = open(os.path.join(T.name, "asked")).read().splitlines()
-check("the image cannot be written to", len(asked) == 5 and all(f"readonly=on,file={FILE['image']}" in a for a in asked))
+check("the image cannot be written to", len(asked) == 8 and all(f"readonly=on,file={FILE['image']}" in a for a in asked))
 check("the same card every time", len({re.search("id=card,format=raw,file=([^ ]+)", a).group(1) for a in asked}) == 1)
 cards = {n: open(os.path.join(T.name, "card-" + n), "rb").read() for n in SAID}
 check("a new card at first", cards["prepare"] == b"", cards)
 check("each finds what the one before has left", cards["allow"] == b"prepare,refused," and cards["start"] == b"prepare,refused,allow,", cards)
-check("old finds the card as it was before start", cards["old"] == cards["start"], cards)
-check("no second card stays behind", sorted(os.listdir(os.path.join(T.name, "work"))) == ["card.img", "port.txt"],
+for name in ("old", "trial", "confirm"):
+    check(f"{name} finds the card as it was before start", cards[name] == cards["start"], cards)
+check("off finds what confirm has left", cards["off"] == cards["start"] + b"confirm,", cards)
+check("only trial and confirm may restart", [re.search("a55test=([a-z]+)", a).group(1) for a in asked if "-no-reboot" not in a.split()]
+      == ["trial", "confirm"], asked)
+check("one more card, the one from before start", sorted(os.listdir(os.path.join(T.name, "work"))) == ["card.img", "card.img.fresh", "port.txt"],
       os.listdir(os.path.join(T.name, "work")))
 check("no network", all("-nodefaults" in a and "net" not in a.replace(T.name, "") for a in asked), asked[0])
 
 ALL_BUT_B = NO % "b"
+LEFT = "confirmed with left=270\nnow:boot.ok\nnow:data.ext4\nleft later=270"
 for label, scenario, old, new, reason in (
         ("slot a not copied well", "prepare", f"sum a={SUM}", "sum a=0", "slot a is the image as built"),
         ("slot b not copied well", "prepare", f"sum b={SUM}", "sum b=0", "slot b is the image as built"),
@@ -223,12 +250,85 @@ for label, scenario, old, new, reason in (
         ("webd without the filter", "old", "seccomp musicos-webd=2", "seccomp musicos-webd=0", "musicos-webd runs behind"),
         ("init without the filter", "old", "seccomp init=2", "seccomp init=0", "init runs behind"),
         ("musicosd is silent on an old kernel", "old", "musicosd code=0", "musicosd code=1", "BAD  musicosd answers"),
+        *((f"{name}: no filter", name, "filter=on", "filter=failed", "the filter is on") for name in ("trial", "confirm")),
+        *((f"{name}: musicosd is silent", name, "musicosd code=0", "musicosd code=1", "BAD  musicosd answers") for name in ("trial", "confirm")),
+        *((f"{name}: rcS hangs", name, "rcS ended=yes", "rcS ended=no", "all services") for name in ("trial", "confirm")),
+        *((f"{name}: the time does not run", name, "restart in 300 s", "restart in 900 s", "the time of the trial runs") for name in ("confirm",)),
+        *((f"{name}: a program crashes", name, "rcS ended=yes", "rcS ended=yes\nconsole:[ 30.0] a: potentially unexpected fatal signal 6.",
+           "no program crashed") for name in ("trial", "confirm")),
+        *((f"{name}: {where} in use from the beginning", name, f"scenario={name}\n{HEAD}{BEFORE}",
+           f"scenario={name}\n{HEAD}{BEFORE}".replace(old, new, 1), f"{where} was clean before: in use")
+          for name in ("trial", "confirm") for where, old, new in (("/opt3", f"p27={CLEAN}", f"p27={IN_USE}"), ("/contents", "p29=00", "p29=01"))),
+        ("confirmed without the screen", "trial", "error: BUSY: the trial screen is not visible", "{}", "does not confirm without the screen"),
+        ("another reason not to confirm", "trial", "error: BUSY: the trial screen is not visible", "no core.sock", "does not confirm without the screen"),
+        ("no word before the restart", "trial", "not confirmed, restart", "x", "after 5 minutes: says nothing"),
+        ("restart too early", "trial", "[  322.5]", "[  320.4]", "after 5 minutes: 300 s"),
+        ("restart too late", "trial", "[  322.5]", "[  380.6]", "after 5 minutes: 360 s"),
+        ("musicosd dies during the trial", "trial", "28 musicosd=0", "28 musicosd=1", "musicosd answered until then"),
+        ("the last answer long before the end", "trial", "left=9 ", "left=41 ", "musicosd answered until then"),
+        ("a confirmation out of nowhere", "trial", "left=9 ok=", "left=9 ok=/run/trial-boot.ok", "musicosd answered until then"),
+        ("no answer at all", "trial", "a55test: ", "", "musicosd answered until then"),
+        ("the marker is gone after the restart", "trial", "file:boot.default\nfile:boot.menu\n", "file:boot.default\n", "the marker for Sony's system is still"),
+        ("both markers", "trial", "file:boot.default\nfile:boot.menu\n", "file:boot.menu\nfile:boot.ok\n", "the marker for Sony's system is still"),
+        *((f"{where} looks clean after a restart", "trial", old, new, f"{where} was in use, and that is noticed: clean")
+          for where, old, new in (("/opt3", f"p27={IN_USE}", f"p27={CLEAN}"), ("/contents", "p29=01", "p29=00"), ("/data", f"data={IN_USE}", f"data={CLEAN}"))),
+        ("not confirmed", "confirm", LEFT, LEFT.replace("270", ""), "confirmed within the time"),
+        ("confirmed when it was over", "confirm", LEFT, LEFT.replace("270", "0"), "confirmed within the time"),
+        ("confirmed before it began", "confirm", LEFT, LEFT.replace("270", "300"), "confirmed within the time"),
+        ("the counter does not say it", "confirm", "musicos-trial: confirmed", "musicos-trial: x", "S00a55-trial says so"),
+        ("no marker from the beginning", "confirm", "file:boot.menu", "file:x", "the marker for Sony's system was there"),
+        ("the marker stays", "confirm", "now:boot.ok", "now:boot.ok\nnow:boot.menu", "the marker for Sony's system is gone"),
+        ("no new name for the marker", "confirm", "now:boot.ok\n", "", "the marker for Sony's system is gone"),
+        ("it goes on counting", "confirm", "left later=270", "left later=1", "nobody counts any more"),
+        ("the counter is still there", "confirm", "counter=0", "counter=1", "nobody counts any more: 270, 1 programs"),
+        ("a restart after all", "confirm", "end=0", "restarted=yes\nend=0", "no restart"),
+        ("the counter wants to restart", "confirm", "counter=0", "counter=0\nconsole:[  321.0] musicos-trial: not confirmed, restart", "no restart"),
+        ("musicosd is gone later", "confirm", "musicosd later=0", "musicosd later=1", "a minute after the time"),
+        ("switching off does not begin", "confirm", "begin poweroff", "begin reboot", "gets to its end"),
+        ("switching off has no end", "confirm", "shutting down", "x", "gets to its end"),
+        ("the end before the beginning", "confirm", "[  405.0]", "[  399.0]", "gets to its end"),
+        *((f"switching off: {words}", "confirm", "console:[  405.0]", f"console:[  404.0] musicos-shutdown: {words}\nconsole:[  405.0]",
+           f"nothing to complain about: [  404.0] musicos-shutdown: {words}")
+          for words in ("stop failed: S90musicosd", "/data busy, remounting read-only", "/contents_ext still mounted", "shutdown aborted: x",
+                        "/opt3 remount ro failed", "a volume table has not arrived, restart in 10 s if poweroff hangs")),
+        ("the marker is back", "off", "file:boot.ok", "file:boot.ok\nfile:boot.menu", "stays away"),
+        ("no marker at all", "off", "file:boot.ok\n", "", "stays away"),
+        ("another slot remembered", "off", "boot.default:a", "boot.default:b", "slot a is still remembered"),
+        *((f"{where}: {instead}", "off", old, new, f"{where} is clean after that: {instead}") for where, old, new, instead in (
+            ("/opt3", f"p27={CLEAN}", f"p27={IN_USE}", "in use"), ("/contents", "p29=00", "p29=01", "in use"),
+            ("/data", f"data={CLEAN}", f"data={IN_USE}", "in use"),
+            ("/data", f"data={CLEAN}", "data=53ef00" + CLEAN[6:], "state 0000"),
+            ("/data", f"data={CLEAN}", "data=53ef03" + CLEAN[6:], "state 0300"),
+            ("/data", f"data={CLEAN}", "data=53ee" + CLEAN[4:], "cannot be read"),
+            ("/data", f"data={CLEAN}", f"data={CLEAN[:-2]}", "cannot be read"),
+            ("/data", f"data={CLEAN}", "data=", "cannot be read"), ("/opt3", f"p27={CLEAN}", "p27=no", "cannot be read"),
+            ("/contents", "p29=00", "p29=", "cannot be read"), ("/contents", "p29=00", "p29=02", "cannot be read: 02"))),
         ("the image is changed", "start", "end=0", "end=0\nx=SPOIL", "the image itself is unchanged")):
     code, out = run([(scenario, old, new)])
     wrong = [line for line in out.splitlines() if line.startswith("BAD")]
     check(f"{label}: an error", code == 1 and re.search(r"qemu: \d+ errors", out), out)
     check(f"{label}: the right reason", any(reason in "BAD  " + w[5:] for w in wrong), wrong or out)
     check(f"{label}: no other", len(wrong) <= (2 if label == "slot b started" else 1), wrong)
+
+code, out = run([("trial", "musicos-trial: restart in 300 s unless confirmed", "x")])
+check("trial: the time does not run: an error", code == 1 and "BAD  the time of the trial runs" in out, out)
+code, out = run([("trial", "restarted=yes\n", "")])
+check("trial: no restart: an error", code == 1 and "BAD  the computer has restarted" in out, out)
+code, out = run([("confirm", "console:[  405.0]", "console:[  412.0] musicos-shutdown: timeout after 12 s, forcing poweroff\nconsole:[  413.0]")])
+check("switching off takes longer than its limit: no error", code == 0, out)
+check("but said so, with the times", "\n     0.5   11.5  stopping S90musicosd\n    12.0    1.0  timeout after 12 s, forcing poweroff\n    13.0" in out
+      and "\nNOTE its time limit was over: timeout after 12 s, forcing poweroff\n" in out and "was not reached" not in out, out)
+code, out = run([("confirm", "musicos-shutdown: ", "x")])
+check("switching off says nothing: so does the report", code == 1 and "\nmusicos-shutdown: no messages\n" in out, out)
+
+# All may hang, one after the other, and the job still has time for the reports.
+REST = 45 * 60      # everything else in that job, 6 minutes on 2026-12-31, and Debian's server may be slow
+workflow = open(os.path.join(ROOT, ".github", "workflows", "a55-image.yml")).read()
+job = workflow.split("\n  image:\n", 1)[1]
+limit = [int(m) for m in re.findall(r"^ +timeout-minutes: (\d+)", job, re.M)]
+check("the job has more time than all scenarios together", len(limit) == 1 and limit[0] * 60 >= sum(q.SECONDS.values()) + REST,
+      f"{limit} minutes, {sum(q.SECONDS.values())} s and {REST} s")
+check("and less than GitHub allows", limit[0] <= 360)
 
 before = q.SECONDS["refused"]
 q.SECONDS["refused"] = 1
@@ -396,7 +496,9 @@ serve = webd["webui"].split("fn try_serve_spa_or_asset", 1)[1].split("\nfn ", 1)
 check("the pages are where webd has them", 'web_root: PathBuf::from("%s")' % re.search("^WEB=(.*)", probe, re.M).group(1) in webd["config"])
 check("webd asks for the kind of both files", "index_path.is_file()" in serve and "candidate.is_file()" in serve)
 check("install=yes only in the scenario allow", init.count("install=yes") == 1
-      and init.index("\nallow)") < init.index("install=yes") < init.index("\nstart | old)"))
+      and init.index("\nallow)") < init.index("install=yes") < init.index("\nstart | old | trial | confirm)"))
+trial = open(os.path.join(ROOT, "br2-external", "board", "musicos", "a55", "S00a55-trial")).read()
+check("the time of the trial is the one of S00a55-trial", re.search(r"^TRIAL=(\d+) ", trial, re.M).group(1) == str(q.TRIAL))
 
 print(f"a55-qemu-test: {good} of {good + bad} passed")
 sys.exit(1 if bad else 0)

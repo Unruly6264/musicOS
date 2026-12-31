@@ -1,6 +1,7 @@
 #!/bin/sh
 # In place of /etc/init.d/S91adbd inside musicOS, for scripts/a55-qemu.py: waits
-# until musicosd answers, says what is there and switches the computer off.
+# until musicosd answers, says what is there and switches the computer off.  In
+# the scenarios trial and confirm it stays until the trial start is over.
 PATH=/sbin:/bin:/usr/sbin:/usr/bin
 export PATH
 say() { echo "$*" >/dev/a55test; }
@@ -45,8 +46,10 @@ services() {
 	lines dbus </tmp/a55test-dbus
 }
 
-watch() {
-	umount -l /etc/init.d/S91adbd
+TEST=start
+for word in $(cat /proc/cmdline); do case $word in a55test=*) TEST=${word#*=} ;; esac; done
+
+wait_for_musicosd() {
 	n=0
 	until answer=$(musicos-ctl system.info 2>&1); do
 		n=$((n + 1))
@@ -59,6 +62,59 @@ watch() {
 	n=0
 	while pidof rcS >/dev/null && [ $n -lt 60 ]; do n=$((n + 1)); sleep 1; done
 	say "rcS ended=$(pidof rcS >/dev/null && echo no || echo yes)"
+}
+
+# Nobody confirms: S00a55-trial has to restart the player, which ends this.
+trial() {
+	wait_for_musicosd
+	# Without the frames of the trial screen musicosd does not confirm either.
+	musicos-ctl trial.confirm 2>&1 | lines "confirm without the screen"
+	n=0
+	while :; do
+		musicos-ctl system.info >/dev/null 2>&1; code=$?
+		echo "a55test: $n musicosd=$code left=$(cat /run/trial-boot.left) ok=$(ls /run/trial-boot.ok 2>/dev/null)" >/dev/kmsg
+		n=$((n + 1)); sleep 10
+	done
+}
+
+# Only to find out why p27 stays in use: who has a file of it open once
+# musicos-shutdown has stopped the services.  It waits 1 s before the umount.
+holders() {
+	until grep -qx stopped /run/musicos/shutdown-phase 2>/dev/null; do sleep 0.1; done
+	ls -l /proc/[0-9]*/fd 2>/dev/null | awk '/^\/proc/ {p = $1} / -> \/opt3\// {print p, $NF}' | lines open
+	say "open looked=yes"
+}
+
+# As the screen does it: its frames, then the button.  No restart after that,
+# and in the end everything is switched off as musicosd does it.
+confirm() {
+	wait_for_musicosd
+	services
+	n=0
+	until musicos-ctl trial.shown '{"on":true}' >/dev/null 2>&1; musicos-ctl trial.confirm >/tmp/a55test-confirm 2>&1 || [ $n -ge 9 ]; do
+		n=$((n + 1)); sleep 1
+	done
+	lines confirm </tmp/a55test-confirm
+	n=0
+	until [ -e /run/trial-boot.ok ] || [ $n -ge 20 ]; do n=$((n + 1)); sleep 1; done
+	left=$(cat /run/trial-boot.left)
+	say "confirmed with left=$left"
+	ls /contents/musicOS | lines now
+	# Until 60 s after the time it would have ended.
+	sleep $((${left:-300} + 60))
+	say "left later=$(cat /run/trial-boot.left)"
+	say "counter=$(ps | grep -c '[S]00a55-trial')"
+	musicos-ctl system.info >/dev/null 2>&1; say "musicosd later=$?"
+	say "end=0"
+	holders &
+	musicos-shutdown poweroff
+	say "failed=musicos-shutdown came back with $?"
+	sleep 30   # its time limit may still do it
+	poweroff -f
+}
+
+watch() {
+	wait_for_musicosd
 	/dev/a55test-old | lines_as_they_are
 	services
 	sleep 20
@@ -95,5 +151,7 @@ watch() {
 
 [ "$1" = start ] || exit 0
 # Not a child of rcS, which waits for nobody but ends its own.
-(trap '' HUP; watch </dev/null >/dev/console 2>&1) &
+umount -l /etc/init.d/S91adbd
+case $TEST in trial | confirm) run=$TEST ;; *) run=watch ;; esac
+(trap '' HUP; $run </dev/null >/dev/console 2>&1) &
 exit 0

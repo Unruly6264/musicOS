@@ -63,6 +63,26 @@ as_on_the_player() {
 	must mount -t ext4 -o ro /dev/block/mmcblk0p19 /system
 	must mount -t ext4 -o ro /dev/block/mmcblk0p27 /opt3
 }
+# 48 bytes of an ext4 superblock from byte 56 on: magic, state, ..., features.
+superblock() { dd if="$1" bs=4 skip=270 count=12 2>/dev/null | od -An -v -tx1 | tr -d ' \n'; }
+# How the last start has left the disks, before anything mounts them for writing.
+disks() {
+	say "disk p27=$(superblock /dev/block/mmcblk0p27)"
+	# Byte 65 of a FAT32: bit 0 is set as long as it is mounted for writing.
+	say "disk p29=$(dd if=/dev/block/mmcblk0p29 bs=1 skip=65 count=1 2>/dev/null | od -An -v -tx1 | tr -d ' \n')"
+	must mount -t vfat -o ro /dev/block/mmcblk0p29 /contents
+	say "disk data=$(superblock /contents/musicOS/data.ext4)"
+	ls /contents/musicOS >/tmp/files; show file /tmp/files
+	show boot.default /contents/musicOS/boot.default
+	must umount /contents
+}
+# A restart comes back to this program, with the same scenario.
+restarted() {
+	must mount -t vfat -o ro /dev/block/mmcblk0p29 /contents
+	[ -e /contents/a55test.began ]; again=$?
+	must umount /contents
+	return $again
+}
 start_musicos() { # start_musicos SLOT
 	# Only what this start writes: the log has the ones before, too.
 	old=$(cat /contents/musicOS/boot.log 2>/dev/null | wc -l)
@@ -77,7 +97,8 @@ start_musicos() { # start_musicos SLOT
 }
 
 for word in $(cat /proc/cmdline); do case $word in a55test=*) TEST=${word#*=} ;; esac; done
-say "scenario=$TEST"
+case $TEST in trial | confirm) ! restarted || TEST=restarted ;; esac
+[ "$TEST" = restarted ] || say "scenario=$TEST"
 say "kernel=$(uname -r) $(uname -v)"
 say "p19=$(cat /sys/class/block/mmcblk0p19/dev) p27=$(cat /sys/class/block/mmcblk0p27/dev) p29=$(cat /sys/class/block/mmcblk0p29/dev)"
 
@@ -107,6 +128,12 @@ prepare)
 refused)
 	as_on_the_player
 	start_musicos a
+	must umount /contents   # or the next ones would find it not cleanly unmounted
+	;;
+off) disks ;;
+restarted)
+	say "restarted=yes"
+	disks
 	;;
 allow)
 	# Only slot a, only this one line.
@@ -122,8 +149,10 @@ allow)
 	say "sum b=$(sha256sum </opt3/musicOS/rootfs-b.ext4)"
 	must umount /opt3
 	;;
-start | old)
+start | old | trial | confirm)
+	case $TEST in trial | confirm) disks ;; esac
 	as_on_the_player
+	case $TEST in trial | confirm) must touch /contents/a55test.began ;; esac
 	# Slot b still says install=no: refused, and then a has to work.
 	start_musicos b
 	[ -s /tmp/newroot.init ] || finish 1
@@ -136,7 +165,7 @@ start | old)
 	must umount /system; must umount /contents
 	say "switch_root=$newinit"
 	cd /
-	[ "$TEST" != old ] || exec switch_root /newroot /dev/a55test-old "$newinit"
+	[ "$TEST" = start ] || exec switch_root /newroot /dev/a55test-old "$newinit"
 	exec switch_root /newroot "$newinit"
 	say "failed=switch_root"
 	;;
