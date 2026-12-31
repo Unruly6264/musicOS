@@ -1111,6 +1111,25 @@ in_file("player/daemon/audio/mix_guard.h", "audio", mistakes=[
     mistake("never opening", "#define SESSION_OPENING() g_opening", "#define SESSION_OPENING() 0"),
 ])
 
+# The delay asked while another thread closes, "sounds/mix, asked while closing".
+in_file("player/daemon/audio/out_alsa_guard.h", "audio", mistakes=[
+    mistake("delay asked without the lock", change(
+        ("    pthread_mutex_lock(&g_ask_mu);\n    if (!g_ask_pcm", "    if (!g_ask_pcm"),
+        ("delay = 0;\n    pthread_mutex_unlock(&g_ask_mu);\n", "delay = 0;\n"))),
+    mistake("PCM to ask changed without the lock", "    pthread_mutex_lock(&g_ask_mu);\n    g_ask_pcm = pcm;\n    pthread_mutex_unlock(&g_ask_mu);\n", "    g_ask_pcm = pcm;\n"),
+    mistake("asks although there is nothing to ask", "if (!g_ask_pcm || ", "if ("),
+])
+
+in_file("player/daemon/audio/out_alsa.c", "audio", mistakes=[
+    mistake("closed PCM still asked", "    ASK_FROM(NULL);\n", ""),
+    mistake("PCM withdrawn only after closing", "    ASK_FROM(NULL);\n    snd_pcm_close(g_pcm);\n", "    snd_pcm_close(g_pcm);\n    ASK_FROM(NULL);\n"),
+    mistake("closes under the lock of the question", "    ASK_FROM(NULL);\n    snd_pcm_close(g_pcm);\n",
+            "    pthread_mutex_lock(&g_ask_mu);\n    g_ask_pcm = NULL;\n    snd_pcm_close(g_pcm);\n    pthread_mutex_unlock(&g_ask_mu);\n"),
+    mistake("open PCM never asked", "            ASK_FROM(g_pcm);\n", ""),
+    mistake("output looks closed while closing", "    ASK_FROM(NULL);\n    snd_pcm_close(g_pcm);\n    g_pcm = NULL;\n",
+            "    ASK_FROM(NULL);\n    snd_pcm_t *closing = g_pcm;\n    g_pcm = NULL;\n    snd_pcm_close(closing);\n"),
+])
+
 in_file("player/daemon/audio/mix.c", "audio", mistakes=[
     mistake("open does not wait for close", "    session_close_wait();\n    if (g_running", "    if (g_running"),
     mistake("second open while opening", "if (g_running || SESSION_OPENING())", "if (g_running)"),
