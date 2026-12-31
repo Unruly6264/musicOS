@@ -62,7 +62,7 @@ check("the usual ones", set(ext4.names(usual)) == ext4.ALLOWED and ext4.forbidde
 for kind, at in (("compat", 0), ("incompat", 1), ("ro_compat", 2)):
     for bit in range(32):
         one = words(*(1 << bit if i == at else 0 for i in range(3)))
-        name, = ext4.names(one)
+        name = " ".join(ext4.names(one))
         check("%s bit %d has a name of its own" % (kind, bit), name == ext4.KNOWN[at].get(1 << bit, "%s-0x%x" % (kind, 1 << bit)), name)
         check("%s: allowed only if on the list" % name, ext4.forbidden(one) == ([] if name in ext4.ALLOWED else [name]))
         check("%s: mounted" % name, ext4.forbidden(one, mounted=True) == ([] if name in ext4.ALLOWED | {"needs_recovery"} else [name]))

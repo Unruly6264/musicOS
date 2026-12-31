@@ -110,7 +110,10 @@ def run(changes=(), *more):
         sys.argv += ["--" + name, path]
     out = io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-        code = q.main()
+        try:
+            code = q.main()
+        except Exception as error:      # so that a FAIL says which case it was
+            code = repr(error)
     return code, out.getvalue()
 
 
@@ -167,6 +170,7 @@ for label, scenario, old, new, reason in (
         ("slot b remembered", "start", "boot.default:a", "boot.default:b", "slot a is remembered"),
         ("musicosd is silent", "start", "musicosd code=0", "musicosd code=1", "BAD  musicosd answers"),
         ("musicosd dies later", "start", "musicosd later=0", "musicosd later=1", "still answers"),
+        ("two answers of musicosd", "start", "musicosd later=0", "musicosd later=0\nmusicosd later=1", "still answers"),
         ("another musicosd", "start", "pid later=535", "pid later=600", "the same musicosd"),
         ("no pid at all", "start", "musicosd pid=535\nmusicosd later=0\nmusicosd pid later=535",
          "musicosd pid=\nmusicosd later=0\nmusicosd pid later=", "the same musicosd"),
@@ -176,6 +180,8 @@ for label, scenario, old, new, reason in (
         ("the trial is over", "start", "left=272", "left=0", "the trial counts"),
         ("/ can be written to", "start", "/ ext4 ro", "/ ext4 rw", "/ is /dev/loop0"),
         ("/data in memory", "start", "/dev/loop1 /data ext4", "tmpfs /data tmpfs", "/data is"),
+        ("/data from another device", "start", "/dev/loop1 /data", "/dev/loop2 /data", "/data is"),
+        ("/contents as another kind", "start", "/contents vfat", "/contents msdos", "/contents is"),
         ("/opt3 in memory", "start", "/dev/block/mmcblk0p27 /opt3 ext4", "tmpfs /opt3 tmpfs", "/opt3 is"),
         ("/opt3 read-only", "start", "/opt3 ext4 rw", "/opt3 ext4 ro", "/opt3 is"),
         ("no /contents", "start", "mount:/dev/block/mmcblk0p29 /contents vfat rw 0 0\n", "", "/contents is"),
@@ -184,6 +190,10 @@ for label, scenario, old, new, reason in (
         ("no messages of the kernel", "start", "dmesg:[ 1.0] musicos: rootfs ready\n", "", "messages of the kernel"),
         ("a program crashes", "start", "end=0", "dmesg:[ 2.0] potentially unexpected fatal signal 11.\nend=0", "no program crashed"),
         ("the kernel crashes", "start", "end=0", "dmesg:[ 2.0] Internal error: Oops: 5\nend=0", "no program crashed"),
+        *((f"the kernel says {word}", "start", "end=0", f"dmesg:[ 2.0] x {word} y\nend=0", "no program crashed")
+          for word in ("segfault", "unhandled", "BUG:", "Kernel panic", "Out of memory")),
+        ("webd answers with words", "start", 'webd={"x":1}', 'webd=wget: "refused"', "musicos-webd answers"),
+        ("webd answers with nothing in it", "start", 'webd={"x":1}', "webd={}", "musicos-webd answers"),
         ("webd is silent", "start", 'webd={"x":1}', "webd=wget: refused", "musicos-webd answers"),
         ("the page built into webd", "start", f"index answer={'a' * 64}", f"index answer={'c' * 64}", "webd gives the first page"),
         ("no page", "start", f"index answer={'a' * 64}  -", "index answer=", "webd gives the first page"),
@@ -193,6 +203,8 @@ for label, scenario, old, new, reason in (
         ("an empty script", "start", f"asset answer={'b' * 64}  -\nasset file={'b' * 64}", f"asset answer={q.NOTHING}\nasset file={q.NOTHING[:64]}",
          "webd gives its script"),
         ("no script in the page", "start", "\nasset=/assets/index-B_1-x.js", "\nasset=", "it names its script"),
+        ("a script from elsewhere", "start", 'src="/assets/index-B_1-x.js"></script>\nasset=/assets/index-B_1-x.js',
+         'src="/assets/../x.js"></script>\nasset=/assets/../x.js', "it names its script"),
         ("a script the page does not name", "start", "\nasset=/assets/index-B_1-x.js", "\nasset=/assets/other.js", "it names its script"),
         ("the built-in page on an old kernel", "old", f"index answer={'a' * 64}", f"index answer={'c' * 64}", "webd gives the first page"),
         ("dropbear is silent", "start", "dropbear=SSH-2.0-dropbear", "dropbear=", "dropbear answers"),
@@ -202,6 +214,7 @@ for label, scenario, old, new, reason in (
         ("metadata_csum in /data", "start", "6b000000", "6b040000", "known to Linux 3.10: metadata_csum"),
         ("orphan_file in /data", "start", "=3c000000", "=3c100000", "known to Linux 3.10: orphan_file"),
         ("an unknown feature in /data", "start", "46020000", "46020080", "known to Linux 3.10: incompat-0x80000000"),
+        ("/data without extents", "start", "46020000", "06020000", "known to Linux 3.10: cannot be read"),
         ("/data cannot be read", "start", "=3c000000460200006b000000", "=", "known to Linux 3.10: cannot be read"),
         ("a kernel without getrandom", "old", "before getrandom=there", "before getrandom=ENOSYS", "this kernel has getrandom"),
         ("the filter lets statx through", "old", "after statx=ENOSYS", "after statx=there", "ENOSYS to statx"),
@@ -300,7 +313,11 @@ def member(name, data):
 
 
 deb = b"!<arch>\n" + member(b"debian-binary", b"2.0") + member(b"data.tar.xz", tar.getvalue())
-check("package: only what is asked for", q.deb_files(deb, lambda p: p.endswith("busybox")) == {"usr/bin/busybox": b"four"})
+try:
+    found = q.deb_files(deb, lambda p: p.endswith("busybox"))
+except Exception as error:
+    found = repr(error)
+check("package: only what is asked for", found == {"usr/bin/busybox": b"four"}, found)
 check("package: without data", refuses(lambda: q.deb_files(deb[:72], bool), "no data"))
 q.DEBS["test"] = ("x/te+st.deb", hashlib.sha256(b"right").hexdigest())
 folder = os.path.join(T.name, "debs")
@@ -333,6 +350,8 @@ def get(there, *answers):
             result = q.package(folder, "test")
         except q.CannotRun as error:
             result = str(error)
+        except Exception as error:
+            result = "not caught: %r" % error
     kept = {n: open(os.path.join(folder, n), "rb").read() for n in os.listdir(folder)} if os.path.isdir(folder) else {}
     return result, len(asked), slept, kept, set(asked)
 

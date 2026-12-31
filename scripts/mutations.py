@@ -1894,6 +1894,12 @@ in_file("scripts/a55-image-check.py", "complete", mistakes=[
     mistake("list: wrong line skipped", 'raise ValueError("%s: not a list of image-guard.py: %r" % (listing, line))', "continue"),
     mistake("list: may be empty", "if not self.files:", "if False:"),
     mistake("commit of the caller not checked", 'if not re.fullmatch(r"[0-9a-f]{40}", args.commit):', "if False:"),
+    mistake("file system: not looked at", "    check_file_system(args.images, errors)\n", ""),
+    mistake("file system: unreadable is no error", 'errors.append("%s: %s" % (name, e))', "pass"),
+    mistake("file system: no extents is no error", 'errors.append("%s: not ext4, it has no extents" % name)', "pass"),
+    mistake("file system: unknown feature is no error",
+            'errors.append("%s: Linux 3.10 does not know %s" % (name, feature))', "pass"),
+    mistake("file system: taken as mounted", "ext4_features.forbidden(words):", "ext4_features.forbidden(words, mounted=True):"),
     mistake("errors end with 0", "        return 1\n", "        return 0\n"),
     mistake("cannot check ends with 0", "sys.exit(2)", "sys.exit(0)"),
 ])
@@ -1952,7 +1958,186 @@ in_file("scripts/a55-ci-image.sh", "ciimage", mistakes=[
     mistake("refused reports stay", LEFT + LIST, LEFT + LIST.replace('rm -rf "$REPORTS"; ', "")),
     mistake("missing report passes", '\tfor f in $REPORT_NAMES; do [ -s "$REPORTS/$f" ] || die "no report $f"; done\n', ""),
     mistake("old reports stay", '\trm -rf "$REPORTS"\n', ""),
+    mistake("in_qemu: no image passes", '[ -s "$image" ] || die "no image"\n\tsum=', "\tsum="),
+    mistake("in_qemu: checks not needed", 'grep -qx checks=passed "$REPORTS/summary.txt" || die', ": || die"),
+    mistake("in_qemu: sum of the image not compared", 'grep -qx "image sha256=${sum%% *}" "$REPORTS/summary.txt" || die', ": || die"),
+    mistake("in_qemu: exit code of the test ignored", '--console "$REPORTS/qemu-console.txt" || rc=$?',
+            '--console "$REPORTS/qemu-console.txt" || true'),
+    mistake("in_qemu: NUL stays in the console", r"tr -d '\000\r'", r"tr -d '\r'"),
+    mistake("in_qemu: CR stays in the console", r"tr -d '\000\r'", r"tr -d '\000'"),
+    mistake("in_qemu: list of reports not enforced", "fi\n\t" + LIST, "fi"),
+    mistake("in_qemu: refused reports stay", "fi\n\t" + LIST, "fi\n\t" + LIST.replace('rm -rf "$REPORTS"; ', "")),
+    mistake("in_qemu: result ignored", '[ $rc -eq 0 ] || die "the image does not work', ': || die "the image does not work'),
+    mistake("in_qemu: missing report passes", 'for f in $QEMU_NAMES; do [ -s "$REPORTS/$f" ] || die "no report $f"; done', ":"),
     mistake("another container", '"$CONTAINER" bash', "ubuntu:24.04 bash"),
+])
+
+# The test of the image in QEMU, scripts/a55-qemu.py.
+def true(name, condition, after=","):
+    """The check of a verdict always passes."""
+    return mistake(name, condition + after, "True" + after)
+
+
+in_file("scripts/a55-qemu.py", "qemu", mistakes=[
+    # package()
+    mistake("sum of the file in the folder not compared", "== wanted:\n            return data", "or True:\n            return data"),
+    mistake("sum of the download not compared", "== wanted:\n            os.makedirs", "or True:\n            os.makedirs"),
+    mistake("bad file not removed", "        os.remove(file)\n", ""),
+    mistake("network error ends at once", '            why = f"cannot download {path}: {error}"\n            continue',
+            '            raise CannotRun(f"cannot download {path}: {error}")'),
+    mistake("HTTPException not caught", "except (OSError, http.client.HTTPException) as error:\n            why",
+            "except OSError as error:\n            why"),
+    mistake("one try", "TRIES, PAUSE = 4, 10", "TRIES, PAUSE = 1, 10"),
+    mistake("download not kept", """            with open(file + ".new", "wb") as out:
+                out.write(data)
+            os.replace(file + ".new", file)
+""", ""),
+    mistake("pause not doubled", "PAUSE * 2 ** (n - 1)", "PAUSE"),
+    # copy_card()
+    mistake("copy not of the size of the card", "        b.truncate(CARD)\n", ""),
+    mistake("copy at the wrong place", "b.seek(a.tell() - len(data))", "b.seek(a.tell())"),
+    mistake("a block with a zero is not copied", "if data.count(0) != len(data):", "if not data.count(0):"),
+    mistake("copy ends at the first empty block", "                b.write(data)\n",
+            "                b.write(data)\n            else:\n                break\n"),
+    # main()
+    mistake("old gets the card after start", "os.replace(fresh, computer.card)", "os.remove(fresh)"),
+    mistake("card copied after start", change(
+        ('if scenario == "start":\n                    copy_card(computer.card, fresh)\n                elif', "if"),
+        ("said = computer.start(scenario)\n",
+         'said = computer.start(scenario)\n                if scenario == "start":\n                    copy_card(computer.card, fresh)\n'))),
+    mistake("goes on without a card", 'tell("the rest needs this one")\n                    break',
+            'tell("the rest needs this one")'),
+    mistake("a changed image passes", "hashlib.sha256(read(a.image)).hexdigest() == before)", "True)"),
+    mistake("errors end with 0", "return 1 if v.bad else 0", "return 0"),
+    mistake("could not run ends with 0", "        return 2\n    return 1", "        return 0\n    return 1"),
+    # Computer.start()
+    mistake("exit code of QEMU ignored", 'note = [] if code == 0 else [f"qemu code={code}"]', "note = []"),
+    mistake("too slow ignored", 'note = [f"too slow={SECONDS[scenario]} s"]', "note = []"),
+    mistake("image can be written to", "format=raw,readonly=on,file={self.image}", "format=raw,file={self.image}"),
+    # value(), ended(), has()
+    mistake("the first of two values", 'found[0] if len(found) == 1 else ""', 'found[0] if found else ""'),
+    mistake("end: name of the scenario not looked at", 'value(said, "scenario") == scenario and ', ""),
+    mistake("end: end= not looked at", ' and value(said, "end") == "0"', ""),
+    mistake("end: failures not looked at", "and not failed, ", "and True, "),
+    mistake("end: failed= forgotten", 'startswith(("failed=", ', "startswith(("),
+    mistake("end: too slow= forgotten", '"too slow=", "qemu code="))', '"qemu code="))'),
+    mistake("end: qemu code= forgotten", '"too slow=", "qemu code="))', '"too slow="))'),
+    mistake("any line will do", "return any(line.endswith(end) for line in lines)", "return bool(lines)"),
+    # judge()
+    true("slot not compared", 'value(said, f"sum {slot}") == f"{image_sum}  -"', ")"),
+    true("partition numbers not compared", '"p19=179:19 p27=179:27 p29=179:29" in said', ")"),
+    true("refused: start code not looked at", 'value(said, "start code") == "1"'),
+    true("refused: reason not looked at", "has(log, REFUSED.format(slot))", ")"),
+    true("refused: hand over not looked at", '"image.missing=1" in said and "init.missing=1" in said', ")"),
+    mistake("refused: image may be handed over", '"image.missing=1" in said and ', ""),
+    mistake("refused: init may be handed over", ' and "init.missing=1" in said', ""),
+    true("refused: boot.default not looked at", '"boot.default.missing=1" in said', ")"),
+    true("refused: mounts not looked at", 'value(said, "newroot mounts") == "0"'),
+    true("refused: loops not looked at", '"loops=" in said'),
+    true("allow: diff not looked at", '[line.lstrip("+-<> ") for line in diff] == ["install=no", "install=yes"]'),
+    mistake("allow: slot b not looked at", '"slot b is still the image as built", value(said, "sum b") == f"{image_sum}  -"',
+            '"slot b is still the image as built", True'),
+    true("allow: slot a not looked at", 'value(said, "sum a") not in ("", f"{image_sum}  -")', ")"),
+    mistake("allow: no sum of slot a passes", 'not in ("", f"{image_sum}  -")', 'not in (f"{image_sum}  -",)'),
+    mistake("allow: unchanged slot a passes", 'not in ("", f"{image_sum}  -")', 'not in ("",)'),
+    # judge_start()
+    true("start code not looked at", 'value(said, "start code") == "0"'),
+    true("refusal of slot b not looked at", 'has(log, REFUSED.format("b"))', ")"),
+    true("image of start not looked at", 'text(said, "image") == ["/opt3/musicOS/rootfs-a.ext4"]'),
+    true("remembered slot not looked at", 'text(said, "boot.default") == ["a"]'),
+    true("musicosd not asked", 'value(said, "musicosd code").startswith("0 ")'),
+    true("musicosd not asked later", 'value(said, "musicosd later") == "0"', ")"),
+    true("pid not compared", 'pid.isdigit() and pid == value(said, "musicosd pid later")', ")"),
+    mistake("no pid is a pid", "pid.isdigit() and pid == value", "pid == value"),
+    mistake("another pid passes", ' and pid == value(said, "musicosd pid later")', ""),
+    true("rcS not looked at", 'value(said, "rcS ended") == "yes"', ")"),
+    true("trial not looked at", 'value(said, "trial left").isdigit() and 0 < int(value(said, "trial left")) < 300', ")"),
+    mistake("trial: no number passes", 'value(said, "trial left").isdigit() and ', 'not value(said, "trial left").isdigit() or '),
+    mistake("trial: over passes", '0 < int(value(said, "trial left"))', 'int(value(said, "trial left"))'),
+    mistake("trial: standing still passes", 'int(value(said, "trial left")) < 300', 'int(value(said, "trial left"))'),
+    true("mounts not looked at", '[m[0], m[2], m[3].split(",")[0]] == [device, kind, mode]'),
+    mistake("mounts: device not compared", '[m[0], m[2], m[3].split(",")[0]] == [device, kind, mode]',
+            '[m[2], m[3].split(",")[0]] == [kind, mode]'),
+    mistake("mounts: kind not compared", '[m[0], m[2], m[3].split(",")[0]] == [device, kind, mode]',
+            '[m[0], m[3].split(",")[0]] == [device, mode]'),
+    mistake("mounts: ro and rw not compared", '[m[0], m[2], m[3].split(",")[0]] == [device, kind, mode]',
+            "[m[0], m[2]] == [device, kind]"),
+    true("sound tables not looked at", 'sum("the player stays silent" in line for line in text(said, "dac")) == 2'),
+    mistake("one silent table is enough", 'for line in text(said, "dac")) == 2', 'for line in text(said, "dac")) >= 1'),
+] + [mistake("crash: %s forgotten" % word, 'CRASH = re.compile("fatal signal|Oops|segfault|unhandled|BUG:|Kernel panic|Out of memory")',
+             'CRASH = re.compile("%s")' % "|".join(w for w in "fatal signal|Oops|segfault|unhandled|BUG:|Kernel panic|Out of memory".split("|")
+                                                   if w != word))
+     for word in "fatal signal|Oops|segfault|unhandled|BUG:|Kernel panic|Out of memory".split("|")] + [
+    true("no messages of the kernel pass", 'bool(text(said, "dmesg"))', ")"),
+    true("crashes not looked at", "not dead"),
+    # judge_services()
+    true("webd not asked", """value(said, "webd").startswith("{") and '"' in value(said, "webd")"""),
+    mistake("webd: any start of the answer", 'value(said, "webd").startswith("{") and ', ""),
+    mistake("webd: a brace is enough", """ and '"' in value(said, "webd")""", ""),
+    true("dropbear not asked", 'value(said, "dropbear").startswith("SSH-2.0-")'),
+    true("avahi not asked", 'value(said, "avahi code") == "0"'),
+    true("dbus not asked", 'value(said, "dbus code") == "0"'),
+    true("services at the end not looked at", 'value(said, f"pid {name}").isdigit()', ")"),
+    # judge_pages()
+    true("first page not looked at", """'<div id="root">' in page"""),
+    true("script name not looked at", r"""bool(re.fullmatch(r"/assets/[\w.-]+\.js", script)) and f'src="{script}"' in page"""),
+    mistake("any name of the script", r"""bool(re.fullmatch(r"/assets/[\w.-]+\.js", script)) and """, ""),
+    mistake("script the page does not name", """ and f'src="{script}"' in page""", ""),
+    true("files of webd not compared",
+         'bool(re.fullmatch("[0-9a-f]{64}  -", file)) and file != NOTHING and answer == file'),
+    mistake("files: no sum passes", 'bool(re.fullmatch("[0-9a-f]{64}  -", file)) and ', ""),
+    mistake("files: empty file passes", "file != NOTHING and ", ""),
+    mistake("files: another answer passes", " and answer == file", ""),
+    # judge_data()
+    mistake("data: unreadable passes", 'v.check(what, False, f"cannot be read: {digits}")',
+            'v.check(what, True, f"cannot be read: {digits}")'),
+    mistake("data: length not looked at", "len(words) != ext4_features.SIZE or ", ""),
+    mistake("data: extents not needed", ' or "extent" not in ext4_features.names(words)', ""),
+    true("data: forbidden features pass", "not wrong"),
+    mistake("data: taken as not mounted", "forbidden(words, mounted=True)", "forbidden(words)"),
+    # judge_old()
+    true("old: call before the filter not looked at", 'value(said, f"before {call}") == "there"', ")"),
+    true("old: call behind the filter not looked at", 'value(said, f"after {call}") == "ENOSYS"', ")"),
+    true("old: call inside not looked at", 'value(said, f"inside {call}") == "ENOSYS"', ")"),
+    true("old: filter not looked at", 'value(said, "filter") == "on"', ")"),
+    true("old: seccomp not looked at", 'value(said, f"seccomp {name}") == "2"', ")"),
+    mistake("old: init may be without the filter", 'for name in ("init",) + SERVICES:', "for name in SERVICES:"),
+    # module_order(), deb_files()
+    mistake("modules: what one needs is left out", "                add(other)\n", "                pass\n"),
+    mistake("package: members not aligned", "at += 60 + size + size % 2", "at += 60 + size"),
+])
+
+# What Linux 3.10 knows of ext4, and the options of the three mkfs.ext4.
+FORBIDDEN = 'return [n for n in names(words) if n not in ALLOWED and not (mounted and n == "needs_recovery")]'
+
+in_file("scripts/ext4_features.py", "ext4", mistakes=[
+    mistake("features: nothing is forbidden", FORBIDDEN, "return []"),
+    mistake("features: needs_recovery also when not mounted", 'not (mounted and n == "needs_recovery")', 'n != "needs_recovery"'),
+    mistake("features: mounted changes nothing", ' and not (mounted and n == "needs_recovery")', ""),
+    mistake("features: metadata_csum allowed", '"extra_isize"}', '"extra_isize", "metadata_csum"}'),
+    mistake("features: flex_bg not allowed", '"extent", "flex_bg",', '"extent",'),
+    mistake("features: unknown bits skipped", 'found.append(known.get(1 << bit, f"{kind}-{1 << bit:#x}"))',
+            "found += [known[1 << bit]] if 1 << bit in known else []"),
+])
+
+in_file("scripts/ext4_features.py", "complete", mistakes=[
+    mistake("features: magic not looked at", r' or head[MAGIC_AT:MAGIC_AT + 2] != b"\x53\xef"', ""),
+    mistake("features: length not looked at", "len(head) < 2048 or ", ""),
+])
+
+OPTIONS = "-O '^64bit,^metadata_csum,^orphan_file' "
+
+in_file("br2-external/board/musicos/rootfs-overlay/etc/init.d/S00musicos", "ext4", mistakes=[
+    mistake("mkfs: metadata_csum stays", ",^metadata_csum", ""),
+    mistake("mkfs: 64bit stays", "^64bit,", ""),
+    mistake("mkfs: orphan_file stays", ",^orphan_file", ""),
+    mistake("mkfs: no -O at all", OPTIONS, ""),
+])
+in_file("br2-external/configs/musicos_defconfig", "ext4", mistakes=[
+    mistake("mkfs: metadata_csum stays", ",^metadata_csum", ""),
+])
+in_file("scripts/qemu-a55/init", "ext4", mistakes=[
+    mistake("mkfs: metadata_csum stays", ",^metadata_csum", ""),
 ])
 
 # --short, for CI: something of every kind of test, together a few minutes.
