@@ -262,8 +262,11 @@ check "workflow: the key comes from the script" grep -qF 'key=$(scripts/a55-ci-b
 # Only the downloaded sources may be similar.
 check "workflow: restore-keys only for the sources" \
 	[ "$(grep 'restore-keys:' "$T/yml")" = '          restore-keys: a55-sources-' ]
-check "workflow: nothing cached but the base and the sources" \
-	[ "$(sed -n 's/^ *path: *//p' "$T/yml" | LC_ALL=C sort -u | tr '\n' ' ')" = 'build/a55-base | ' ]
+# The names of the two packages are those of a55-qemu.py, see a55-ci-image-test.sh.
+check "workflow: nothing cached but the base, the sources and two packages" \
+	[ "$(awk '/^      - name: / { on = 0 } /uses: actions\/cache/ { on = 1 } on' "$T/yml" | sed -n 's/^ *path: \([^|]\)/\1/p; s/^            //p' |
+	LC_ALL=C sort -u | sed 's/_.*\.deb$/.deb/' | tr '\n' ' ')" = \
+	'build/a55-base build/a55-debs/busybox-static.deb build/a55-debs/linux-image-6.12.117+deb13-armmp.deb build/dl build/download ' ]
 check "workflow: not cancelled by the next push" grep -qx '  cancel-in-progress: false' "$T/yml"
 line() { grep -n -- "- name: $1\$" "$T/yml" | cut -d: -f1; }
 steps() { # steps <job>: the names of its steps
@@ -283,9 +286,12 @@ check "workflow: only by the script that checks it" \
 check "workflow: no base is an error" [ "$(step 'Restore the base' | grep -c 'fail-on-cache-miss: true')" = 1 ]
 # Steps without a condition do not run after one that failed.  The reports are
 # kept all the same.
-check "workflow: only the last step of that job has a condition" \
+check "workflow: only the last two steps of that job have a condition" \
 	[ "$(sed -n '/^  image:/,$p' "$T/yml" | grep -E '^ *(- )?(if|continue-on-error):')" = \
-	"        if: \${{ always() && steps.image.outcome != 'skipped' }}" -a "$(steps image | tail -n 1)" = 'Keep the reports' ]
+	"        if: \${{ always() && steps.qemu.outcome != 'skipped' && steps.debs.outputs.cache-hit != 'true' }}
+        if: \${{ always() && steps.image.outcome != 'skipped' }}" ]
+check "workflow: they are the packages of Debian and the reports" \
+	[ "$(steps image | tail -n 2 | tr '\n' ',')" = 'Save the packages of Debian,Keep the reports,' ]
 check "workflow: no error is ignored" absent 'continue-on-error'
 check "workflow: the packed base is looked for, saved and restored" \
 	[ "$(grep -c 'path: build/a55-base$' "$T/yml")" = 3 ]

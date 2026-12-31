@@ -241,7 +241,18 @@ upload=$(awk '/^      - name: / { on = $0 == "      - name: Keep the reports" } 
 check "workflow: exactly the reports are kept" [ "$(sed -n 's/^            build\/a55-reports\///p' <<<"$upload" | LC_ALL=C sort | tr '\n' ' ')" = "$NAMES" ]
 check "workflow: no other path" [ "$(grep -c '^            ' <<<"$upload")" = 9 ]
 order=$(sed -n 's/^      - name: //p' "$Y" | sed -n '/^Build and check the image$/,$p' | tr '\n' ',')
-check "workflow: built, started in QEMU, reports kept" [ "$order" = "Build and check the image,Start the image in QEMU,Keep the reports," ]
+check "workflow: built, started in QEMU, reports kept" [ "$order" = \
+	"Build and check the image,Restore the packages of Debian,Start the image in QEMU,Save the packages of Debian,Keep the reports," ]
+# Restored and saved under the names a55-qemu.py looks for, and no others.
+debs=$(sed -n 's/^    "[a-z]*": (".*\/\(.*\.deb\)",$/\1/p' "$ROOT/scripts/a55-qemu.py" | LC_ALL=C sort)
+check "two packages in a55-qemu.py" [ "$(wc -l <<<"$debs" | tr -d ' ')" = 2 ]
+for what in Restore Save; do
+	cached=$(awk -v name="      - name: $what the packages of Debian" '/^      - name: / { on = $0 == name } on && NF' "$Y")
+	check "workflow: $what the packages: these two" \
+		[ "$(sed -n 's/^            build\/a55-debs\///p' <<<"$cached" | LC_ALL=C sort)" = "$debs" ]
+	check "workflow: $what the packages: nothing else" [ "$(grep -c '^            ' <<<"$cached")" = 2 ]
+	check "workflow: $what the packages: the same key" grep -qx '          key: a55-debs-linux-6.12.117-1-busybox-1.37.0-6+b9' <<<"$cached"
+done
 qemu=$(awk '/^      - name: / { on = $0 == "      - name: Start the image in QEMU" } on && NF' "$Y")
 check "workflow: QEMU only after a good build" [ "$(grep -cE 'if:|continue-on-error|\|\|' <<<"$qemu")" = 0 ]
 check "workflow: QEMU is started by the script" grep -qx '          scripts/a55-ci-image.sh qemu' <<<"$qemu"

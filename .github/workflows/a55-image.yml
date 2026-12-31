@@ -2,7 +2,7 @@ name: NW-A55 Image
 
 # Builds the NW-A55 system.  The image never leaves the runner: no artifact, no
 # release, no cache entry, only text about it.  What is cached is the base,
-# compiler and libraries without the player.
+# compiler and libraries without the player, and two packages of Debian.
 #
 # The image is built, looked at and started in QEMU, all in one job, because it
 # is not handed on.
@@ -155,12 +155,35 @@ jobs:
           CACHED: ${{ needs.base.outputs.cached }}
         run: scripts/a55-ci-image.sh build
 
+      # The kernel and the busybox of the emulated computer, by name: nothing
+      # else of build/ may get in here.  a55-qemu.py looks at the checksums every
+      # time and downloads what is missing or wrong.
+      - name: Restore the packages of Debian
+        id: debs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/a55-debs/linux-image-6.12.117+deb13-armmp_6.12.117-1_armhf.deb
+            build/a55-debs/busybox-static_1.37.0-6+b9_armhf.deb
+          key: a55-debs-linux-6.12.117-1-busybox-1.37.0-6+b9
+
       - name: Start the image in QEMU
+        id: qemu
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends qemu-system-arm \
             gcc-arm-linux-gnueabihf linux-libc-dev-armhf-cross
           scripts/a55-ci-image.sh qemu
+
+      # Also when the image does not work, the packages are the same.
+      - name: Save the packages of Debian
+        if: ${{ always() && steps.qemu.outcome != 'skipped' && steps.debs.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/a55-debs/linux-image-6.12.117+deb13-armmp_6.12.117-1_armhf.deb
+            build/a55-debs/busybox-static_1.37.0-6+b9_armhf.deb
+          key: a55-debs-linux-6.12.117-1-busybox-1.37.0-6+b9
 
       # Text only, the names of `a55-ci-image.sh reports` one by one.  Also after
       # a check that failed: they say why.
