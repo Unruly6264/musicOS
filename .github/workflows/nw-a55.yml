@@ -89,6 +89,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 scripts/a55-qemu-test.py
 
+      - name: Mistakes in copies of the image
+        if: ${{ !cancelled() }}
+        run: python3 scripts/a55-mistakes-test.py
+
       - name: Options of mkfs.ext4 and Linux 3.10
         if: ${{ !cancelled() }}
         run: python3 scripts/ext4-options-test.py

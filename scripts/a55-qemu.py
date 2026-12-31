@@ -3,7 +3,7 @@
 
     a55-qemu.py --image rootfs-a.ext4 --work FOLDER --packages FOLDER
                 --report FILE --console FILE
-                [--cc COMPILER] [--qemu PROGRAM] [--qemu-option=OPTION ...]
+                [--short] [--cc COMPILER] [--qemu PROGRAM] [--qemu-option=OPTION ...]
 
 An ARM computer of QEMU (machine virt) with Debian's kernel 6.12 and an SD card
 that has the partitions 19, 27 and 29 of the player, so that they get the same
@@ -26,6 +26,9 @@ that computer with the same card; qemu-a55/init does its part.
            time; then musicos-shutdown switches the computer off
   off      looks at the disks confirm has left: all clean, unmounted or read-only at
            the end.  trial has shown that a restart without that is noticed
+
+--short leaves out all but prepare, allow and start: for a55-mistakes.py, which
+only asks whether a broken service is noticed.  Never a reason to call an image good.
 
 --packages keeps what was downloaded, for the next time; the checksum is looked
 at every time.
@@ -78,6 +81,7 @@ CARD = 1024 * MIB        # a power of two, QEMU wants that
 PARTS = {19: (1, 16), 27: (17, 600), 29: (617, 400)}   # number: first MiB, MiB
 SECONDS = {"prepare": 900, "refused": 300, "allow": 600, "start": 400, "old": 400,
            "trial": 1200, "confirm": 1200, "off": 300}   # about 5 times what a Mac needs
+SHORT = ("prepare", "allow", "start")   # with --short
 FRESH = ("old", "trial", "confirm")     # begin with the card from before "start", and are behind the filter
 RESTARTS = ("trial", "confirm")         # may restart; anywhere else that is the end
 TRIAL = 300                             # seconds, from S00a55-trial
@@ -420,6 +424,7 @@ def judge_pages(v: Verdict, said: list[str]) -> None:
                 bool(re.fullmatch("[0-9a-f]{64}  -", file)) and file != NOTHING and answer == file, f"{answer}, not {file}")
 
 
+WORKS = "qemu: works in QEMU"            # the last line, only after the whole test
 NOTHING = hashlib.sha256(b"").hexdigest() + "  -"
 SERVICES = ("musicosd", "musicos-webd", "dropbear", "avahi-daemon", "dbus-daemon")
 
@@ -556,6 +561,7 @@ def main() -> int:
     p.add_argument("--cc", default="arm-linux-gnueabihf-gcc", help="a compiler for 32-bit ARM")
     p.add_argument("--qemu", default="qemu-system-arm")
     p.add_argument("--qemu-option", action="append", default=[])
+    p.add_argument("--short", action="store_true")
     a = p.parse_args()
     qemu = [a.qemu] + a.qemu_option
     v = Verdict()
@@ -576,7 +582,7 @@ def main() -> int:
             tell(f"image sha256={before}")
             computer = Computer(qemu, a.work, os.path.abspath(a.image), console, a.packages, a.cc)
             fresh = computer.card + ".fresh"
-            for scenario in SECONDS:
+            for scenario in SHORT if a.short else SECONDS:
                 if scenario == "start":
                     copy_card(computer.card, fresh)
                 elif scenario in FRESH:      # as if the ones since had not been
@@ -599,7 +605,7 @@ def main() -> int:
             v.check("the image itself is unchanged", hashlib.sha256(read(a.image)).hexdigest() == before)
             tell(v.lines[-1])
             tell(LIMITS)
-            tell(f"qemu: {'works in QEMU' if not v.bad else f'{v.bad} errors'}")
+            tell(f"qemu: {v.bad} errors" if v.bad else "qemu: no errors in the short test" if a.short else WORKS)
     except (CannotRun, OSError, subprocess.SubprocessError) as error:
         print(f"a55-qemu: {error}", file=sys.stderr)
         return 2

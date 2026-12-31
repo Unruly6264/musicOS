@@ -40,7 +40,7 @@ stand_in "$C/scripts/a55-ci-base-check.sh" base-check "printf 'key=$KEY\nbuilt=2
 stand_in "$C/player/scripts/fetch-lvgl.sh" lvgl ""
 # shellcheck disable=SC2016 # for the stand-in
 stand_in "$C/scripts/buildroot.sh" buildroot 'echo "in $OUT, $BUILD_DIR, $BR_SRC, git $(git -C "$(dirname "$0")/.." rev-parse HEAD)" >>'"'$STEPS'"'
-mkdir -p "$OUT/images"; echo image >"$OUT/images/rootfs-a.ext4"; echo install=no >"$OUT/images/musicos-rootfs.manifest"'
+mkdir -p "$OUT/images"; echo image | tee "$OUT/images/rootfs-a.ext4" >"$OUT/images/rootfs-b.ext4"; echo install=no >"$OUT/images/musicos-rootfs.manifest"'
 # shellcheck disable=SC2016 # for the stand-in
 lister='while [ $# -gt 0 ]; do case $1 in --list) [ -s "$2" ] || echo list >"$2" ;; --report) [ -e "$A55_REPORTS/../forget" ] || echo report >"$2" ;; esac; shift; done
 [ ! -e "$A55_REPORTS/../more" ] || echo x >"$A55_REPORTS/rootfs-a.ext4"; echo fine'
@@ -83,7 +83,8 @@ before() { local a b; a=$(step "$1") b=$(step "$2"); [ -n "$a" ] && [ -n "$b" ] 
 never() { [ -z "$(step "$1")" ]; }
 reports() { (cd "$A55_REPORTS" && ls -A | LC_ALL=C sort | tr '\n' ' '); }
 ALL="files.txt image-check.txt image-guard.txt kernel-310-check.txt kernel-310.txt manifest.txt summary.txt "
-NAMES="files.txt image-check.txt image-guard.txt kernel-310-check.txt kernel-310.txt manifest.txt qemu-console.txt qemu.txt summary.txt "
+IN_QEMU="files.txt image-check.txt image-guard.txt kernel-310-check.txt kernel-310.txt manifest.txt qemu-console.txt qemu.txt summary.txt "
+NAMES="files.txt image-check.txt image-guard.txt kernel-310-check.txt kernel-310.txt manifest.txt mistakes.txt qemu-console.txt qemu.txt summary.txt "
 
 # --- everything goes well --------------------------------------------------------
 again
@@ -198,14 +199,14 @@ while [ $# -gt 0 ]; do case $1 in --report) [ -e "$A55_REPORTS/../forget" ] || e
 built() { again; run build || bad "cannot build for the test of QEMU"; : >"$STEPS"; }
 built
 check "QEMU: works" run qemu
-check "QEMU: all reports and nothing else" [ "$(reports)" = "$NAMES" ]
+check "QEMU: all reports and nothing else" [ "$(reports)" = "$IN_QEMU" ]
 check "QEMU: with the image that was checked" grep -q "a55-qemu.py --image $IMAGES/rootfs-a.ext4 " "$STEPS"
 check "QEMU: what it needs stays out of the reports" grep -q " --work $B/a55-qemu " "$STEPS"
 check "QEMU: the console is text" [ "$(cat "$A55_REPORTS/qemu-console.txt")" = ab ]
 built; : >"$T/fails-a55-qemu.py"
 check "QEMU says no: an error" not_run qemu
 check "QEMU says no: for that reason" said "does not work in QEMU"
-check "QEMU says no: all reports" [ "$(reports)" = "$NAMES" ]
+check "QEMU says no: all reports" [ "$(reports)" = "$IN_QEMU" ]
 built; : >"$B/more"
 check "QEMU leaves a card among the reports: an error" not_run qemu
 check "for that reason, and no reports" eval 'said "card.img is not on the list" && [ ! -e "$A55_REPORTS" ]'
@@ -213,14 +214,63 @@ built; : >"$B/forget"
 check "QEMU without a report: an error" not_run qemu
 check "for that reason alone" said "no report qemu.txt"
 refused() { # refused <label> <reason>
-	check "$1: an error" not_run qemu
-	check "$1: for that reason" said "$2"
-	check "$1: not started" never python3
+	local command
+	for command in qemu mistakes; do
+		check "$command, $1: an error" not_run $command
+		check "$command, $1: for that reason" said "$2"
+		check "$command, $1: not started" never python3
+	done
 }
 built; echo x >>"$IMAGES/rootfs-a.ext4"; refused "another image than the one checked" "not the image that was checked"
 built; sed -i.bak 's/^checks=.*/checks=NOT passed/' "$S"; rm "$S.bak"; refused "an image that failed the checks" "has not passed"
 built; rm "$IMAGES/rootfs-a.ext4"; refused "no image" "no image"
 again; mkdir -p "$IMAGES"; echo image >"$IMAGES/rootfs-a.ext4"; refused "nothing was built" "has not passed"
+
+# --- mistakes in copies ------------------------------------------------------------------------------------
+# a55-mistakes.py has a test of its own; the stand-in leaves a copy behind and
+# does what $B/do says.
+# shellcheck disable=SC2016 # for the stand-in
+stand_in "$T/bin/python3" python3 'name=$(basename "$1"); shift
+[ ! -e "'"$T"'/fails-$name" ] || rc=1
+while [ $# -gt 0 ]; do case $1 in --work) work=$2 ;; --report) echo report >"$2" ;; --console) echo console >"$2" ;; --list) echo list >"$2" ;; esac; shift; done
+if [ "$name" = a55-mistakes.py ]; then
+	[ ! -e "$work" ] || echo "there is something in $work"
+	mkdir -p "$work/bad"; echo broken >"$work/bad/rootfs-a.ext4"
+	[ ! -e "'"$B"'/do" ] || . "'"$B"'/do"
+fi; echo fine; exit ${rc:-0}'
+started() { built; run qemu || bad "QEMU does not work for the test of the mistakes"; : >"$STEPS"; }
+M=$A55_REPORTS/mistakes.txt
+gone() { [ ! -e "$B/a55-mistakes" ]; }
+started; mkdir -p "$B/a55-mistakes"
+check "mistakes: work" run mistakes
+check "mistakes: all reports and nothing else" [ "$(reports)" = "$NAMES" ]
+check "mistakes: with the image that was checked, in a folder of their own" grep -qxF \
+	"python3 $C/scripts/a55-mistakes.py --images $IMAGES --out $A55_BASE_TREE/out --commit $COMMIT --work $B/a55-mistakes --packages $B/a55-debs --qemu-report $A55_REPORTS/qemu.txt --report $M" "$STEPS"
+check "mistakes: nothing there from an earlier run" eval '! said "there is something in"'
+check "mistakes: the copies are gone" gone
+check "mistakes: the report says that the image is the same" [ "$(cat "$M")" = \
+	"report"$'\n'"the image afterwards: $(sed -n 's/^image sha256=/sha256=/p' "$S"), not changed" ]
+started; : >"$T/fails-a55-mistakes.py"
+check "a mistake is not noticed: an error" not_run mistakes
+check "a mistake is not noticed: for that reason" said "a mistake was not noticed"
+check "a mistake is not noticed: all reports" [ "$(reports)" = "$NAMES" ]
+check "a mistake is not noticed: the copies are gone" gone
+for f in rootfs-a.ext4 rootfs-b.ext4 musicos-rootfs.manifest; do
+	started; echo "echo x >>'$IMAGES/$f'" >"$B/do"
+	check "$f was changed: an error" not_run mistakes
+	check "$f was changed: for that reason" said "a55-ci-image.sh: the image was changed"
+	check "$f was changed: the report says so" grep -q "^BAD  the image was changed" "$M"
+	check "$f was changed: the copies are gone" gone
+done
+started; echo "echo x >'$A55_REPORTS/bad.ext4'" >"$B/do"
+check "a copy among the reports: an error" not_run mistakes
+check "a copy among the reports: for that reason, and no reports" eval 'said "bad.ext4 is not on the list" && [ ! -e "$A55_REPORTS" ]'
+check "a copy among the reports: the copies are gone" gone
+started; echo "rm '$IMAGES/rootfs-b.ext4'" >"$B/do"
+check "a slot is missing afterwards: an error" not_run mistakes
+started; rm "$IMAGES/rootfs-b.ext4"
+check "a slot is missing before: an error" not_run mistakes
+check "a slot is missing before: not started" never python3
 
 # --- downloads: the real function --------------------------------------------------------------------
 real() { PATH="$T/bin:$PATH" bash "$ROOT/scripts/a55-ci-image.sh" get https://example.invalid/x "$1" "$T/got" >"$T/out" 2>&1; }
@@ -239,10 +289,10 @@ check "every download has a sum" [ "$(grep -cE '^(NODE|PNPM)_SUM[0-9]*=.{64,}$|:
 Y=$ROOT/.github/workflows/a55-image.yml
 upload=$(awk '/^      - name: / { on = $0 == "      - name: Keep the reports" } on && NF' "$Y")
 check "workflow: exactly the reports are kept" [ "$(sed -n 's/^            build\/a55-reports\///p' <<<"$upload" | LC_ALL=C sort | tr '\n' ' ')" = "$NAMES" ]
-check "workflow: no other path" [ "$(grep -c '^            ' <<<"$upload")" = 9 ]
+check "workflow: no other path" [ "$(grep -c '^            ' <<<"$upload")" = 10 ]
 order=$(sed -n 's/^      - name: //p' "$Y" | sed -n '/^Build and check the image$/,$p' | tr '\n' ',')
-check "workflow: built, started in QEMU, reports kept" [ "$order" = \
-	"Build and check the image,Restore the packages of Debian,Start the image in QEMU,Save the packages of Debian,Keep the reports," ]
+check "workflow: built, started in QEMU, mistakes made, reports kept" [ "$order" = \
+	"Build and check the image,Restore the packages of Debian,Start the image in QEMU,Make mistakes in copies of the image,Save the packages of Debian,Keep the reports," ]
 # Restored and saved under the names a55-qemu.py looks for, and no others.
 debs=$(sed -n 's/^    "[a-z]*": (".*\/\(.*\.deb\)",$/\1/p' "$ROOT/scripts/a55-qemu.py" | LC_ALL=C sort)
 check "two packages in a55-qemu.py" [ "$(wc -l <<<"$debs" | tr -d ' ')" = 2 ]
@@ -256,10 +306,14 @@ done
 qemu=$(awk '/^      - name: / { on = $0 == "      - name: Start the image in QEMU" } on && NF' "$Y")
 check "workflow: QEMU only after a good build" [ "$(grep -cE 'if:|continue-on-error|\|\|' <<<"$qemu")" = 0 ]
 check "workflow: QEMU is started by the script" grep -qx '          scripts/a55-ci-image.sh qemu' <<<"$qemu"
+mistakes=$(awk '/^      - name: / { on = $0 == "      - name: Make mistakes in copies of the image" } on && NF && !/^ *#/' "$Y")
+check "workflow: mistakes only after a good start" [ "$mistakes" = \
+	"      - name: Make mistakes in copies of the image"$'\n'"        run: scripts/a55-ci-image.sh mistakes" ]
+check "workflow: the folder with the copies is not named" eval '! grep -q "build/a55-mistakes" "$Y"'
 check "no workflow and no script here builds install=yes" eval '! grep -rn "INSTALL.*yes" "$ROOT/.github/workflows" "$ROOT/scripts/a55-ci-image.sh"'
 check "workflow: starts for the part inside QEMU" grep -qxF "      - 'scripts/qemu-a55/**'" "$Y"
 check "workflow: CACHED is given" grep -qF 'CACHED: ${{ needs.base.outputs.cached }}' "$Y"
-for f in a55-ci-image.sh a55-qemu.py ext4_features.py a55-image-check.py image-guard.py guard-private-files.py kernel-310-check.py kernel-310-exceptions.txt arm_elf.py; do
+for f in a55-ci-image.sh a55-qemu.py a55-mistakes.py ext4_features.py a55-image-check.py image-guard.py guard-private-files.py kernel-310-check.py kernel-310-exceptions.txt arm_elf.py; do
 	check "workflow: starts for $f" grep -qxF "      - 'scripts/$f'" "$Y"
 done
 

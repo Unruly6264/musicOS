@@ -6,6 +6,8 @@
 #
 #   a55-ci-image.sh build     build it, check it, write the reports
 #   a55-ci-image.sh qemu      after that: start it in QEMU (a55-qemu.py)
+#   a55-ci-image.sh mistakes  after that: would a mistake have been noticed?
+#                             (a55-mistakes.py)
 #   a55-ci-image.sh reports   the names of the reports, a closed list
 #
 # build runs itself in the container of the base (inside-build), this time with
@@ -31,6 +33,7 @@ MADE_HERE="webui/node_modules webui/dist player/third_party"
 # Everything that may leave the runner.  a55-image.yml names the same ones.
 REPORT_NAMES="summary.txt manifest.txt image-guard.txt files.txt kernel-310-check.txt kernel-310.txt image-check.txt"
 QEMU_NAMES="qemu.txt qemu-console.txt"
+MISTAKES_NAME=mistakes.txt
 
 NODE_URL=https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz
 NODE_SUM=d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2
@@ -154,7 +157,7 @@ closed_list() {
 	for f in "$REPORTS"/* "$REPORTS"/.[!.]*; do
 		[ -e "$f" ] || [ -L "$f" ] || continue
 		name=${f##*/}
-		case " $REPORT_NAMES $QEMU_NAMES " in *" $name "*) ;; *) die "$name is not on the list of reports" ;; esac
+		case " $REPORT_NAMES $QEMU_NAMES $MISTAKES_NAME " in *" $name "*) ;; *) die "$name is not on the list of reports" ;; esac
 		[ -f "$f" ] && [ ! -L "$f" ] || die "$name is not a file"
 		[ "$(tr -d '\000' <"$f" | wc -c)" -eq "$(wc -c <"$f")" ] || die "$name is not text"
 	done
@@ -183,14 +186,20 @@ build() {
 	for f in $REPORT_NAMES; do [ -s "$REPORTS/$f" ] || die "no report $f"; done
 }
 
-# On the runner, not in the container.  Only with an image that passed the checks
-# in this very run: summary.txt says so, and names its checksum.
-in_qemu() {
-	local image=$ROOT/build/a55-tree/out/images/rootfs-a.ext4 sum f rc=0
-	[ -s "$image" ] || die "no image"
-	sum=$(sums "$image") || die "no checksum"
+# Only an image that passed the checks in this very run goes on: summary.txt says
+# so, and names its checksum.
+checked_image() { # checked_image <image>
+	local sum
+	[ -s "$1" ] || die "no image"
+	sum=$(sums "$1") || die "no checksum"
 	grep -qx checks=passed "$REPORTS/summary.txt" || die "the image has not passed the checks"
 	grep -qx "image sha256=${sum%% *}" "$REPORTS/summary.txt" || die "not the image that was checked"
+}
+
+# On the runner, not in the container.
+in_qemu() {
+	local image=$ROOT/build/a55-tree/out/images/rootfs-a.ext4 f rc=0
+	checked_image "$image"
 	python3 "$ROOT/scripts/a55-qemu.py" --image "$image" --work "$ROOT/build/a55-qemu" \
 		--packages "$ROOT/build/a55-debs" \
 		--report "$REPORTS/qemu.txt" --console "$REPORTS/qemu-console.txt" || rc=$?
@@ -204,14 +213,39 @@ in_qemu() {
 	for f in $QEMU_NAMES; do [ -s "$REPORTS/$f" ] || die "no report $f"; done
 }
 
+# Deliberate mistakes, each in a copy of the image that worked in QEMU.  The
+# copies are in a folder of their own, which nothing else reads, and are gone
+# when this ends, however it ends.  The image must be the same afterwards.
+MISTAKES=$ROOT/build/a55-mistakes
+in_copies() {
+	local out=$ROOT/build/a55-tree/out before after rc=0
+	checked_image "$out/images/rootfs-a.ext4"
+	rm -rf "$MISTAKES" "${REPORTS:?}/$MISTAKES_NAME"
+	trap 'rm -rf "$MISTAKES"' EXIT
+	before=$(cd "$out/images" && sums rootfs-a.ext4 rootfs-b.ext4 musicos-rootfs.manifest) || die "no checksums"
+	python3 "$ROOT/scripts/a55-mistakes.py" --images "$out/images" --out "$out" \
+		--commit "$(git -C "$ROOT" rev-parse HEAD)" --work "$MISTAKES" --packages "$ROOT/build/a55-debs" \
+		--qemu-report "$REPORTS/qemu.txt" --report "$REPORTS/$MISTAKES_NAME" || rc=$?
+	after=$(cd "$out/images" && sums rootfs-a.ext4 rootfs-b.ext4 musicos-rootfs.manifest) || after=
+	if [ "$after" = "$before" ]; then
+		echo "the image afterwards: sha256=${after%% *}, not changed"
+	else
+		echo "BAD  the image was changed: $after"
+	fi | tee -a "$REPORTS/$MISTAKES_NAME"
+	(closed_list) || { rm -rf "$REPORTS"; die "no reports: see above"; }
+	[ "$after" = "$before" ] || die "the image was changed"
+	[ $rc -eq 0 ] || die "a mistake was not noticed as it should be ($rc)"
+}
+
 case ${1:-} in
 build) build ;;
 qemu) in_qemu ;;
-reports) tr ' ' '\n' <<<"$REPORT_NAMES $QEMU_NAMES" ;;
+mistakes) in_copies ;;
+reports) tr ' ' '\n' <<<"$REPORT_NAMES $QEMU_NAMES $MISTAKES_NAME" ;;
 inside-build) inside_build ;;
 check-image) check_image ;;   # these for the test
 summary) summary "${2:-0}" ;;
 closed-list) closed_list ;;
 get) get "$2" "$3" "$4" ;;
-*) die "usage: a55-ci-image.sh build|qemu|reports" ;;
+*) die "usage: a55-ci-image.sh build|qemu|mistakes|reports" ;;
 esac

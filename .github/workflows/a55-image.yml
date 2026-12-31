@@ -24,6 +24,7 @@ on:
       - 'scripts/a55-ci-image.sh'
       - 'scripts/a55-image-check.py'
       - 'scripts/a55-qemu.py'
+      - 'scripts/a55-mistakes.py'
       - 'scripts/ext4_features.py'
       - 'scripts/qemu-a55/**'
       - 'scripts/image-guard.py'
@@ -128,8 +129,9 @@ jobs:
     needs: base
     runs-on: ubuntu-24.04
     # All scenarios of a55-qemu.py may hang until their time is over (SECONDS, 89
-    # minutes) and the reports still get out; a55-qemu-test.py compares the two.
-    timeout-minutes: 150
+    # minutes), those of a55-mistakes.py too (32 minutes), and the reports still
+    # get out; a55-qemu-test.py compares the two.
+    timeout-minutes: 180
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -177,6 +179,11 @@ jobs:
             gcc-arm-linux-gnueabihf linux-libc-dev-armhf-cross
           scripts/a55-ci-image.sh qemu
 
+      # Only after a good start in QEMU.  The copies with the mistakes are gone when
+      # this ends, and nothing below names their folder.
+      - name: Make mistakes in copies of the image
+        run: scripts/a55-ci-image.sh mistakes
+
       # Also when the image does not work, the packages are the same.
       - name: Save the packages of Debian
         if: ${{ always() && steps.qemu.outcome != 'skipped' && steps.debs.outputs.cache-hit != 'true' }}
@@ -204,5 +211,6 @@ jobs:
             build/a55-reports/image-check.txt
             build/a55-reports/qemu.txt
             build/a55-reports/qemu-console.txt
+            build/a55-reports/mistakes.txt
           retention-days: 30
           if-no-files-found: warn

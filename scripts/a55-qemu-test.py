@@ -168,6 +168,12 @@ check("one more card, the one from before start", sorted(os.listdir(os.path.join
       os.listdir(os.path.join(T.name, "work")))
 check("no network", all("-nodefaults" in a and "net" not in a.replace(T.name, "") for a in asked), asked[0])
 
+code, out = run((), "--short")
+check("short test: three scenarios", code == 0 and re.findall("^--- (.*)", out, re.M) == ["prepare", "allow", "start"] == list(q.SHORT), out)
+check("short test: does not say that the image works", out.endswith("\nqemu: no errors in the short test\n") and q.WORKS not in out, out)
+code, out = run([("start", "avahi code=0", "avahi code=1")], "--short")
+check("short test: an error is one", code == 1 and "\nBAD  avahi says it runs: 1\n" in out and out.endswith("\nqemu: 1 errors\n"), out)
+
 ALL_BUT_B = NO % "b"
 LEFT = "confirmed with left=270\nnow:boot.ok\nnow:data.ext4\nleft later=270"
 for label, scenario, old, new, reason in (
@@ -326,12 +332,14 @@ code, out = run([("confirm", "musicos-shutdown: ", "x")])
 check("switching off says nothing: so does the report", code == 1 and "\nmusicos-shutdown: no messages\n" in out, out)
 
 # All may hang, one after the other, and the job still has time for the reports.
-REST = 45 * 60      # everything else in that job, 6 minutes on 2026-12-31, and Debian's server may be slow
+# Those of a55-mistakes.py as well: it runs the short test once, see its test.
+ALL = sum(q.SECONDS.values()) + sum(q.SECONDS[s] for s in q.SHORT)
+REST = 50 * 60      # everything else in that job, 6 minutes on 2026-12-31, and Debian's server may be slow
 workflow = open(os.path.join(ROOT, ".github", "workflows", "a55-image.yml")).read()
 job = workflow.split("\n  image:\n", 1)[1]
 limit = [int(m) for m in re.findall(r"^ +timeout-minutes: (\d+)", job, re.M)]
-check("the job has more time than all scenarios together", len(limit) == 1 and limit[0] * 60 >= sum(q.SECONDS.values()) + REST,
-      f"{limit} minutes, {sum(q.SECONDS.values())} s and {REST} s")
+check("the job has more time than all scenarios together", len(limit) == 1 and limit[0] * 60 >= ALL + REST,
+      f"{limit} minutes, {ALL} s and {REST} s")
 check("and less than GitHub allows", limit[0] <= 360)
 
 before = q.SECONDS["refused"]
