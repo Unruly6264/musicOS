@@ -1467,11 +1467,18 @@ before() { # before <poweroff|reboot> [--force]: musicos-shutdown without the pa
 	sed '/^	# NW-A55: /,/^	# NW-A55 end$/d' "$BOARD/rootfs-overlay/usr/bin/musicos-shutdown" >"$T/w/$ID.old"
 	DOWN=$T/w/$ID.old shut without "$1" "" "${2:-}"; mv "$T/w/$ID.steps.without" "$T/w/$ID.steps.before"; slept0=$SLEPT took0=$TOOK
 }
-c_down() { # c_down <device> <mark|none> <poweroff|reboot> [--force]: nothing changes while the kernel switches off
+# The other part of NW-A55: p27 read-only before the umount, which takes away only one of its two mounts.
+steps_before() { # what `before` has done, on an A55 with that
+	awk -v a55="$([ "$DEV" != a55 ] || echo 1)" 'a55 && $0 == "2 umount /opt3" {print "2 sync -\n2 mount /opt3 remount,ro"} 1' "$T/w/$ID.steps.before"
+}
+c_down() { # c_down <device> <mark|none> <poweroff|reboot> [--force]: nothing else changes while the kernel switches off
 	l="musicos-shutdown, $*"; DEV=$1 WHEN='$BB sleep 16'; [ "$2" = none ] || WHEN="$WHEN; $MARK"
 	before "$3" "${4:-}"; shut without "$3" "" "${4:-}"
 	check "$l: $3" [ "$WENT" = "$3" ]
-	check "$l: the same steps" cmp "$T/w/$ID.steps.before" "$T/w/$ID.steps.without"
+	steps_before >"$W/steps"
+	check "$l: /opt3 is unmounted once" [ "$(grep -c '^2 umount /opt3$' "$W/steps")" = 1 ]
+	check "$l: the same steps, on an A55 p27 read-only first" cmp "$W/steps" "$T/w/$ID.steps.without"
+	check "$l: no word about p27" not grep -q "p27 stays in use" "$W/kmsg"
 	check "$l: waits as long itself (${SLEPT:-?} and ${slept0:-?} s)" [ -n "$SLEPT" -a "$SLEPT" = "$slept0" ]
 	check "$l: not much slower (${TOOK:-?} and ${took0:-?} tenths of a second)" [ "${TOOK:-999}" -le $((took0 + 20)) ]
 	n=0; [ "$1 $2" != "a55 mark" ] || n=1
@@ -1482,7 +1489,7 @@ c_down_stuck() { # c_down_stuck <device> <mark|none> <poweroff|reboot> <result> 
 	l="musicos-shutdown, $3 hangs, $1, $2${5:+, $5}"; DEV=$1 WHEN='$BB sleep 16'; [ "$2" = none ] || WHEN="$WHEN; $MARK"
 	before "$3" "${5:-}"; HANG="$3 - * hang" shut without "$3" "" "${5:-}"
 	check "$l: $4" [ "$WENT" = "$4" ]
-	sed '/^2 outcome/d' "$T/w/$ID.steps.before" >"$W/steps"
+	steps_before | sed '/^2 outcome/d' >"$W/steps"
 	check "$l: the same steps before that" cmp "$W/steps" "$T/w/$ID.steps.without"
 	if [ "$4" = sysrq ]; then check "$l: after 10 s" [ "$(tenner)" = 1 ]; else check "$l: no restart" [ "$(tenner)" = 0 ]; fi
 }
@@ -1490,6 +1497,14 @@ c_down_umount() { # nor does it get as far as that: the limit of 12 s ends in th
 	DEV=a55 WHEN="\$BB sleep 16; $MARK" HANG="umount /opt3 * hang
 2 poweroff - * hang" shut without poweroff ""
 	check "musicos-shutdown, umount and poweroff hang: restart" [ "$WENT $(tenner)" = "sysrq 1" ]
+}
+c_down_opt3() { # c_down_opt3 <fail|hang>: p27 cannot be made read-only, by the third mount of /opt3 in this start
+	DEV=a55 WHEN='$BB sleep 16' HANG="mount /opt3 3 $1" shut without poweroff ""
+	check "musicos-shutdown, p27 read-only: $1: switches off" [ "$WENT" = poweroff ]
+	check "musicos-shutdown, p27 read-only: $1: that was the one" [ "$(grep -A 1 '^2 sync -$' "$T/w/$ID.steps.without" | grep -c '^2 mount /opt3 remount,ro$')" = 1 ]
+	n=1; [ "$1" = fail ] || n=0
+	check "musicos-shutdown, p27 read-only: $1: says so: $n" [ "$(grep -c 'opt3 remount ro failed, p27 stays in use' "$W/kmsg")" = $n ]
+	check "musicos-shutdown, p27 read-only: $1: unmounted after that: $n" [ "$(grep -c '^2 umount /opt3$' "$T/w/$ID.steps.without")" = $n ]
 }
 c_down_not() { # a service cannot be stopped: the player stays on, so no restart either
 	svc_world; echo device=a55 >"$W/stub"; place "$W/stub" etc/musicos-release
@@ -1505,7 +1520,7 @@ down_cases() {
 		for j in poweroff reboot "poweroff --force" "reboot --force"; do echo "c_down $i $j"; done; done
 	for i in poweroff reboot; do echo "c_down_stuck a55 mark $i sysrq"; echo "c_down_stuck a55 mark $i sysrq --force"; done
 	echo "c_down_stuck a55 none poweroff hang"; echo "c_down_stuck zx300a mark reboot hang"
-	echo c_down_umount; echo c_down_not
+	echo "c_down_opt3 fail"; echo "c_down_opt3 hang"; echo c_down_umount; echo c_down_not
 }
 c_svc_not_down() { # musicos-shutdown gives up when a service cannot be stopped
 	svc_world; service S15nvp '( $BB sleep 12; '"$JOB_OVER"'; echo stopping > /run/musicos/shutdown-phase; $BB note begin; echo > /run/musicos/shutdown

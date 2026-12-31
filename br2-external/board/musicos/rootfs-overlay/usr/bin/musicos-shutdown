@@ -193,6 +193,15 @@ fi
 # 4. p27 carries the state (config/db/logs).  Unmount it while the writers are
 #    gone; if it is busy, at least flush it read-only.
 if mountpoint -q /opt3; then
+	# NW-A55: this /opt3 is a second view (mount -o bind) of the one from the
+	# initramfs, which stays, hidden below / and out of reach.  umount only takes
+	# the view away and p27 stays in use.  Read-only is for the file system.
+	if grep -qx device=a55 /etc/musicos-release; then
+		sync
+		mount -o remount,ro /opt3 2>/dev/null || \
+			kmsg "/opt3 remount ro failed, p27 stays in use"
+	fi
+	# NW-A55 end
 	if umount /opt3 2>/dev/null; then
 		kmsg "/opt3 unmounted"
 	else

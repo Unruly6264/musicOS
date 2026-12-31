@@ -210,9 +210,9 @@ same_start() {
 	git diff --quiet "$BASE" -- initramfs/root "$S00" "$S17" &&
 		[ -z "$(git ls-files --others -- initramfs/root)" ]
 }
-# What is between the two comments does nothing without device=a55, see c_down in boot-fallback-test.sh.
+# What is between two such comments does nothing without device=a55, see c_down in boot-fallback-test.sh.
 same_shutdown() {
-	[ "$(grep -c '^	# NW-A55' "$DOWN")" = 2 ] || return 1
+	[ "$(grep -c '^	# NW-A55' "$DOWN")" = 4 ] || return 1
 	git show "$BASE:$DOWN" >"$T/down.old" && sed '/^	# NW-A55: /,/^	# NW-A55 end$/d' "$DOWN" >"$T/down.new" && cmp "$T/down.old" "$T/down.new"
 }
 same_ramdisk() { # same_ramdisk <base root> <"vars for old"> <"vars for new">
