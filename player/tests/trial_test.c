@@ -77,7 +77,7 @@ static void wait_hung(void) {
 }
 static void fresh(const char *mode) {   /* a new power-up */
     unlink(path("trial-boot.ok")); unlink(path("trial-boot.end"));
-    unlink(path("trial-boot.left")); unlink(path("calls")); unlink(path("hung"));
+    unlink(path("trial-boot.left")); unlink(path("calls")); unlink(path("hung")); unlink(path("go"));
     put("mode", mode);
     left(300);
     trial_setup(dir, path("script"), NULL);
@@ -183,11 +183,13 @@ static void test_newer(void) {
 }
 
 static void test_confirm(void) {
-    fresh("ok"); run(299, 1);
+    /* A quick script could be done before the second press: this one waits. */
+    fresh("wait"); run(299, 1);
     CHECK(trial_active());
     CHECK(trial_confirm(now) == TRIAL_STARTED);
     CHECK(snap().saving && snap().active && trial_busy());
     CHECK(trial_confirm(now) == TRIAL_STARTED);     /* pressed twice: one script */
+    put("go", "");
     settle();
     CHECK(calls() == 1);
     CHECK(!snap().active && !snap().failed && !trial_active());
@@ -462,7 +464,9 @@ int main(void) {
     snprintf(text, sizeof(text),
              "#!/bin/sh\ncd '%s' || exit 9\n[ \"$1\" = confirm ] || exit 2\necho x >> calls\n"
              "case $(cat mode) in\nok) echo ok > trial-boot.ok ;;\nfail) exit 1 ;;\nlie) ;;\n"
-             "hang) echo x > hung; exec sleep 5 ;;\nesac\n", dir);
+             "hang) echo x > hung; exec sleep 5 ;;\n"
+             "wait) i=0; until [ -e go ] || [ $i -ge 1000 ]; do i=$((i + 1)); sleep 0.01; done; echo ok > trial-boot.ok ;;\n"
+             "esac\n", dir);
     put("script", text);
     chmod(path("script"), 0755);
     CHECK(!trial_active() && !storage_ums_refusal());   /* desktop default: none */
