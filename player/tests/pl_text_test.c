@@ -155,10 +155,17 @@ static void tracks(void) {
     for (int i = 0; r && i < N_TRACKS; i++) CHECK(r[i] == shuffled[i], "rank of %d: %d", shuffled[i], r[i]);
     CHECK(r != NULL && !pl_track_ranks(0, track, shuffled), "no ranks");
     free(r);
-    const char *t[] = { "/Żuk/a", "/Album 2/a", "Unknown Artist", "/Album/ż", "/Album/z", "", "/Zuk/a" };
-    static const int want[] = { 4, 3, 1, 6, 0, 2, 5 };
-    int *o = pl_sorted(7, text_at, t);
-    for (int i = 0; o && i < 7; i++) CHECK(o[i] == want[i], "text %d: %d", i, o[i]);
+    const char *t[] = { "/Żuk/a", "/Album 2/a", "Unknown Artist", "/Album/ż", "/Album/z", "/Zuk/a", "Zuk" };
+    static const int want[] = { 4, 3, 1, 5, 0, 2, 6 };
+    int *o = pl_sorted_paths(7, text_at, t);
+    for (int i = 0; i < 7; i++) CHECK(o && o[i] == want[i], "path %d: %d", i, o ? o[i] : -1);
+    free(o);
+    /* A name has no folders: "/" stands where pl_compare() has it. */
+    const char *a[] = { "AC/DC", "", "AC Acoustics", "Żuk", "AC", "Unknown Artist", "AC-DC", "Zuk", "AC0" };
+    static const int names[] = { 4, 2, 6, 0, 8, 7, 3, 1, 5 };
+    o = pl_sorted_names(9, text_at, a);
+    for (int i = 0; i < 9; i++) CHECK(o && o[i] == names[i], "name %d: %d", i, o ? o[i] : -1);
+    for (int i = 0; o && i < 6; i++) CHECK(pl_compare(a[o[i]], a[o[i + 1]]) < 0, "names %d as pl_compare()", i);
     free(o);
 }
 

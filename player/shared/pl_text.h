@@ -55,8 +55,10 @@ int pl_track_cmp(const PlTrack *a, const PlTrack *b);
 int *pl_track_ranks(int n, void (*get)(void *ctx, int i, PlTrack *out), void *ctx);
 
 /* 0..n-1 in the order of the texts, to be free()d; NULL as above.  Names of
- * artists: the unknown one is last.  Paths: a folder before what follows it. */
-int *pl_sorted(int n, const char *(*get)(void *ctx, int i), void *ctx);
+ * artists: as pl_compare(), so as in pl_track_cmp(); the unknown one is last.
+ * Paths: "/" is before every other sign, a folder before what follows it. */
+int *pl_sorted_names(int n, const char *(*get)(void *ctx, int i), void *ctx);
+int *pl_sorted_paths(int n, const char *(*get)(void *ctx, int i), void *ctx);
 
 /* ---- paths written the other way ------------------------------------ */
 /* For one m3u file: filled at the first line that matches nothing, asked for

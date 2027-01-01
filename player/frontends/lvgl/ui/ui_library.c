@@ -80,7 +80,7 @@ static int *artist_order(int n) {
     MfArtistInfo *names = n > 0 ? calloc((size_t)n, sizeof(*names)) : NULL;
     if (!names) return NULL;
     for (int i = 0; i < n; i++) mf_lib_artist_at(g_mf, i, &names[i]);
-    int *order = pl_sorted(n, artist_at, names);
+    int *order = pl_sorted_names(n, artist_at, names);
     free(names);
     return order;
 }

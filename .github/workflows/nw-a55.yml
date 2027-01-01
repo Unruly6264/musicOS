@@ -161,6 +161,11 @@ jobs:
         if: ${{ !cancelled() && matrix.device == 'a55' }}
         run: make -C player polish-test DEVICE="$DEVICE"
 
+      # Two files with one name in two spellings exist only on Linux, so here.
+      - name: Accents in the music library
+        if: ${{ !cancelled() && matrix.device == 'a55' }}
+        run: make -C player -j"$(nproc)" pl-text-test pl-library-test DEVICE="$DEVICE"
+
       - name: Entries shown by the UI
         if: ${{ !cancelled() }}
         run: make -C player -j"$(nproc)" wireless-ui-test DEVICE="$DEVICE"

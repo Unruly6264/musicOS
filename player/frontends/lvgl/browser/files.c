@@ -39,7 +39,7 @@ void folder_order(int *idx, int n) {
         paths[i] = t ? shown_copy(t->path) : NULL;
         ok = paths[i] != NULL;
     }
-    int *order = ok ? pl_sorted(n, shown_at, paths) : NULL;
+    int *order = ok ? pl_sorted_paths(n, shown_at, paths) : NULL;
     for (int i = 0; order && i < n; i++) idx[i] = was[order[i]];
     free(order);
     free(was);

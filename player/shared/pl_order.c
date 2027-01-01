@@ -119,14 +119,15 @@ static int name_cmp(const void *pa, const void *pb) {
     return r ? r : a->index - b->index;
 }
 
-int *pl_sorted(int n, const char *(*get)(void *ctx, int i), void *ctx) {
+static int *sorted(int n, const char *(*get)(void *ctx, int i), void *ctx, int paths) {
     if (n <= 0) return NULL;
     NameRow *rows = malloc((size_t)n * sizeof(*rows));
     int *order = malloc((size_t)n * sizeof(*order));
     char *keys = NULL;
     size_t need = 1;
     for (int i = 0; rows && i < n; i++) {
-        rows[i] = (NameRow){ { known(get(ctx, i)), NULL }, i };
+        const char *text = get(ctx, i);
+        rows[i] = (NameRow){ { paths ? text : known(text), NULL }, i };
         need += room(rows[i].name.text);
     }
     if (rows && order) keys = malloc(need);
@@ -135,14 +136,22 @@ int *pl_sorted(int n, const char *(*get)(void *ctx, int i), void *ctx) {
     for (int i = 0; i < n; i++) {
         char *key = at;
         rows[i].name = keyed(rows[i].name.text, &at);
-        /* "Album/x" before "Album 2/x". */
-        for (char *p = key; p < at; p++) if (*p == '/') *p = 1;
+        /* "Album/x" before "Album 2/x"; in a name ("AC/DC") it is a sign. */
+        for (char *p = key; paths && p < at; p++) if (*p == '/') *p = 1;
     }
     qsort(rows, (size_t)n, sizeof(*rows), name_cmp);
     for (int i = 0; i < n; i++) order[i] = rows[i].index;
     free(keys);
     free(rows);
     return order;
+}
+
+int *pl_sorted_names(int n, const char *(*get)(void *ctx, int i), void *ctx) {
+    return sorted(n, get, ctx, 0);
+}
+
+int *pl_sorted_paths(int n, const char *(*get)(void *ctx, int i), void *ctx) {
+    return sorted(n, get, ctx, 1);
 }
 
 /* ---- paths written the other way ------------------------------------ */

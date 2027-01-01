@@ -161,6 +161,8 @@ static const char *title_of(int id) { int i = library_find_id(id); return i < 0 
 
 static int ids_of(const char *m3u, int *ids) { return library_playlist_track_ids(m3u, ids, 32); }
 
+#define TRACKS 13            /* before "Two files with one name" */
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     snprintf(g_root, sizeof(g_root), "%s/pl-library-XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
@@ -182,6 +184,8 @@ int main(void) {
     wav(at("x/f.wav"), "f", "T.Love", "King", "");
     wav(at("x/g.wav"), "g", "2 plus 1", "Irlandzki", "");
     wav(at("x/h.wav"), "h", nfd("Łona"), "Absurd", "");
+    wav(at("x/i.wav"), "i", "AC/DC", "Powerage", "");
+    wav(at("x/j.wav"), "j", "AC Acoustics", "Understanding", "");
     FILE *f = fopen(at(nfd("Ćwiczenia.m3u")), "w");
     fprintf(f, "\xEF\xBB\xBF#EXTM3U\r\nŁona/Żal/1 Świt.wav\r\n%s\r\n", nfd("Łona/Żal/2 Łąka.wav"));
     fprintf(f, "%s/1 Świt.wav\r\n", nfd("Łona/Żal"));                 /* again, mixed: no second time */
@@ -192,7 +196,7 @@ int main(void) {
 
     library_init(at("db/library.db"));
     scan();
-    CHECK(library_count() == 11, "%d tracks", library_count());
+    CHECK(library_count() == TRACKS, "%d tracks", library_count());
 
     /* Shown composed; the path has the bytes of the card. */
     int i = library_find_path(at(nfd("Łona/Żal/1 Świt.wav")));
@@ -206,21 +210,31 @@ int main(void) {
     CHECK(no_tag >= 0 && !strcmp(library_get(no_tag)->title, "Źródło"), "title of a file without one");
 
     /* One artist, one album, and the order of lists, queue and daemon. */
-    static const char *const artists[] = { "2 plus 1", "Björk", "Čechomor", "Łona", "Motörhead", "Świetliki",
+    static const char *const artists[] = { "2 plus 1", "AC Acoustics", "AC/DC", "Björk", "Čechomor", "Łona", "Motörhead", "Świetliki",
                                            "T.Love", "Żółć", "Żywiołak" };
-    CHECK(ui_lib_artist_count() == 10, "%d artists", ui_lib_artist_count());
-    for (i = 0; i < 9; i++) {
+    CHECK(ui_lib_artist_count() == 12, "%d artists", ui_lib_artist_count());
+    for (i = 0; i < 11; i++) {
         MfArtistInfo a = { .name = "" };
         ui_lib_artist_at(i, &a);
         CHECK(!strcmp(a.name, artists[i]), "artist %d of the shell: \"%s\"", i, a.name);
     }
-    int by_daemon[11], by_shell[11];
-    for (i = 0; i < 11; i++) by_daemon[i] = by_shell[i] = 10 - i;
-    qsort(by_daemon, 11, sizeof(int), cmp_daemon);
-    qsort(by_shell, 11, sizeof(int), cmp_shell);
+    int by_daemon[TRACKS], by_shell[TRACKS];
+    for (i = 0; i < TRACKS; i++) by_daemon[i] = by_shell[i] = TRACKS - 1 - i;
+    qsort(by_daemon, TRACKS, sizeof(int), cmp_daemon);
+    qsort(by_shell, TRACKS, sizeof(int), cmp_shell);
     CHECK(!memcmp(by_daemon, by_shell, sizeof(by_shell)), "the shell and the daemon sort in two ways");
-    static const char *const in_order[] = { "g", "d", "c", "h", "e", "a", "f", "Łąka", "Świt", "b", "Źródło" };
-    for (i = 0; i < 11; i++) CHECK(!strcmp(library_get(by_shell[i])->title, in_order[i]), "track %d: \"%s\"", i, library_get(by_shell[i])->title);
+    static const char *const in_order[] = { "g", "j", "i", "d", "c", "h", "e", "a", "f", "Łąka", "Świt", "b", "Źródło" };
+    for (i = 0; i < TRACKS; i++) CHECK(!strcmp(library_get(by_shell[i])->title, in_order[i]), "track %d: \"%s\"", i, library_get(by_shell[i])->title);
+    /* The page of artists and the list of tracks: artists in one order. */
+    int place = -1;
+    for (i = 0; i < ui_lib_artist_count(); i++) {
+        MfArtistInfo a = { .name = "" };
+        ui_lib_artist_at(i, &a);
+        int first = 0;
+        while (first < TRACKS && strcmp(library_get(by_shell[first])->artist, a.name)) first++;
+        CHECK(first > place && first < TRACKS, "artist %d, \"%s\", is elsewhere in the tracks", i, a.name);
+        place = first;
+    }
 
     /* Playlists: every line found once, in the order of names. */
     int ids[32];
