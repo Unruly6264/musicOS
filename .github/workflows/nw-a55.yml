@@ -68,6 +68,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 scripts/i18n-check.py --strict-cjk
 
+      - name: Check of the strings itself
+        if: ${{ !cancelled() }}
+        run: python3 scripts/i18n-check-test.py
+
       - name: Device profiles
         if: ${{ !cancelled() }}
         run: ./scripts/device-profile-test.sh
@@ -152,6 +156,10 @@ jobs:
 
       - name: Default language
         run: make -C player default-lang-test DEVICE="$DEVICE"
+
+      - name: Polish, the third language
+        if: ${{ !cancelled() && matrix.device == 'a55' }}
+        run: make -C player polish-test DEVICE="$DEVICE"
 
       - name: Entries shown by the UI
         if: ${{ !cancelled() }}

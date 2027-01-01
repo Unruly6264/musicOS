@@ -826,6 +826,143 @@ in_file("scripts/a55-font-check.py", "letters", mistakes=[
     mistake("short loca read as long", "if struct.unpack_from(\">h\", self.data, self._table(b\"head\") + 50)[0]:", "if True:"),
 ])
 
+# NW-A55: Polish, the third language.
+in_file("player/shared/i18n.c", "polish", mistakes=[
+    mistake("bare code unknown", "if (!strcasecmp(name, \"pl\") ||", "if (0 ||"),
+    mistake("underscore form unknown", "!strncasecmp(name, \"pl_\", 3) || ", ""),
+    mistake("hyphen form unknown", " || !strncasecmp(name, \"pl-\", 3)) {", ") {"),
+    mistake("bare code only in small letters", "!strcasecmp(name, \"pl\")", "!strcmp(name, \"pl\")"),
+    mistake("underscore form only in small letters", "!strncasecmp(name, \"pl_\", 3)", "!strncmp(name, \"pl_\", 3)"),
+    mistake("hyphen form only in small letters", "!strncasecmp(name, \"pl-\", 3)", "!strncmp(name, \"pl-\", 3)"),
+    mistake("underscore form: two letters are enough", "\"pl_\", 3)", "\"pl_\", 2)"),
+    mistake("hyphen form: two letters are enough", "\"pl-\", 3)", "\"pl-\", 2)"),
+    mistake("Polish name gives English", "*out = I18N_LANG_PL_PL;", "*out = I18N_LANG_EN_US;"),
+    mistake("Polish name refused", "*out = I18N_LANG_PL_PL;\n        return 0;", "*out = I18N_LANG_PL_PL;\n        return -1;"),
+    mistake("code of Polish is en_US", "return \"pl_PL\";", "return \"en_US\";"),
+    mistake("code of Polish is pl", "return \"pl_PL\";", "return \"pl\";"),
+    mistake("own name of Polish in English", "return \"Polski\";", "return \"Polish\";"),
+    mistake("no translation gives Chinese", "        lang = I18N_LANG_EN_US;\n    }\n#endif", "        lang = I18N_LANG_ZH_CN;\n    }\n#endif"),
+    mistake("no translation gives nothing", "        lang = I18N_LANG_EN_US;\n    }\n#endif", "        return \"\";\n    }\n#endif"),
+    mistake("translation never used", "if (k_polish[id].form[2]) return", "if (0) return"),
+    mistake("first form without a number", "return k_polish[id].form[2];", "return k_polish[id].form[0];"),
+    mistake("one: every number ending in 1", "if (n == 1) return 0;", "if (n % 10 == 1) return 0;"),
+    mistake("one: zero too", "if (n == 1) return 0;", "if (n <= 1) return 0;"),
+    mistake("few: from 1", "ten >= 2 &&", "ten >= 1 &&"),
+    mistake("few: up to 5", "ten <= 4 &&", "ten <= 5 &&"),
+    mistake("few: up to 3", "ten <= 4 &&", "ten <= 3 &&"),
+    mistake("few: 12 too", "hundred < 12 ||", "hundred < 13 ||"),
+    mistake("few: 14 too", "hundred > 14)", "hundred > 13)"),
+    mistake("teens up to 15", "hundred > 14)", "hundred > 15)", same="15 ends in 5, so it is not few anyway"),
+    mistake("teens from 11", "hundred < 12 ||", "hundred < 11 ||", same="11 ends in 1, so it is not few anyway"),
+    mistake("12-14 not excepted", " && (hundred < 12 || hundred > 14)", ""),
+    mistake("teens looked for in the thousand", "hundred = n % 100;", "hundred = n % 1000;"),
+    mistake("few and many swapped", "? 1 : 2;", "? 2 : 1;"),
+    mistake("form of the number ignored", ".form[polish_form(n)];", ".form[2];"),
+    mistake("Polish numbers in every language", "if (i18n_lang() == I18N_LANG_PL_PL &&\n", "if (\n"),
+    mistake("no translation with a number gives nothing", "if (s) return s;\n", "return s ? s : \"\";\n"),
+    mistake("one form only in the first place", "{ { pl, pl, pl } },", "{ { pl } },"),
+    mistake("forms few and many swapped in the table", "{ { one, few, many } },", "{ { one, many, few } },"),
+    mistake("forms one and few swapped in the table", "{ { one, few, many } },", "{ { few, one, many } },"),
+])
+
+in_file("player/shared/i18n.h", "polish", mistakes=[
+    mistake("i18n_tr() gives Chinese to Polish", "i18n_lang() != I18N_LANG_ZH_CN ?", "i18n_lang() == I18N_LANG_EN_US ?"),
+])
+
+in_file("player/shared/region_config.c", "polish", mistakes=[
+    mistake("unknown language saved as nothing", "    else\n        snprintf(cfg->locale, sizeof(cfg->locale), \"%s\", I18N_LANG_DEFAULT_CODE);",
+            "    else\n        snprintf(cfg->locale, sizeof(cfg->locale), \"%s\", \"\");"),
+    mistake("name in the file not normalized", "                snprintf(cfg->locale, sizeof(cfg->locale), \"%s\",\n                         i18n_lang_code(lang));",
+            "                snprintf(cfg->locale, sizeof(cfg->locale), \"%s\",\n                         val);",
+            same="region_config_load() ends with region_config_clamp(), which normalizes the name"),
+    mistake("name not normalized before saving", "        snprintf(cfg->locale, sizeof(cfg->locale), \"%s\", i18n_lang_code(lang));\n    else",
+            "        (void)0;\n    else"),
+])
+
+in_file("player/shared/i18n/pl/pl_count.h", "language", mistakes=[
+    mistake("\"utwory\" and \"utworów\" of the track count swapped",
+            "\"%d tracks\", \"%d utwór\", \"%d utwory\", \"%d utworów\")\nI18N_PL3(STR_BR_COUNT_FILES",
+            "\"%d tracks\", \"%d utwór\", \"%d utworów\", \"%d utwory\")\nI18N_PL3(STR_BR_COUNT_FILES"),
+])
+
+A55_PL = "{ I18N_LANG_PL_PL, \"pl_PL\" },"
+A55_EN = "{ I18N_LANG_EN_US, \"en_US\" },"
+in_file("player/frontends/lvgl/settings/page_region.c", "pages", mistakes=[
+    mistake("language list: Chinese instead of English", A55_EN, "{ I18N_LANG_ZH_CN, \"zh_CN\" },"),
+    mistake("language list: no Polish", A55_PL, A55_EN),
+    mistake("language list: English first", change((A55_PL + "\n        " + A55_EN, A55_EN + "\n        " + A55_PL))),
+    mistake("language list: wrong code under Polski", A55_PL, "{ I18N_LANG_PL_PL, \"en_US\" },"),
+    mistake("language list: tick at every row", "active ? \"✓\" : \"\"", "\"✓\""),
+    mistake("language list: no tick", "active ? \"✓\" : \"\"", "\"\""),
+    mistake("language list: tick at the other row", "(cur == k_langs[i].lang)", "(cur != k_langs[i].lang)"),
+    mistake("language list: code instead of the name", "i18n_lang_native_name(k_langs[i].lang)", "i18n_lang_code(k_langs[i].lang)"),
+    mistake("language list: row number taken for the language", "(void *)(intptr_t)k_langs[i].lang", "(void *)(intptr_t)i"),
+    mistake("language kept after a failed save", "        show_toast(s, TR(STR_SET_REGION_TOAST_LANG_ERR));\n        return;\n    }\n    snprintf(s->region.locale",
+            "        show_toast(s, TR(STR_SET_REGION_TOAST_LANG_ERR));\n    }\n    snprintf(s->region.locale"),
+    mistake("chosen language not remembered", "    snprintf(s->region.locale, sizeof(s->region.locale), \"%s\", code);\n", ""),
+    mistake("last language cannot be chosen", "idx >= I18N_LANG_COUNT)", "idx >= I18N_LANG_COUNT - 1)"),
+    mistake("saved language not looked at", "(void)i18n_parse_lang(s->region.locale, &cur);", "(void)0;"),
+])
+
+in_file("scripts/i18n_polish.py", "strings", mistakes=[
+    mistake("empty translation allowed", "if not text.strip() and english.strip():", "if False:"),
+    mistake("spaces count as a translation", "if not text.strip() and english.strip():", "if not text and english.strip():"),
+    mistake("empty refused also for empty English", "if not text.strip() and english.strip():", "if not text.strip():"),
+    mistake("% not compared", "if SPEC_RE.findall(text) != specs:", "if False:"),
+    mistake("% compared as a set", "if SPEC_RE.findall(text) != specs:", "if set(SPEC_RE.findall(text)) != set(specs):"),
+    mistake("{0} not compared", "if sorted(BRACE_RE.findall(text)) != braces:", "if False:"),
+    mistake("{0} compared as a set", "if sorted(BRACE_RE.findall(text)) != braces:", "if set(BRACE_RE.findall(text)) != set(braces):"),
+    mistake("Chinese allowed", "if CHINESE_RE.search(text) and not CHINESE_RE.search(english):", "if False:"),
+    mistake("Chinese refused also where English has it", "if CHINESE_RE.search(text) and not CHINESE_RE.search(english):", "if CHINESE_RE.search(text):"),
+    mistake("only the first form checked", "for text in forms:\n", "for text in forms[:1]:\n"),
+    mistake("word after a number not looked for", "if len(forms) == 1:", "if len(forms) == 0:"),
+    mistake("every word after a number allowed", "if word not in SAME and word.rstrip(\".\") not in SAME:", "if False:"),
+    mistake("unit with a full stop refused", "word not in SAME and word.rstrip(\".\") not in SAME", "word not in SAME"),
+    mistake("three forms without a number allowed", "elif not re.search(NUMBER, english):", "elif False:"),
+    mistake("three forms without TRN() allowed", "if m.group(2) in three:", "if False:"),
+    mistake("TRN() with one form allowed", "elif m.group(2) is None and m.group(1) not in three:", "elif False:"),
+    mistake("TRN() of a variable allowed", "m.group(1) not in three:", "m.group(1).startswith(\"STR_\") and m.group(1) not in three:"),
+    mistake("daemon not looked at", "\"shared\", \"daemon\", ", "\"shared\", "),
+    mistake("tests looked at", "(\"third_party\", \"i18n\", \"tests\")", "(\"third_party\", \"i18n\")"),
+    mistake("other people's code looked at", "(\"third_party\", \"i18n\", \"tests\")", "(\"i18n\", \"tests\")"),
+    mistake("catalogs looked at for TRN()", "(\"third_party\", \"i18n\", \"tests\")", "(\"third_party\", \"tests\")"),
+    mistake("i18n.h looked at", " or rel == os.path.join(\"shared\", \"i18n.h\")", ""),
+    mistake("comments of the code looked at", "code = read(path)\n", "code = open(path, encoding=\"utf-8\").read()\n"),
+    mistake("comments kept", "COMMENT_RE = re.compile(r\"/\\*.*?\\*/|//[^\\n]*\", re.S)", "COMMENT_RE = re.compile(r\"(?!x)x\")"),
+    mistake("comments cut inside strings too", "r'\"(?:[^\"\\\\\\n]|\\\\.)*\"|' + COMMENT_RE.pattern", "COMMENT_RE.pattern"),
+    mistake("comments over several lines kept", "text, flags=re.S)", "text)"),
+    mistake("lines of a comment lost", "\"\\n\" * m.group(0).count(\"\\n\") or \" \"", "\" \""),
+    mistake("include not checked", "if files.count(name) != 1 or included.count(name) != 1:", "if False:"),
+    mistake("included twice allowed", "included.count(name) != 1:", "included.count(name) == 0:"),
+    mistake("included file may be missing", "if files.count(name) != 1 or ", "if "),
+    mistake("only files that exist checked", "sorted(set(files) | set(included))", "files"),
+    mistake("unreadable entries not reported", "if len(entries) != code.count(\"I18N_PL\"):", "if False:"),
+    mistake("translated twice allowed", "if sid in seen:", "if False:"),
+    mistake("unknown id allowed", "errors.append(f\"{name}: {sid} is in no str_*.h\")", "pass"),
+    mistake("string of another catalog allowed", "if name[3:-2] in domains and domain != name[3:-2]:", "if False:"),
+    mistake("changed English text allowed", "if text != now:", "if False:"),
+    mistake("texts not checked", "errors += [f\"{name}: {e}\" for e in check_text(sid, now, forms)]", "pass"),
+    mistake("three forms not noted", "if len(forms) == 3:", "if False:"),
+    mistake("empty English counts as missing", "if sid not in seen and text:", "if sid not in seen:"),
+    mistake("gap in a complete catalog allowed", "for domain in sorted(complete & set(missing)):", "for domain in []:"),
+    mistake("use of TRN() not checked", "errors += check_use(player, three)", "check_use(player, three)"),
+    mistake("what is still in English not named", "(f\", still in English: {left}\" if left else \"\")", "\"\""),
+    mistake("errors of the Polish check dropped", "return errors, [f\"Polish: ", "return [], [f\"Polish: "),
+    mistake("a lone % not counted", "|%%|%\")", "|%%\")"),
+    mistake("only {0} counted", "BRACE_RE = re.compile(r\"\\{[0-9]\\}\")", "BRACE_RE = re.compile(r\"\\{0\\}\")"),
+    mistake("Chinese: ideographs not seen", r"\u2e80-\u9fff", ""),
+    mistake("Chinese: compatibility ideographs not seen", r"\uf900-\ufaff", ""),
+    mistake("Chinese: wide punctuation not seen", r"\uff00-\uffef", ""),
+    mistake("hard space after a number not seen", r"[ \u00a0]([^\W", r"[ ]([^\W"),
+    mistake("word after {0} not looked for", r"""r"|\{[0-9]\})[ \u00a0]""", r"""r")[ \u00a0]"""),
+])
+
+in_file("scripts/i18n-check.py", "strings", mistakes=[
+    mistake("Polish errors not added", "    errors += polish_errors\n", ""),
+    mistake("errors give 0", "catalog entries)\", file=sys.stderr)\n        return 1\n", "catalog entries)\", file=sys.stderr)\n        return 0\n"),
+    mistake("% of Chinese and English not compared", "if printf_specs(zh) != printf_specs(en):", "if False:"),
+])
+
 in_file("br2-external/board/musicos/rootfs-overlay/usr/bin/musicos-shutdown", "sh", cases="^c_down", mistakes=[
     mistake("on every player", " && grep -qx device=a55 /etc/musicos-release; then", "; then"),
     mistake("without the marker", "if [ -e \"$RUN/dac-table\" ] && grep", "if grep"),

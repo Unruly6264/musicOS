@@ -3,7 +3,7 @@
  * Covers both frontends, the persisted region config and every catalog string
  * and daemon message token.  Built with the profile of each DEVICE.  The boot
  * menu and the init scripts have no catalog: i18n-check.py --strict-cjk scans
- * them instead.
+ * them instead.  On NW-A55 also the Polish catalog; how it works: polish_test.c.
  *
  *   make default-lang-test DEVICE=a55
  */
@@ -37,6 +37,41 @@ static void expect_english(const char *cfg_locale, const char *what) {
     classic_i18n_init(NULL, cfg_locale);
     CHECK(classic_i18n_lang() == CLASSIC_LANG_EN_US, "classic, %s", what);
 }
+
+#if MUSICOS_FEATURE_POLISH
+static void test_polish(void) {
+    char out[64];
+    i18n_set_lang(I18N_LANG_PL_PL);
+    for (int id = STR_NONE + 1; id < STR_COUNT; id++) {
+        if (id == STR_EMPTY || id == STR_LANG_ZH_CN) continue;
+        const char *s = i18n_str((UiStrId)id);
+        CHECK(s[0] && !has_cjk(s), "Polish string %d: \"%s\"", id, s);
+    }
+    static const struct { int n; const char *text; } k[] = {
+        { 1, "1 utwór" }, { 2, "2 utwory" }, { 5, "5 utworów" },
+        { 12, "12 utworów" }, { 22, "22 utwory" },
+    };
+    for (unsigned i = 0; i < sizeof(k) / sizeof(k[0]); i++) {
+        snprintf(out, sizeof(out), TRN(STR_BR_COUNT_TRACKS, k[i].n), k[i].n);
+        CHECK(strcmp(out, k[i].text) == 0, "\"%s\", not \"%s\"", out, k[i].text);
+    }
+}
+#else
+/* ZX300A and WM1A: two languages, as the authors made them. */
+static void test_polish(void) {
+    RegionConfig cfg;
+    I18nLang lang = I18N_LANG_COUNT;
+    CHECK(I18N_LANG_COUNT == 2, "%d languages", I18N_LANG_COUNT);
+    CHECK(i18n_parse_lang("pl_PL", &lang) == -1 && lang == I18N_LANG_COUNT, "pl_PL is known");
+    CHECK(i18n_parse_lang("pl", NULL) == -1 && !i18n_lang_valid("pl_PL"), "pl is known");
+    region_config_defaults(&cfg);
+    snprintf(cfg.locale, sizeof(cfg.locale), "pl_PL");
+    region_config_clamp(&cfg);
+    CHECK(strcmp(cfg.locale, "en_US") == 0, "pl_PL became %s", cfg.locale);
+    for (int n = 1; n < 6; n++)
+        CHECK(TRN(STR_BR_COUNT_TRACKS, n) == TR(STR_BR_COUNT_TRACKS), "TRN() of %d", n);
+}
+#endif
 
 int main(void) {
     static const char *const tokens[] = {
@@ -79,6 +114,8 @@ int main(void) {
     /* The scan above would also pass if it could not see Chinese at all. */
     i18n_set_lang(I18N_LANG_ZH_CN);
     CHECK(has_cjk(TR(STR_OK)), "has_cjk() misses Chinese");
+
+    test_polish();
 
     if (failures) {
         printf("default_lang_test: %d failure(s)\n", failures);

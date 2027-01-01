@@ -11,6 +11,7 @@ Checks:
      outside player/shared/i18n/ and tests/, and any CJK in the boot menu
      and in the scripts a player runs: neither has a catalog, so whatever they
      print is what every user gets.
+  3. The Polish strings of NW-A55, see i18n_polish.py.
 """
 from __future__ import annotations
 
@@ -19,6 +20,10 @@ import glob
 import os
 import re
 import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import i18n_polish  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 I18N_DIR = os.path.join(ROOT, "player", "shared", "i18n")
@@ -147,6 +152,8 @@ def main() -> int:
     args = ap.parse_args()
 
     errors, total = check_catalogs()
+    polish_errors, polish_notes = i18n_polish.check(os.path.join(ROOT, "player"))
+    errors += polish_errors
     for e in errors:
         print(f"ERROR: {e}", file=sys.stderr)
 
@@ -169,6 +176,8 @@ def main() -> int:
     if errors:
         print(f"i18n-check: FAILED ({len(errors)} error(s), {total} catalog entries)", file=sys.stderr)
         return 1
+    for note in polish_notes:
+        print(f"i18n-check: {note}")
     print(f"i18n-check: OK ({total} catalog entries)")
     return 0
 

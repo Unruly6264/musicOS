@@ -206,6 +206,71 @@ static void test_settings(lv_obj_t *screen, const UiFonts *fonts) {
     settings_ui_tick(s);
 }
 
+static char picked[32];
+static int pick_answer;
+
+static int pick_locale(void *ctx, const char *locale) {
+    (void)ctx;
+    snprintf(picked, sizeof(picked), "%s", locale);
+    return pick_answer;
+}
+
+/* The clickable row with this text, the innermost one. */
+static lv_obj_t *row_with(lv_obj_t *o, const char *text) {
+    uint32_t n = lv_obj_get_child_count(o);
+    for (uint32_t i = 0; i < n; i++) {
+        lv_obj_t *row = row_with(lv_obj_get_child(o, (int32_t)i), text);
+        if (row) return row;
+    }
+    return lv_obj_has_flag(o, LV_OBJ_FLAG_CLICKABLE) &&
+           !lv_obj_check_type(o, &lv_label_class) && has_text(o, text) ? o : NULL;
+}
+
+/* NW-A55: Polski and English.  The others: English and Chinese. */
+static void test_language(lv_obj_t *screen, const UiFonts *fonts) {
+    static const struct { const char *name, *code; I18nLang lang; } k[] = {
+#if MUSICOS_FEATURE_POLISH
+        { "Polski", "pl_PL", I18N_LANG_PL_PL },
+        { "English", "en_US", I18N_LANG_EN_US },
+#else
+        { "English", "en_US", I18N_LANG_EN_US },
+        { "简体中文", "zh_CN", I18N_LANG_ZH_CN },
+#endif
+    };
+    SettingsHooks hooks = { .region_set_locale = pick_locale };
+    SettingsUI *s = settings_ui_create(screen, fonts, &hooks);
+    lv_obj_t *host = settings_ui_host(s);
+
+    for (int now = 0; now < 2; now++) {
+        /* The saved setting counts, not what is on the screen until the restart. */
+        i18n_set_lang(k[1 - now].lang);
+        snprintf(s->region.locale, sizeof(s->region.locale), "%s", k[now].code);
+        settings_ui_open(s, "region-lang");
+        lv_obj_update_layout(screen);
+        CHECK((find_cjk(host) != NULL) == !MUSICOS_FEATURE_POLISH, "Chinese in the list");
+        int y[2] = { 0, 0 };
+        for (int i = 0; i < 2; i++) {
+            lv_obj_t *row = row_with(host, k[i].name);
+            CHECK(row && row != host && has_text(row, k[i].code), "no row for %s", k[i].name);
+            if (!row || row == host) return;
+            CHECK(has_text(row, "✓") == (i == now), "%s: tick at %s", k[now].code, k[i].name);
+            y[i] = lv_obj_get_y(row);
+        }
+        CHECK(y[0] < y[1], "%s is not the first one", k[0].name);
+
+        /* A failed change leaves the setting alone. */
+        int other = 1 - now;
+        pick_answer = -1;
+        lv_obj_send_event(row_with(host, k[other].name), LV_EVENT_CLICKED, NULL);
+        CHECK(!strcmp(picked, k[other].code), "chosen %s, saved %s", k[other].name, picked);
+        CHECK(!strcmp(s->region.locale, k[now].code), "failed, but now %s", s->region.locale);
+        pick_answer = 0;
+        lv_obj_send_event(row_with(host, k[other].name), LV_EVENT_CLICKED, NULL);
+        CHECK(!strcmp(s->region.locale, k[other].code), "chosen %s, now %s", k[other].code, s->region.locale);
+    }
+    i18n_set_lang(I18N_LANG_DEFAULT);
+}
+
 int main(void) {
     CHECK(MUSICOS_FEATURE_WIRELESS == EXPECT_WIRELESS,
           "MUSICOS_FEATURE_WIRELESS is %d", MUSICOS_FEATURE_WIRELESS);
@@ -227,6 +292,7 @@ int main(void) {
     ui_fonts_init(&fonts, "");
     test_home(lv_screen_active(), &fonts);
     test_settings(lv_screen_active(), &fonts);
+    test_language(lv_screen_active(), &fonts);
 
     if (failures) {
         printf("wireless_ui_test: %d failure(s)\n", failures);

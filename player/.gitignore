@@ -80,5 +80,6 @@ wireless_ui_test
 wireless_ui_test-*
 default_lang_test
 default_lang_test-*
+polish_test
 *.dSYM/
 classic_settings_test
