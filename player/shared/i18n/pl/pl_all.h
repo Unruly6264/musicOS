@@ -17,3 +17,4 @@
 #include "shared/i18n/pl/pl_audio.h"
 #include "shared/i18n/pl/pl_settings.h"
 #include "shared/i18n/pl/pl_connectivity.h"
+#include "shared/i18n/pl/pl_daemon.h"

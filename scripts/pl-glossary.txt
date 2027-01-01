@@ -80,3 +80,5 @@ failed to         | nie udało się           |           | nie udało się   | 
 ! STR_VIS_FFT_SUB | log | logarithmic, no log file
 ! STR_SET_PAGE_GPU | hardware | "Akceleracja GPU": the long word does not fit its row
 ! STR_SET_OPT_OFF_POWER | screen | "Wygaszanie" is only said of the screen, the row is short
+! STR_DM_EQ_SUBMIT_WRITE | queue | a verb here: the write could not be handed over
+! STR_DM_EQ_SUBMIT_RESTORE | queue | a verb here: the restore could not be handed over
