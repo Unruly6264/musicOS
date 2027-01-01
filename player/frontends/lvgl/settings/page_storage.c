@@ -223,7 +223,7 @@ void build_storage(SettingsUI *s) {
 
     int y = 12;
     y = add_section(s, y, TR(STR_SET_STOR_SEC_LIB));
-    snprintf(value, sizeof(value), TRN(STR_SET_TRACKS_FMT, st->internal_tracks + st->sd_tracks), st->internal_tracks + st->sd_tracks);
+    snprintf(value, sizeof(value), SET_TRACKS(st->internal_tracks + st->sd_tracks), st->internal_tracks + st->sd_tracks);
     s->pg.storage.stats = add_row(s, y, 84, LV_SYMBOL_BARS, TR(STR_SET_PAGE_STATS),
                                NULL, value, 1, nav_row_cb, s);
     lv_obj_set_user_data(s->pg.storage.stats.row, (void *)(intptr_t)PAGE_STATS);
@@ -357,7 +357,7 @@ void build_usb(SettingsUI *s) {
     SettingsRow r = add_row(s, y, 100, LV_SYMBOL_USB, TR(STR_SET_USB_DEBUG),
                             TR(STR_SET_USB_DEBUG_SUB), NULL, 0, NULL, NULL);
     ui_label_dot(r.title, 260, 34, LV_TEXT_ALIGN_LEFT);
-    ui_label_dot(r.sub, 280, 28, LV_TEXT_ALIGN_LEFT);
+    ui_label_dot(r.sub, SET_SWITCH_TEXT_W, 28, LV_TEXT_ALIGN_LEFT);
 
     s->pg.usb.switch_ = lv_switch_create(r.row);
     lv_obj_set_pos(s->pg.usb.switch_, 384, 26);
@@ -554,6 +554,13 @@ void build_usb_dac(SettingsUI *s) {
                                  usb_dac_latency_cb, s);
 }
 
+#if MUSICOS_FEATURE_POLISH
+static void stat_unit_cb(lv_event_t *e) {
+    int x = 24 + lv_obj_get_width(lv_event_get_target(e)) + 8;
+    lv_obj_set_x(lv_event_get_user_data(e), x < 120 ? 120 : x);
+}
+#endif
+
 static lv_obj_t *stat_card(SettingsUI *s, int y, const char *title,
                            const char *hint, lv_color_t color,
                            lv_obj_t **size_out) {
@@ -570,7 +577,12 @@ static lv_obj_t *stat_card(SettingsUI *s, int y, const char *title,
     lv_obj_t *n = ui_label_new(card, "0", s->fonts->text_xl, color, 24, 38);
     lv_obj_set_width(n, 180);
     lv_obj_t *u = ui_label_new(card, TR(STR_SET_STATS_UNIT_TRACKS), s->fonts->text_base, C_DIM, 120, 70);
+#if MUSICOS_FEATURE_POLISH      /* behind the number, not under its last digit */
+    lv_obj_set_width(n, LV_SIZE_CONTENT);
+    lv_obj_add_event_cb(n, stat_unit_cb, LV_EVENT_SIZE_CHANGED, u);
+#else
     (void)u;
+#endif
     if (hint) {
         lv_obj_t *h = ui_label_new(card, hint, s->fonts->text_base, C_DIM, 208, 46);
         ui_label_dot(h, 200, 28, LV_TEXT_ALIGN_RIGHT);
@@ -663,7 +675,7 @@ void refresh_storage(SettingsUI *s) {
     }
 
     if (s->pg.storage.stats.value) {
-        snprintf(buf, sizeof(buf), TRN(STR_SET_TRACKS_FMT, total), total);
+        snprintf(buf, sizeof(buf), SET_TRACKS(total), total);
         lv_label_set_text(s->pg.storage.stats.value, buf);
     }
     if (s->pg.storage.scan.value) {

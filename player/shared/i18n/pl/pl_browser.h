@@ -17,6 +17,7 @@ I18N_PL(STR_BR_STORAGE, "Storage", "Pamięć")
 
 /* Counts */
 I18N_PL(STR_BR_COUNT_TRACKS_SHORT, "%d", "%d")
+I18N_PL(STR_BR_ROW_TRACKS_FMT, "%d tracks", "%d utw.")
 I18N_PL(STR_BR_COUNT_ALBUMS_SHORT, "%d", "%d")
 I18N_PL(STR_BR_COUNT_ARTISTS_SHORT, "%d", "%d")
 

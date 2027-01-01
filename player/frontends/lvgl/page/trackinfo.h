@@ -18,6 +18,7 @@
 #ifndef PLAYER_PAGE_TRACKINFO_H
 #define PLAYER_PAGE_TRACKINFO_H
 
+#include "shared/platform.h"
 #include "lvgl/lvgl.h"
 #include "frontends/lvgl/ui/ui_library.h"
 #include "frontends/lvgl/ui/ui_fonts.h"
@@ -69,5 +70,12 @@ int track_info_is_open(const TrackInfoSheet *s);
 int track_info_wants_fast_refresh(const TrackInfoSheet *s);
 
 void track_info_destroy(TrackInfoSheet *s);
+
+/* The column of names in the sheet. */
+#if MUSICOS_FEATURE_POLISH
+#define INFO_LABEL_W  120       /* "Wykonawca" */
+#else
+#define INFO_LABEL_W  100
+#endif
 
 #endif /* PLAYER_PAGE_TRACKINFO_H */

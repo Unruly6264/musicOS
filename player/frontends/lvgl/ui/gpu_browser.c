@@ -255,11 +255,17 @@ static void render_row(int index, int slot, int pressed)
         }
         /* No subtitle (artist/album rows) centres the title in the 92 px row,
          * exactly like browser_bind_row() does. */
+#if MUSICOS_FEATURE_POLISH
+        int value_w = browser_value_width(g_fonts->text_base, r.value);
+        int value_x = B_VALUE_RIGHT - value_w, title_w = browser_title_width(value_w), sub_w = title_w;
+#else
+        enum { value_w = 96, value_x = 340, title_w = 216, sub_w = 222 };
+#endif
         vis_text_draw(&tx, g_fonts->text_lg, C_STRONG_RGB, 108, r.sub[0] ? 16 : 29,
-                      216, r.title, LV_TEXT_ALIGN_LEFT);
-        vis_text_draw(&tx, g_fonts->text_base, C_DIM_RGB, 108, 52, 222, r.sub,
+                      title_w, r.title, LV_TEXT_ALIGN_LEFT);
+        vis_text_draw(&tx, g_fonts->text_base, C_DIM_RGB, 108, 52, sub_w, r.sub,
                       LV_TEXT_ALIGN_LEFT);
-        vis_text_draw(&tx, g_fonts->text_base, C_MUTED_RGB, 340, 32, 96, r.value,
+        vis_text_draw(&tx, g_fonts->text_base, C_MUTED_RGB, value_x, 32, value_w, r.value,
                       LV_TEXT_ALIGN_RIGHT);
         if (r.chevron)
             /* browser_bind_row() uses lv_font_montserrat_24 for the chevron. */

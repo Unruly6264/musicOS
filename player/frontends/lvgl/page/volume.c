@@ -14,6 +14,16 @@
 #include "shared/i18n.h"
 #include "shared/log.h"
 #include "shared/platform.h"
+
+#if MUSICOS_FEATURE_POLISH      /* "PRZESTER" is twice as long as "CLIP" */
+#define METER_DB_X   190
+#define METER_LAMP_X 314
+#define SRC_CHIP_X   150        /* behind "Zewnętrzne" */
+#else
+#define METER_DB_X   250
+#define METER_LAMP_X 372
+#define SRC_CHIP_X   90
+#endif
 #include "frontends/lvgl/ui/ui_theme.h"
 #include "frontends/lvgl/ui/ui_widgets.h"
 
@@ -334,13 +344,13 @@ VolumePop *volume_pop_create(lv_obj_t *parent, const UiFonts *fonts,
     lv_obj_set_pos(v->meter_name, 20, 14);
     v->meter_db = ui_label_new_overflow(card, "−∞", fonts->text_lg, C_TEXT_STRONG,
                                         24, 28);
-    lv_obj_set_pos(v->meter_db, 250, 10);
+    lv_obj_set_pos(v->meter_db, METER_DB_X, 10);
     lv_obj_t *unit = ui_label_new_overflow(card, "dBFS", fonts->text_xs,
                                            C_DIM, 13, 16);
-    lv_obj_set_pos(unit, 330, 20);
+    lv_obj_set_pos(unit, METER_DB_X + 80, 20);
     v->lamp = ui_label_new_overflow(card, TR(STR_PAGE_VOL_CLIP), fonts->text_xs, C_DIM,
                                     13, 16);
-    lv_obj_set_pos(v->lamp, 372, 12);
+    lv_obj_set_pos(v->lamp, METER_LAMP_X, 12);
     lv_obj_set_style_bg_color(v->lamp, C_ELEV, 0);
     lv_obj_set_style_bg_opa(v->lamp, LV_OPA_COVER, 0);
     lv_obj_set_style_pad_hor(v->lamp, 8, 0);
@@ -390,7 +400,7 @@ VolumePop *volume_pop_create(lv_obj_t *parent, const UiFonts *fonts,
         v->src_row[s] = row;
         lv_obj_t *chip2 = ui_label_new_overflow(row, "—", fonts->text_xs,
                                                 C_DIM, 13, 16);
-        lv_obj_set_pos(chip2, 90, 18);
+        lv_obj_set_pos(chip2, SRC_CHIP_X, 18);
         v->src_chip[s] = chip2;
         v->src_slider[s] = slider_new(v, row, FADER_DB_MIN, FADER_DB_MAX);
         lv_slider_set_value(v->src_slider[s], q20_to_pos(AUDIO_GAIN_UNITY_Q20 / 2),
@@ -399,7 +409,11 @@ VolumePop *volume_pop_create(lv_obj_t *parent, const UiFonts *fonts,
         lv_obj_add_event_cb(v->src_slider[s], slider_press_cb, LV_EVENT_PRESSED, v);
         v->src_val[s] = ui_label_new_overflow(row, "", fonts->text_md,
                                               C_TEXT_STRONG, 18, 22);
+#if MUSICOS_FEATURE_POLISH      /* "Wyciszone" starts further left */
+        lv_obj_align(v->src_val[s], LV_ALIGN_TOP_RIGHT, -16, 12);
+#else
         lv_obj_set_pos(v->src_val[s], 342, 12);
+#endif
         lv_obj_add_event_cb(row, row_click_cb, LV_EVENT_CLICKED, v);
         ui_set_hidden(row, 1);
     }

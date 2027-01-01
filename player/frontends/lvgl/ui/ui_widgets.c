@@ -114,3 +114,27 @@ lv_obj_t *ui_button(lv_obj_t *parent, int x, int y, int w, int h,
     lv_obj_center(l);
     return btn;
 }
+
+#if MUSICOS_FEATURE_POLISH
+#define ROW_GAP       12
+#define ROW_TITLE_MIN 120
+
+int ui_text_width(const lv_font_t *font, const char *text) {
+    lv_point_t p;
+    lv_text_get_size(&p, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    return p.x;
+}
+
+static void row_share_cb(lv_event_t *e) {
+    lv_obj_t *value = lv_event_get_target(e), *title = lv_event_get_user_data(e);
+    int right = UI_SCREEN_W + lv_obj_get_style_x(value, 0);
+    lv_obj_set_width(title, right - lv_obj_get_width(value) - ROW_GAP - lv_obj_get_style_x(title, 0));
+}
+
+void ui_row_share(lv_obj_t *title, lv_obj_t *value, int right) {
+    lv_obj_add_event_cb(value, row_share_cb, LV_EVENT_SIZE_CHANGED, title);
+    lv_obj_set_style_max_width(value, right - lv_obj_get_style_x(title, 0) - ROW_GAP - ROW_TITLE_MIN, 0);
+    lv_obj_align(value, LV_ALIGN_TOP_RIGHT, right - UI_SCREEN_W, lv_obj_get_style_y(value, 0));
+    lv_obj_set_width(value, LV_SIZE_CONTENT);
+}
+#endif

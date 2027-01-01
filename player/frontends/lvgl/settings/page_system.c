@@ -171,7 +171,7 @@ void build_gpu(SettingsUI *s) {
                             TR(GPU_ROWS[0].title_id),
                             GPU_ROWS[0].sub_id != STR_NONE ? TR(GPU_ROWS[0].sub_id) : NULL,
                             NULL, 0, NULL, NULL);
-    ui_label_dot(r.title, 280, 34, LV_TEXT_ALIGN_LEFT);
+    ui_label_dot(r.title, SET_SWITCH_TEXT_W, 34, LV_TEXT_ALIGN_LEFT);
     ui_label_dot(r.sub, 300, 28, LV_TEXT_ALIGN_LEFT);
     s->pg.display.gpu_master = settings_make_switch(
         s, &r, s->display.hw_accel ? 1 : 0, gpu_switch_cb);
@@ -184,7 +184,7 @@ void build_gpu(SettingsUI *s) {
         int rh = sub ? 96 : 84;
         r = add_row(s, y, rh, GPU_ROWS[i].icon, TR(GPU_ROWS[i].title_id),
                     sub, NULL, 0, NULL, NULL);
-        ui_label_dot(r.title, 280, 34, LV_TEXT_ALIGN_LEFT);
+        ui_label_dot(r.title, SET_SWITCH_TEXT_W, 34, LV_TEXT_ALIGN_LEFT);
         if (r.sub) ui_label_dot(r.sub, 300, 28, LV_TEXT_ALIGN_LEFT);
         lv_obj_t *sw = settings_make_switch(
             s, &r, display_config_get_field(&s->display, i) ? 1 : 0,
@@ -475,7 +475,7 @@ void build_display(SettingsUI *s) {
     SettingsRow theme = add_row(s, y, 104, LV_SYMBOL_IMAGE, TR(STR_SET_DISP_LIGHT_THEME),
                                 TR(STR_SET_DISP_RESTART_SUB),
                                 NULL, 0, NULL, NULL);
-    ui_label_dot(theme.title, 280, 34, LV_TEXT_ALIGN_LEFT);
+    ui_label_dot(theme.title, SET_SWITCH_TEXT_W, 34, LV_TEXT_ALIGN_LEFT);
     ui_label_dot(theme.sub, 300, 28, LV_TEXT_ALIGN_LEFT);
     s->pg.display.theme = settings_make_switch(
         s, &theme, theme_light ? 1 : 0, display_theme_cb);
@@ -487,7 +487,7 @@ void build_display(SettingsUI *s) {
     int font_oem = s->hooks.get_font_oem ? s->hooks.get_font_oem(s->hooks.ctx) : 0;
     SettingsRow font = add_row(s, y, 104, LV_SYMBOL_LIST, TR(STR_SET_DISP_OEM_FONT),
                                TR(STR_SET_DISP_RESTART_SUB), NULL, 0, NULL, NULL);
-    ui_label_dot(font.title, 280, 34, LV_TEXT_ALIGN_LEFT);
+    ui_label_dot(font.title, SET_SWITCH_TEXT_W, 34, LV_TEXT_ALIGN_LEFT);
     ui_label_dot(font.sub, 300, 28, LV_TEXT_ALIGN_LEFT);
     s->pg.display.font = settings_make_switch(
         s, &font, font_oem ? 1 : 0, display_font_oem_cb);
@@ -514,7 +514,7 @@ void build_display(SettingsUI *s) {
     y = add_section(s, y + 12, TR(STR_SET_SEC_VIS));
     SettingsRow r = add_row(s, y, 104, LV_SYMBOL_VIDEO, TR(STR_SET_DISP_VIS_FPS),
                             TR(STR_SET_DISP_VIS_FPS_SUB), NULL, 0, NULL, NULL);
-    ui_label_dot(r.title, 280, 34, LV_TEXT_ALIGN_LEFT);
+    ui_label_dot(r.title, SET_SWITCH_TEXT_W, 34, LV_TEXT_ALIGN_LEFT);
     ui_label_dot(r.sub, 300, 28, LV_TEXT_ALIGN_LEFT);
     s->pg.display.vis_fps = settings_make_switch(
         s, &r, s->power.vis_high_fps ? 1 : 0, display_vis_fps_cb);
@@ -522,7 +522,7 @@ void build_display(SettingsUI *s) {
 
     r = add_row(s, y, 84, LV_SYMBOL_EYE_OPEN, TR(STR_SET_DISP_VIS_AWAKE),
                 NULL, NULL, 0, NULL, NULL);
-    ui_label_dot(r.title, 280, 34, LV_TEXT_ALIGN_LEFT);
+    ui_label_dot(r.title, SET_SWITCH_TEXT_W, 34, LV_TEXT_ALIGN_LEFT);
     s->pg.display.vis_awake = settings_make_switch(
         s, &r, s->power.vis_keep_awake ? 1 : 0, display_vis_awake_cb);
 }
@@ -551,8 +551,8 @@ void build_power(SettingsUI *s) {
     SettingsRow r = add_row(s, y, 104, LV_SYMBOL_PLAY, TR(STR_SET_PWR_COUNT_PLAYING),
                             TR(STR_SET_PWR_COUNT_PLAYING_SUB), NULL, 0,
                             NULL, NULL);
-    ui_label_dot(r.title, 280, 34, LV_TEXT_ALIGN_LEFT);
-    ui_label_dot(r.sub, 280, 28, LV_TEXT_ALIGN_LEFT);
+    ui_label_dot(r.title, SET_SWITCH_TEXT_W, 34, LV_TEXT_ALIGN_LEFT);
+    ui_label_dot(r.sub, SET_SWITCH_TEXT_W, 28, LV_TEXT_ALIGN_LEFT);
     s->pg.power.playback_sw = settings_make_switch(
         s, &r, s->power.playback_counts_as_activity ? 0 : 1,
         power_playback_switch_cb);
@@ -700,7 +700,7 @@ void build_playback(SettingsUI *s) {
     SettingsRow r = add_row(s, y, 116, LV_SYMBOL_PLAY, TR(STR_SET_PLAY_PERSIST),
                             TR(STR_SET_PLAY_PERSIST_SUB), NULL, 0,
                             NULL, NULL);
-    ui_label_dot(r.title, 280, 34, LV_TEXT_ALIGN_LEFT);
+    ui_label_dot(r.title, SET_SWITCH_TEXT_W, 34, LV_TEXT_ALIGN_LEFT);
     ui_label_dot(r.sub, 300, 28, LV_TEXT_ALIGN_LEFT);
     int on = s->hooks.get_persist_playback &&
              s->hooks.get_persist_playback(s->hooks.ctx);

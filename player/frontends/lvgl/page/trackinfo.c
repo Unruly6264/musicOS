@@ -231,13 +231,13 @@ static int add_row(TrackInfoSheet *s, int y, const char *label, const char *valu
     if (label && label[0]) {
         lv_obj_t *l = ui_label_new(host, label, s->fonts->text_base, C_DIM, 24,
                                    row_y + 14);
-        ui_label_dot(l, 100, 28, LV_TEXT_ALIGN_LEFT);
+        ui_label_dot(l, INFO_LABEL_W, 28, LV_TEXT_ALIGN_LEFT);
     }
 
-    int value_w = linkable ? 292 : 324;
+    int value_w = (linkable ? 292 : 324) - (INFO_LABEL_W - 100);
     char vloc[256];
     lv_obj_t *v = ui_label_new(host, i18n_localize(value, vloc, sizeof(vloc)),
-                               s->fonts->text_base, C_TEXT, 132, row_y + 14);
+                               s->fonts->text_base, C_TEXT, INFO_LABEL_W + 32, row_y + 14);
     ui_label_dot(v, value_w, 28, LV_TEXT_ALIGN_LEFT);
     s->last_value_label = v;
 

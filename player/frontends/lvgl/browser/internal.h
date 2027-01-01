@@ -20,6 +20,13 @@
 #include "frontends/lvgl/ui/ui_theme.h"
 #include "frontends/lvgl/ui/ui_widgets.h"
 
+/* The count at the end of a row; "9999 utworów" leaves no room for the title. */
+#if MUSICOS_FEATURE_POLISH
+#define ROW_TRACKS_FMT(n) TR(STR_BR_ROW_TRACKS_FMT)
+#else
+#define ROW_TRACKS_FMT(n) TRN(STR_BR_COUNT_TRACKS, n)
+#endif
+
 #include <ctype.h>
 #include <dirent.h>
 #include <strings.h>

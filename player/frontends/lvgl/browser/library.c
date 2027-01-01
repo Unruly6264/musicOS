@@ -183,7 +183,7 @@ int browser_page_add_shuffle(BrowserUI *b) {
     snprintf(it->icon, sizeof(it->icon), "%s", LV_SYMBOL_SHUFFLE);
     snprintf(it->title, sizeof(it->title), "%s", TR(STR_BR_SHUFFLE));
     it->sub[0] = 0;
-    snprintf(it->value, sizeof(it->value), TRN(STR_BR_COUNT_TRACKS, tracks), tracks);
+    snprintf(it->value, sizeof(it->value), ROW_TRACKS_FMT(tracks), tracks);
     b->item_count++;
     return tracks;
 }
@@ -244,7 +244,7 @@ void build_lib_albums(BrowserUI *b) {
         const char *album_artist = album_artist_name(t);
         int end = album_run_end(b->sort_buf, n, i);
         char album_disp[128];
-        snprintf(val, sizeof(val), TRN(STR_BR_COUNT_TRACKS, end - i), end - i);
+        snprintf(val, sizeof(val), ROW_TRACKS_FMT(end - i), end - i);
         item_add(b, IT_ALBUM, b->sort_buf[i], NULL, album, LV_SYMBOL_DIRECTORY,
                  i18n_localize(album, album_disp, sizeof(album_disp)),
                  album_artist_display(album_artist), val, 1);
@@ -262,7 +262,7 @@ void build_lib_artists(BrowserUI *b) {
     for (int i = 0; i < n; i++) {
         MfArtistInfo a;
         if (!ui_lib_artist_at(i, &a) || !a.name[0]) continue;
-        snprintf(val, sizeof(val), TRN(STR_BR_COUNT_TRACKS, a.track_count), a.track_count);
+        snprintf(val, sizeof(val), ROW_TRACKS_FMT(a.track_count), a.track_count);
         /* "Artist" under every artist row is noise; the count and the icon
          * already say what the row is. */
         char idbuf[16], name_disp[128];
@@ -342,7 +342,7 @@ void build_lib_hires_albums(BrowserUI *b) {
         const char *album_artist = album_artist_name(t);
         int end = album_run_end(b->sort_buf, n, i);
         char album_disp[128];
-        snprintf(val, sizeof(val), TRN(STR_BR_COUNT_TRACKS, end - i), end - i);
+        snprintf(val, sizeof(val), ROW_TRACKS_FMT(end - i), end - i);
         item_add(b, IT_ALBUM, b->sort_buf[i], NULL, album, LV_SYMBOL_DIRECTORY,
                  i18n_localize(album, album_disp, sizeof(album_disp)),
                  album_artist_display(album_artist), val, 1);
@@ -370,7 +370,7 @@ void build_lib_hires_artists(BrowserUI *b) {
                          : track_has_artist(t, a.name))) hits++;
         }
         if (hits <= 0) continue;
-        snprintf(val, sizeof(val), TRN(STR_BR_COUNT_TRACKS, hits), hits);
+        snprintf(val, sizeof(val), ROW_TRACKS_FMT(hits), hits);
         char idbuf[16], name_disp[128];
         snprintf(idbuf, sizeof(idbuf), "%d", ui_lib_artist_id(i));
         item_add(b, IT_ARTIST, 0, NULL, a.name, LV_SYMBOL_DIRECTORY,

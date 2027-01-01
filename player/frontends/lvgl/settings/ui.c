@@ -141,6 +141,7 @@ SettingsRow add_row(SettingsUI *s, int y, int h, const char *icon,
         r.value = ui_label_new(row, value, s->fonts->text_base, C_MUTED,
                             value_x, sub ? title_y + 5 : (h - 24) / 2);
         ui_label_dot(r.value, value_w, 28, LV_TEXT_ALIGN_RIGHT);
+        ui_row_share(r.title, r.value, value_x + value_w);
     }
 
     if (chevron) {

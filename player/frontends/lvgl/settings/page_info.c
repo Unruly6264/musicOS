@@ -413,7 +413,7 @@ void build_advanced(SettingsUI *s) {
     if (touch60_available()) {
         SettingsRow t = add_row(s, y, 108, LV_SYMBOL_EDIT, TR(STR_SET_ADV_TOUCH60),
                                 TR(STR_SET_ADV_TOUCH60_SUB), NULL, 0, NULL, NULL);
-        ui_label_dot(t.title, 280, 34, LV_TEXT_ALIGN_LEFT);
+        ui_label_dot(t.title, SET_SWITCH_TEXT_W, 34, LV_TEXT_ALIGN_LEFT);
         ui_label_dot(t.sub, 300, 28, LV_TEXT_ALIGN_LEFT);
         s->pg.advanced.touch60_switch = settings_make_switch(s, &t, touch60_enabled(),
                                                  touch60_switch_cb);
@@ -480,7 +480,7 @@ void refresh_root(SettingsUI *s) {
     int total = st->internal_tracks + st->sd_tracks;
     char buf[96];
 
-    snprintf(buf, sizeof(buf), TRN(STR_SET_TRACKS_FMT, total), total);
+    snprintf(buf, sizeof(buf), SET_TRACKS(total), total);
     if (s->pg.root.storage.value)
         lv_label_set_text(s->pg.root.storage.value, buf);
     snprintf(buf, sizeof(buf), TR(STR_SET_ROOT_STOR_SUB_FMT),

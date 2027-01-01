@@ -19,6 +19,15 @@
 #include "shared/i18n.h"
 #include "shared/pathcfg.h"
 #include "shared/platform.h"
+
+/* Room for a row's text before its switch at x = 384. */
+#if MUSICOS_FEATURE_POLISH
+#define SET_SWITCH_TEXT_W 300
+#define SET_TRACKS(n) TR(STR_BR_ROW_TRACKS_FMT)     /* the title needs the room */
+#else
+#define SET_SWITCH_TEXT_W 280
+#define SET_TRACKS(n) TRN(STR_SET_TRACKS_FMT, n)
+#endif
 #include "shared/power.h"
 #include "frontends/lvgl/ui/ui_volume_types.h"
 #include "frontends/lvgl/ui/ui_shell.h"

@@ -254,6 +254,13 @@ void browser_bind_row(UiList *l, int slot, int index) {
     ui_set_hidden(r->sub, it->sub[0] == 0);
     ui_label_set_if_changed(r->value, it->value);
     ui_set_hidden(r->value, it->value[0] == 0);
+#if MUSICOS_FEATURE_POLISH
+    int value_w = browser_value_width(b->fonts->text_base, it->value);
+    lv_obj_set_pos(r->value, B_VALUE_RIGHT - value_w, 32);
+    lv_obj_set_width(r->value, value_w);
+    lv_obj_set_width(r->title, browser_title_width(value_w));
+    lv_obj_set_width(r->sub, browser_title_width(value_w));
+#endif
     ui_set_hidden(r->chevron, !it->chevron);
 }
 
@@ -737,7 +744,7 @@ void build_page(BrowserUI *b) {
         for (int i = 0; i < b->m3u_count; i++) {
             M3UEntry *e = &b->m3u[i];
             char count[48];
-            snprintf(count, sizeof(count), TRN(STR_BR_COUNT_TRACKS, e->count), e->count);
+            snprintf(count, sizeof(count), ROW_TRACKS_FMT(e->count), e->count);
             const char *src = music_path_is_sd(e->path)
                                   ? TR(STR_BR_M3U_SD) : TR(STR_BR_M3U_INTERNAL);
             item_add(b, IT_M3U, 0, e->path, NULL, LV_SYMBOL_LIST,

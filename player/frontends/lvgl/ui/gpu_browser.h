@@ -4,6 +4,7 @@
 
 #include "lvgl/lvgl.h"
 #include "frontends/lvgl/ui/ui_fonts.h"
+#include "frontends/lvgl/ui/ui_widgets.h"
 
 typedef enum {
     GPU_ROW_BROWSER = 0,
@@ -61,5 +62,16 @@ int  gpu_browser_active(void);
  * away: stop the scene so its poll re-opens it with fresh names. */
 int  gpu_browser_context_stale(void);
 int  gpu_browser_frame(double now_ms);
+
+#if MUSICOS_FEATURE_POLISH      /* NW-A55: the count takes what it needs, see ui_row_share() */
+#define B_VALUE_RIGHT 436
+static inline int browser_value_width(const lv_font_t *font, const char *text) {
+    int w = *text ? ui_text_width(font, text) : 0;
+    return w > 160 ? 160 : w;
+}
+static inline int browser_title_width(int value_w) {
+    return B_VALUE_RIGHT - 108 - (value_w ? value_w + 8 : 0);
+}
+#endif
 
 #endif /* PLAYER_UI_GPU_BROWSER_H */

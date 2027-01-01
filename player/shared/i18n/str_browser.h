@@ -20,6 +20,9 @@ I18N_ENTRY(STR_BR_STORAGE, "存储", "Storage")
 /* Counts & section headers */
 I18N_ENTRY(STR_BR_COUNT_TRACKS, "%d 首", "%d tracks")
 I18N_ENTRY(STR_BR_COUNT_TRACKS_SHORT, "%d 首", "%d")
+#if MUSICOS_FEATURE_POLISH      /* NW-A55: the count at the end of a row */
+I18N_ENTRY(STR_BR_ROW_TRACKS_FMT, "%d 首", "%d tracks")
+#endif
 I18N_ENTRY(STR_BR_COUNT_ALBUMS_SHORT, "%d 张", "%d")
 I18N_ENTRY(STR_BR_COUNT_ARTISTS_SHORT, "%d 位", "%d")
 I18N_ENTRY(STR_BR_COUNT_FILES, "%d 个文件", "%d files")

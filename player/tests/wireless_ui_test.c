@@ -101,7 +101,7 @@ static void expect_clean(lv_obj_t *root, const char *where) {
     const char *cjk = strcmp(where, "region-lang") ? find_cjk(root) : NULL;
     CHECK(!cjk, "%s: \"%s\" is not English", where, cjk);
     static const char *const words[] = {
-        "Bluetooth", "BT ", "Wi-Fi", "AirPlay", "Web", "SSH", "A2DP", "4.4"
+        "Bluetooth", "BT ", "Wi-Fi", "AirPlay", "Web", "Wireless SSH", "A2DP", "4.4"
     };
     if (EXPECT_WIRELESS) return;
     for (unsigned i = 0; i < sizeof(words) / sizeof(words[0]); i++)

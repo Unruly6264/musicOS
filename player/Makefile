@@ -1724,6 +1724,23 @@ toast-test: $(TOAST_TEST_SRCS) $(HOST_BUILD)/liblvgl.a
 	  $(shell pkg-config --libs freetype2) -lz -lpthread -lm
 	./toast_test $(FONT)
 
+# Every screen of NW-A55 with made-up data: do the texts fit?  Needs the font of
+# the device, so it is not run on GitHub.  ONLY=screen for one of them.
+LAYOUT_TEST_SRCS := tests/layout_test.c tests/layout_check.c tests/layout_data.c tests/layout_hooks.c \
+                    tests/layout_pages.c tests/layout_pages_info.c tests/layout_png.c
+LAYOUT_TEST_INC  := $(addprefix frontends/lvgl/settings/,page_system.c page_storage.c page_info.c \
+                      status.c page_logs.c nvp.c) frontends/lvgl/browser/files.c
+LAYOUT_TEST_OBJS := $(filter-out $(LAYOUT_TEST_INC:%.c=$(HOST_BUILD)/shellui/%.o),$(WIRELESS_UI_TEST_OBJS))
+
+layout-test: $(LAYOUT_TEST_SRCS) $(wildcard tests/layout_*.h) $(LAYOUT_TEST_INC) $(LAYOUT_TEST_OBJS) $(HOST_LIBFRONTEND) $(HOST_LIBWIRE) $(HOST_BUILD)/liblvgl.a
+	$(if $(filter a55,$(DEVICE)),,$(error layout-test: only NW-A55 is checked, use DEVICE=a55))
+	$(HOST_CC) $(HOST_CFLAGS) -DMUSICOS_SPLIT_SHELL $(UI_SCALE_FLAGS) $(HOST_FRONTEND_INCLUDES) -Itests \
+	  -o layout_test $(LAYOUT_TEST_SRCS) $(LAYOUT_TEST_OBJS) \
+	  $(HOST_LIBFRONTEND) $(HOST_LIBWIRE) $(HOST_BUILD)/liblvgl.a \
+	  $(shell pkg-config --libs freetype2) -lz -lpthread -lm
+	$(if $(OUT),rm -rf "$(OUT)" && mkdir -p "$(OUT)")
+	./layout_test "$(FONT)" "$(or $(LANGUAGE),pl_PL)" "$(OUT)" "$(ONLY)"
+
 # The language of a player nobody has configured, once per DEVICE.
 DEFAULT_LANG_TEST_BIN := default_lang_test$(DEVICE_SUFFIX)
 DEFAULT_LANG_TEST_SRCS := tests/default_lang_test.c shared/i18n.c shared/region_config.c \
@@ -1743,7 +1760,7 @@ polish-test: $(POLISH_TEST_SRCS) tests/polish/shared/i18n/pl/pl_all.h $(APP_HEAD
 	  $(PROFILE_FLAGS) -Itests/polish -I. -o polish_test $(POLISH_TEST_SRCS) -lpthread
 	./polish_test
 
-.PHONY: default-lang-test polish-test wireless-ui-test trial-ui-test toast-test
+.PHONY: default-lang-test polish-test wireless-ui-test trial-ui-test toast-test layout-test
 
 FRONTEND_PREFS_TEST_BIN := frontend_prefs_test
 

@@ -12,6 +12,7 @@
 #define PLAYER_UI_WIDGETS_H
 
 #include "lvgl/lvgl.h"
+#include "shared/platform.h"
 
 /* Plain container with every theme style removed: transparent, no border, no
  * padding, not scrollable.  Position and size are applied explicitly. */
@@ -67,5 +68,15 @@ typedef enum {
 lv_obj_t *ui_button(lv_obj_t *parent, int x, int y, int w, int h,
                     const char *text, const lv_font_t *font, UiButtonKind kind,
                     lv_event_cb_t cb, void *user);
+
+#if MUSICOS_FEATURE_POLISH
+/* NW-A55: Polish words are longer, so a row is not split at a fixed place. */
+int ui_text_width(const lv_font_t *font, const char *text);
+/* The value takes what it needs, up to x = `right`; the title gets the rest, and
+ * again whenever the value changes.  Both are in a row as wide as the screen. */
+void ui_row_share(lv_obj_t *title, lv_obj_t *value, int right);
+#else
+static inline void ui_row_share(lv_obj_t *title, lv_obj_t *value, int right) { (void)title; (void)value; (void)right; }
+#endif
 
 #endif /* PLAYER_UI_WIDGETS_H */
