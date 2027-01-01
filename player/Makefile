@@ -457,7 +457,7 @@ FRONTEND_OBJS    := $(patsubst sdk/src/%.c,$(FRONTEND_BUILD)/%.o,$(FRONTEND_SRCS
 FRONTEND_HEADERS := $(wildcard sdk/include/musicos_frontend/*.h) \
                     $(shell find shared/wire -name '*.h')
 HOST_LIBFRONTEND := $(HOST_BUILD)/libmusicos_frontend.a
-# mf__whole(), NW-A55.
+# mf__str_to(), NW-A55.
 SDK_PROFILE := $(filter %_POLISH=1,$(PROFILE_FLAGS))
 FRONTEND_CFLAGS  := $(SAN_FLAGS) -O1 -g -std=c99 -Wall -Wextra -Werror \
                     -pedantic -D_GNU_SOURCE -DMUSICOS_HOST $(SDK_PROFILE) \
@@ -1763,9 +1763,10 @@ canvas-text-test: tests/canvas_text_test.c frontends/lvgl/visualizer/canvas.c $(
 	./canvas_text_test
 
 # Letters with accents in the music library (shared/pl_text.h), NW-A55.
-pl-text-test: tests/pl_text_test.c $(PL_TEXT_SRCS) $(APP_HEADERS)
+pl-text-test: tests/pl_text_test.c $(PL_TEXT_SRCS) $(HOST_LIBFRONTEND) $(HOST_LIBWIRE) $(APP_HEADERS)
 	$(if $(filter a55,$(DEVICE)),,$(error pl-text-test: use DEVICE=a55))
-	$(HOST_CC) -O1 -g -Wall -Wextra -I. -o pl_text_test tests/pl_text_test.c $(PL_TEXT_SRCS) -lunistring
+	$(HOST_CC) -O1 -g -Wall -Wextra $(SDK_PROFILE) -I. -Isdk/include -Ishared/wire/include -o pl_text_test tests/pl_text_test.c \
+	  $(PL_TEXT_SRCS) $(HOST_LIBFRONTEND) $(HOST_LIBWIRE) -lunistring -lpthread -lm
 	./pl_text_test
 	python3 ../scripts/gen-pl-text.py --check
 
@@ -1774,7 +1775,7 @@ PL_LIBRARY_TEST_SRCS := tests/pl_library_test.c frontends/lvgl/ui/ui_library.c f
 pl-library-test: $(PL_LIBRARY_TEST_SRCS) $(HOST_BUILD)/daemon/media/taglib_probe.o $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE) $(APP_HEADERS)
 	$(if $(filter a55,$(DEVICE)),,$(error pl-library-test: use DEVICE=a55))
 	$(HOST_CC) $(HOST_CFLAGS) $(HOST_FRONTEND_INCLUDES) -c tests/pl_library_test.c -o $(HOST_BUILD)/pl_library_test.o
-	$(HOST_CC) $(HOST_CFLAGS) $(HOST_FRONTEND_INCLUDES) -c frontends/lvgl/ui/ui_library.c -o $(HOST_BUILD)/pl_ui_library.o
+	$(HOST_CC) $(HOST_CFLAGS) $(HOST_FRONTEND_INCLUDES) -Dpl_track_ranks=test_ranks -c frontends/lvgl/ui/ui_library.c -o $(HOST_BUILD)/pl_ui_library.o
 	$(HOST_CC) $(HOST_CFLAGS) $(HOST_FRONTEND_INCLUDES) -c frontends/lvgl/browser/files.c -o $(HOST_BUILD)/pl_files.o
 	$(HOST_CC) $(HOST_CFLAGS) $(HOST_FRONTEND_INCLUDES) -c frontends/lvgl/browser/m3u.c -o $(HOST_BUILD)/pl_m3u.o
 	$(HOST_CXX) -o pl_library_test $(HOST_BUILD)/pl_library_test.o $(HOST_BUILD)/pl_ui_library.o \

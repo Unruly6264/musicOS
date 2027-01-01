@@ -2747,6 +2747,168 @@ in_file("scripts/a55-qemu.py", "qemu", mistakes=[
            '"qemu: no errors in the short test" if a.short else f"qemu: {v.bad} errors" if v.bad else WORKS'),
 ])
 
+# --- accents in the music library
+
+in_file("player/shared/pl_text.c", "accents", mistakes=[
+    mistake("accents: overlong two-byte lead accepted", "p[0] >= 0xC2 && p[0] < 0xE0 ? 2", "p[0] >= 0xC0 && p[0] < 0xE0 ? 2"),
+    mistake("accents: four-byte leads unknown", "p[0] >= 0xF0 && p[0] < 0xF5 ? 4 : 1", "1"),
+    mistake("accents: lead bytes above F4 accepted", "p[0] < 0xF5 ? 4 : 1", "p[0] <= 0xFF ? 4 : 1"),
+    mistake("accents: cut character read as not UTF-8", "if (!p[i]) return 0;", "if (!p[i]) { *cp = 0; return 1; }"),
+    mistake("accents: continuation byte not checked", "        if ((p[i] & 0xC0) != 0x80) { *cp = 0; return 1; }\n", ""),
+    mistake("accents: one byte encoded up to 0x80", "if (cp < 0x80) { out[0]", "if (cp <= 0x80) { out[0]", same="U+0080 has no accents to join"),
+    mistake("accents: 0x800 encoded in two bytes", "if (cp < 0x800) {", "if (cp <= 0x800) {", same="U+0800 has no accents to join"),
+    mistake("accents: no combining marks", "return (cp >= 0x300 && cp < 0x370) || cp == 0x3099 || cp == 0x309A;", "return cp == 0x3099 || cp == 0x309A;"),
+    mistake("accents: no kana marks", " || cp == 0x3099 || cp == 0x309A;", ";"),
+    mistake("accents: all marks of one class", "return cp < 0x370 ? k_class[cp - 0x300] : 8;", "return 8;"),
+    mistake("accents: kana marks of class 0", "k_class[cp - 0x300] : 8;", "k_class[cp - 0x300] : 0;"),
+    mistake("accents: same class does not block", "last < class ? join", "last <= class ? join"),
+    mistake("accents: nothing blocks", "unsigned one = last < class ? join(cp, mark) : 0;", "unsigned one = join(cp, mark);"),
+    mistake("accents: class 0 does not block", "last = class ? class : 255;", "last = class;"),
+    mistake("accents: binary search ignores the mark", " || (p[0] == base && p[1] < mark)) lo", ") lo"),
+    mistake("accents: pair with another mark taken", " && k_pairs[lo][1] == mark\n", "\n"),
+    mistake("accents: pair of another letter taken", "k_pairs[lo][0] == base && k_pairs", "k_pairs"),
+    mistake("accents: no room for the ending zero", "if (*n + (size_t)len >= cap) return 0;", "if (*n + (size_t)len > cap) return 0;"),
+    mistake("accents: only one mark per letter", "#define MARKS 16", "#define MARKS 1"),
+    mistake("accents: compose goes on after a letter that does not fit", "if (!put(out, cap, &n, letter, len)) break;", "if (!put(out, cap, &n, letter, len)) continue;"),
+    mistake("accents: compose goes on after a mark that does not fit", "        if (k < count) break;\n", ""),
+    mistake("accents: marks that did not join are lost", "while (k < count && put(", "while (0 && put("),
+    mistake("accents: name keeps the folders", "base = base ? base + 1 : path;", "base = path;"),
+    mistake("accents: name with a dot in a folder", "const char *dot = strrchr(base, '.');", "const char *dot = strchr(base, '.');"),
+    mistake("accents: any ending is cut", "(ext && strcasecmp(dot, ext))", "0"),
+    mistake("accents: ending compared with case", "strcasecmp(dot, ext)", "strcmp(dot, ext)"),
+    mistake("accents: name cut before the ending goes", "    pl_compose(out, cap, whole);\n}", "    pl_compose(out, cap, base);\n}"),
+    mistake("accents: small letters not known in keys", "unsigned low = cp | 0x20;", "unsigned low = cp;"),
+    mistake("accents: signs after z among letters", "(cp > 'z' ? cp + 9 : cp)", "cp"),
+    mistake("accents: bytes not UTF-8 at the start", "out[0] = 0xC1; return 1;", "out[0] = 1; return 1;"),
+    mistake("accents: marks count in keys", "        if (is_mark(cp)) continue;\n", ""),
+    mistake("accents: letters with two places not known", "if (c >= 0xF0) { memcpy(out, k_two[c - 0xF0], 2); return 2; }", "if (c >= 0xF0) c = 0;"),
+    mistake("accents: only the first place of two", "memcpy(out, k_two[c - 0xF0], 2); return 2;", "memcpy(out, k_two[c - 0xF0], 1); return 1;"),
+    mistake("accents: no letters from 1E00", "cp >= 0x1E00 && cp < 0x1F00 ? k_latin_more[cp - 0x1E00] : 0;", "0;"),
+    mistake("accents: equal keys stay equal", "return na ? 1 : nb ? -1 : strcmp(a, b);", "return na ? 1 : nb ? -1 : 0;"),
+    mistake("accents: the longer text first", "return na ? 1 : nb ? -1 : strcmp(a, b);", "return na ? -1 : nb ? 1 : strcmp(a, b);"),
+])
+
+in_file("player/shared/pl_order.c", "accents", mistakes=[
+    mistake("accents: artist token is a name", '"@i18n:UNKNOWN_ARTIST", ', ""),
+    mistake("accents: album token is a name", '"@i18n:UNKNOWN_ALBUM", ', ""),
+    mistake("accents: scanner's unknown artist is a name", '"Unknown Artist", ', ""),
+    mistake("accents: scanner's unknown album is a name", ', "Unknown Album",', ","),
+    mistake("accents: empty tag is a name", "if (!s || !s[0]) return NULL;", "if (!s) return NULL;"),
+    mistake("accents: artist before album artist", "t->album_artist && t->album_artist[0] ? t->album_artist : t->artist", "t->artist && t->artist[0] ? t->artist : t->album_artist"),
+    mistake("accents: always the path, no title", "return t->title && t->title[0] ? t->title : t->path;", "return t->path;"),
+    mistake("accents: empty title is a title", "t->title && t->title[0] ? t->title", "t->title ? t->title"),
+    mistake("accents: disc 0 before disc 1", "int da = disc_a > 0 ? disc_a : 1, db = disc_b > 0 ? disc_b : 1;", "int da = disc_a, db = disc_b;"),
+    mistake("accents: track 0 first", "int ta = track_a > 0 ? track_a : INT_MAX, tb = track_b > 0 ? track_b : INT_MAX;", "int ta = track_a, tb = track_b;"),
+    mistake("accents: unknown first", "return a ? -1 : b ? 1 : 0;\n    return pl_compare", "return a ? 1 : b ? -1 : 0;\n    return pl_compare"),
+    mistake("accents: compare without artist", "int r = known_cmp(who(a), who(b));", "int r = 0;"),
+    mistake("accents: compare without album", "if (!r) r = known_cmp(known(a->album), known(b->album));", ""),
+    mistake("accents: compare without numbers", "if (!r) r = numbers_cmp(a->disc, a->track, b->disc, b->track);\n    if (!r) r = pl_compare", "if (!r) r = pl_compare"),
+    mistake("accents: compare without title", "if (!r) r = pl_compare(what(a), what(b));", ""),
+    mistake("accents: compare without path", "return r ? r : strcmp(a->path, b->path);", "return r;"),
+    mistake("accents: equal keys of names are equal", "return r ? r : strcmp(a->text, b->text);", "return r;"),
+    mistake("accents: unknown first in sorts", "return a->text ? -1 : b->text ? 1 : 0;", "return a->text ? 1 : b->text ? -1 : 0;"),
+    mistake("accents: ranks without artist", "int r = keyed_cmp(&a->who, &b->who);", "int r = 0;"),
+    mistake("accents: ranks without album", "if (!r) r = keyed_cmp(&a->album, &b->album);", ""),
+    mistake("accents: ranks without numbers", "if (!r) r = numbers_cmp(a->disc, a->track, b->disc, b->track);\n    if (!r) r = keyed_cmp", "if (!r) r = keyed_cmp"),
+    mistake("accents: ranks without title", "if (!r) r = keyed_cmp(&a->what, &b->what);", ""),
+    mistake("accents: ranks without path", "if (!r) r = strcmp(a->path, b->path);\n", ""),
+    mistake("accents: unknown words of paths dropped", "paths ? text : known(text)", "known(text)"),
+    mistake("accents: names not checked for unknown", "paths ? text : known(text)", "text"),
+    mistake("accents: slash of a path is a sign", "if (*p == '/') *p = 1;", "if (*p == '/') *p = '/';"),
+    mistake("accents: slash of a name is a folder", "char *p = key; paths && p < at", "char *p = key; p < at"),
+    mistake("accents: names sorted as paths", "return sorted(n, get, ctx, 0);", "return sorted(n, get, ctx, 1);"),
+    mistake("accents: paths sorted as names", "return sorted(n, get, ctx, 1);", "return sorted(n, get, ctx, 0);"),
+    mistake("accents: dot-dot kept", "if (len == 2 && p[0] == '.' && p[1] == '.') {", "if (0) {"),
+    mistake("accents: dot kept", "len && !(len == 1 && p[0] == '.')", "len"),
+    mistake("accents: double slash kept", "} else if (len && !(", "} else if (!("),
+    mistake("accents: root eaten by dot-dot", "int root = path[0] == '/';", "int root = 0;", same="of both paths alike"),
+    mistake("accents: file name is the whole path", "r->name = hash(slash ? slash + 1 : text);", "r->name = hash(text);"),
+    mistake("accents: paths compared as written", "    pl_compose(text, size, text);\n    r->composed", "    r->composed"),
+    mistake("accents: paths added after a question", "if (!p || !path || p->sorted) return -1;", "if (!p || !path) return -1;"),
+    mistake("accents: equal paths in any order", "return a->order - b->order;", "return b->order - a->order;"),
+    mistake("accents: same bytes not preferred", "r->bytes == want.bytes ? 2 :", "r->bytes == want.bytes ? 0 :"),
+    mistake("accents: same file name not preferred", "r->name == want.name ? 1 : 0;", "0;"),
+    mistake("accents: the last of equal candidates", "if (now > points)", "if (now >= points)"),
+    mistake("accents: every find is exact", "*exact = points == 2;", "*exact = best != NULL;"),
+    mistake("accents: search starts at the first path", "if (p->rows[mid].composed < want.composed) lo = mid + 1;\n        else hi = mid;", "hi = mid;"),
+    mistake("accents: a missing file is not stood for", "if (stat(line_path, &line) != 0) return 1;", "if (stat(line_path, &line) != 0) return 0;"),
+    mistake("accents: any file stands for another", "return stat(track_path, &track) == 0 && line.st_dev == track.st_dev &&\n           line.st_ino == track.st_ino;", "return stat(track_path, &track) == 0;"),
+])
+
+in_file("player/daemon/library/spelling.c", "accents", mistakes=[
+    mistake("accents: playlists in byte order", "return pl_compare(x, y);", "return strcmp(x, y);"),
+    mistake("accents: negative id looked up", "    if (id < 0) return -1;\n", "", same="no track has it"),
+    mistake("accents: another file taken for the line", "ok = sqlite3_step(st) == SQLITE_ROW &&\n             pl_stands_for((const char *)sqlite3_column_text(st, 0), line_path);", "ok = sqlite3_step(st) == SQLITE_ROW;"),
+    mistake("accents: other spelling never found", "return ok ? id : -1;", "return -1;"),
+])
+
+in_file("player/frontends/lvgl/browser/m3u.c", "accents", mistakes=[
+    mistake("accents: playlist name as on the card", "pl_name(e->name, sizeof(e->name), path, NULL);", 'snprintf(e->name, sizeof(e->name), "%s", ui_base_name(path));'),
+    mistake("accents: playlist files in byte order", "#define NAME_CMP pl_compare", "#define NAME_CMP strcmp"),
+    mistake("accents: unresolved path not asked", "    if (!exact) idx = pl_paths_find(paths, candidate, &exact);\n", ""),
+    mistake("accents: line matched without exact", "idx >= 0 && (exact || pl_stands_for", "idx >= 0 && (pl_stands_for", same="the same file stands for itself"),
+    mistake("accents: line takes another file", "(exact || pl_stands_for(ui_lib_borrow(idx)->path, candidate))", "1"),
+    mistake("accents: line without a track accepted", "return idx >= 0 && (exact", "return (exact", same="-1 is the answer of both branches"),
+])
+
+in_file("player/frontends/lvgl/browser/files.c", "accents", mistakes=[
+    mistake("accents: files in byte order of English", "int r = pl_compare(x->shown ? x->shown : x->name, y->shown ? y->shown : y->name);", "int r = strcasecmp(x->name, y->name);"),
+    mistake("accents: files compared by name on the card", "x->shown ? x->shown : x->name, y->shown ? y->shown : y->name", "x->name, y->name"),
+    mistake("accents: no tie break of files", "    return strcmp(x->name, y->name);\n", "    return 0;\n"),
+    mistake("accents: shown name not composed", "if (s) pl_compose(s, size, text);", "if (s) memcpy(s, text, size);"),
+    mistake("accents: folder queue in the order found", "idx[i] = was[order[i]];", "idx[i] = was[i];"),
+    mistake("accents: folder queue sorted as names", "pl_sorted_paths(n, shown_at, paths)", "pl_sorted_names(n, shown_at, paths)"),
+    mistake("accents: no shown names", "ents[n].shown = shown_copy(de->d_name);", "ents[n].shown = NULL;"),
+    mistake("accents: row shows the name on the card", "UI_SHOWN(ents[i].name),", "ents[i].name,"),
+])
+
+in_file("player/frontends/lvgl/ui/ui_library.c", "accents", mistakes=[
+    mistake("accents: order kept for another copy", "g_order.first == first && ", ""),
+    mistake("accents: order kept for another generation", "g_order.generation == generation &&", ""),
+    mistake("accents: order kept for another count", "g_order.count == n && ", ""),
+    mistake("accents: order kept for other artists", " && g_order.artist_count == artists) return;", ") return;"),
+    mistake("accents: ranks reversed", "g_order.ranks[ia] < g_order.ranks[ib] ? -1 : 1;", "g_order.ranks[ia] < g_order.ranks[ib] ? 1 : -1;"),
+    mistake("accents: artists in the daemon's order", "idx = g_order.artists[idx];", "idx = idx;"),
+    mistake("accents: artists sorted as paths", "pl_sorted_names(n, artist_at, names)", "pl_sorted_paths(n, artist_at, names)"),
+    mistake("accents: screen ignores the album artist", "t->album_artist, t->artist, t->album", "NULL, t->artist, t->album"),
+    mistake("accents: screen ignores the artist", "t->album_artist, t->artist, t->album", "t->album_artist, NULL, t->album"),
+    mistake("accents: screen ignores the disc", "(int)t->disc_no, (int)t->track_no", "0, (int)t->track_no"),
+    mistake("accents: screen ignores the track number", "(int)t->disc_no, (int)t->track_no", "(int)t->disc_no, 0"),
+    mistake("accents: without memory no order", "return pl_track_cmp(&a, &b);", "return ia < ib ? -1 : 1;"),
+])
+
+in_file("player/sdk/src/mf_types.c", "accents", mistakes=[
+    mistake("accents: cut text without an end", "    memset(out + cap - end, 0, end);", "    (void)end;"),
+    mistake("accents: at most two bytes of a cut character", "tail < 3 && tail < n", "tail < 2 && tail < n", same="three are only a whole one"),
+    mistake("accents: four-byte character of three", "lead >= 0xF0 ? 3 :", "lead >= 0xF0 ? 2 :"),
+    mistake("accents: three-byte character of two", "lead >= 0xE0 ? 2 :", "lead >= 0xE0 ? 1 :"),
+    mistake("accents: two-byte character of one", "lead >= 0xC0 ? 1 : 0;", "0;"),
+    mistake("accents: whole character cut off", "if (tail < want)", "if (tail <= want)"),
+])
+
+in_file("player/sdk/src/mf_view.c", "accents", mistakes=[
+    mistake("accents: cut text stays broken", "return mf__str_to(v, out, cap) == 1;", "return json_str_to(v, out, cap) == 1;"),
+])
+
+in_file("player/daemon/library/library.c", "accents", mistakes=[
+    mistake("accents: title from the file name as on the card", "pl_name(out, outsz, path, NULL);", 'snprintf(out, outsz, "%s", strrchr(path, \'/\') ? strrchr(path, \'/\') + 1 : path);'),
+    mistake("accents: daemon artists in English order", "int c = pl_compare(x->name, y->name);", "int c = strcasecmp(x->name, y->name);"),
+])
+
+in_file("player/daemon/library/store.c", "accents", mistakes=[
+    mistake("accents: playlist line only as written", "IF_POLISH(if (track_id < 0) track_id = playlist_other_spelling(db, &other, candidate);)", "IF_POLISH((void)other;)"),
+    mistake("accents: playlists ordered without Polish letters", 'COLLATE " PLAYLIST_ORDER "', "COLLATE NOCASE"),
+    mistake("accents: daemon playlist name as on the card", "IF_POLISH(pl_compose(name, sizeof(name), name);)", ""),
+])
+
+in_file("player/daemon/media/media.c", "accents", mistakes=[
+    mistake("accents: ffmpeg tags as written", "pl_compose(dst, cap, e->value);", 'snprintf(dst, cap, "%s", e->value);'),
+])
+
+in_file("player/daemon/media/taglib_probe.cpp", "accents", mistakes=[
+    mistake("accents: taglib tags as written", "#define COPY_TAG(dst, cap, s) pl_compose(dst, cap, s)", '#define COPY_TAG(dst, cap, s) std::snprintf(dst, cap, "%s", s)'),
+])
+
 # --short, for CI: something of every kind of test, together a few minutes.
 SHORT = """
 initramfs/root-a55/init: any boot_mode is a normal start

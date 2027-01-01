@@ -31,7 +31,8 @@ static MfTrackInfo *g_rows;
 static MfArtistInfo g_artists[64];
 static int g_rows_n, g_artists_n, g_indexed = 1;
 
-uint32_t mf_lib_generation(const MfClient *c) { (void)c; return library_generation(); }
+static uint32_t g_newer;
+uint32_t mf_lib_generation(const MfClient *c) { (void)c; return library_generation() + g_newer; }
 int64_t mf_lib_track_count(const MfClient *c) { (void)c; return g_rows_n; }
 int64_t mf_lib_visible_count(const MfClient *c) { (void)c; return g_rows_n; }
 bool mf_lib_scanning(const MfClient *c) { (void)c; return false; }
@@ -161,6 +162,68 @@ static const char *title_of(int id) { int i = library_find_id(id); return i < 0 
 
 static int ids_of(const char *m3u, int *ids) { return library_playlist_track_ids(m3u, ids, 32); }
 
+/* ui_library.c is built with -Dpl_track_ranks=test_ranks. */
+static int g_no_memory;
+int *test_ranks(int n, void (*get)(void *ctx, int i, PlTrack *out), void *ctx) {
+    return g_no_memory ? NULL : pl_track_ranks(n, get, ctx);
+}
+
+/* The shell against the tracks and artists it has right now. */
+static int in_order(void) {
+    for (int i = 0; i < g_rows_n; i++) for (int j = 0; j < g_rows_n; j++) {
+        const MfTrackInfo *a = &g_rows[i], *b = &g_rows[j];
+        PlTrack x = { a->album_artist, a->artist, a->album, a->title, a->path, (int)a->disc_no, (int)a->track_no };
+        PlTrack y = { b->album_artist, b->artist, b->album, b->title, b->path, (int)b->disc_no, (int)b->track_no };
+        int want = pl_track_cmp(&x, &y), got = ui_lib_index_cmp(i, j);
+        if ((want > 0) != (got > 0) || (want < 0) != (got < 0)) return 0;
+    }
+    return 1;
+}
+static int artists_in_order(void) {
+    MfArtistInfo a = { .name = "" }, b = { .name = "" };
+    for (int i = 1; i < g_artists_n - 1; i++) {                       /* the last one is the unknown */
+        ui_lib_artist_at(i - 1, &a);
+        ui_lib_artist_at(i, &b);
+        if (pl_compare(a.name, b.name) >= 0) return 0;
+    }
+    return 1;
+}
+static void swap_rows(int a, int b) { MfTrackInfo t = g_rows[a]; g_rows[a] = g_rows[b]; g_rows[b] = t; }
+
+/* Each sign of a new library alone makes the shell sort again. */
+static void sorted_again(void) {
+    for (int i = 0; i < g_rows_n; i++) {                               /* one album, many of everything */
+        MfTrackInfo *t = &g_rows[i];
+        snprintf(t->album, sizeof(t->album), "Jeden");
+        snprintf(t->artist, sizeof(t->artist), "Gość %d", i % 4);
+        snprintf(t->album_artist, sizeof(t->album_artist), "%s", i % 3 ? "Zespół" : "");
+        t->disc_no = 1 + i % 2;
+        t->track_no = i * 7 % 5;
+    }
+    g_newer++;
+    CHECK(in_order(), "album artist, disc and number");
+    swap_rows(0, g_rows_n - 1);
+    g_newer++;
+    CHECK(in_order(), "another generation");
+    MfTrackInfo *was = g_rows;
+    g_rows = calloc((size_t)g_rows_n + 1, sizeof(*g_rows));
+    for (int i = 0; i < g_rows_n; i++) g_rows[i] = was[g_rows_n - 1 - i];
+    CHECK(in_order(), "another copy");
+    free(was);
+    swap_rows(0, g_rows_n - 2);
+    g_rows_n--;
+    CHECK(in_order(), "another count");
+    CHECK(artists_in_order(), "artists");
+    for (int i = 0; i + 1 < g_artists_n; i++) snprintf(g_artists[i].name, sizeof(g_artists[i].name), "%c", 'a' + i * 5 % 17);
+    g_artists_n--;
+    CHECK(artists_in_order(), "other artists");
+    g_no_memory = 1;
+    g_newer++;
+    CHECK(in_order(), "without memory");
+    g_no_memory = 0;
+    g_newer++;
+}
+
 #define TRACKS 13            /* before "Two files with one name" */
 
 int main(void) {
@@ -205,7 +268,7 @@ int main(void) {
     CHECK(t && !strcmp(t->title, "Świt") && !strcmp(t->album, "Żal") && !strcmp(t->artist, "Żółć") &&
           !strcmp(t->album_artist, "Żółć"), "tags: %s", t ? t->title : "no track");
     CHECK(t && access(t->path, R_OK) == 0, "the path opens");
-    int no_tag = -1;
+    int no_tag = -1, n;
     for (i = 0; i < library_count(); i++) if (strstr(library_get(i)->path, "Bez tagu")) no_tag = i;
     CHECK(no_tag >= 0 && !strcmp(library_get(no_tag)->title, "Źródło"), "title of a file without one");
 
@@ -218,13 +281,19 @@ int main(void) {
         ui_lib_artist_at(i, &a);
         CHECK(!strcmp(a.name, artists[i]), "artist %d of the shell: \"%s\"", i, a.name);
     }
+    for (i = 0, n = 0; i < library_artist_count(); i++) {
+        if (!strcmp(library_artist_name(i), "Unknown Artist") || n == 11) continue;
+        CHECK(!strcmp(library_artist_name(i), artists[n]), "artist %d of the daemon: \"%s\"", i, library_artist_name(i));
+        n++;
+    }
+    CHECK(n == 11, "%d artists of the daemon", n);
     int by_daemon[TRACKS], by_shell[TRACKS];
     for (i = 0; i < TRACKS; i++) by_daemon[i] = by_shell[i] = TRACKS - 1 - i;
     qsort(by_daemon, TRACKS, sizeof(int), cmp_daemon);
     qsort(by_shell, TRACKS, sizeof(int), cmp_shell);
     CHECK(!memcmp(by_daemon, by_shell, sizeof(by_shell)), "the shell and the daemon sort in two ways");
-    static const char *const in_order[] = { "g", "j", "i", "d", "c", "h", "e", "a", "f", "Łąka", "Świt", "b", "Źródło" };
-    for (i = 0; i < TRACKS; i++) CHECK(!strcmp(library_get(by_shell[i])->title, in_order[i]), "track %d: \"%s\"", i, library_get(by_shell[i])->title);
+    static const char *const titles[] = { "g", "j", "i", "d", "c", "h", "e", "a", "f", "Łąka", "Świt", "b", "Źródło" };
+    for (i = 0; i < TRACKS; i++) CHECK(!strcmp(library_get(by_shell[i])->title, titles[i]), "track %d: \"%s\"", i, library_get(by_shell[i])->title);
     /* The page of artists and the list of tracks: artists in one order. */
     int place = -1;
     for (i = 0; i < ui_lib_artist_count(); i++) {
@@ -246,7 +315,7 @@ int main(void) {
     }
     library_playlist_get(3, &pl);
     CHECK(access(pl.path, R_OK) == 0, "the playlist opens");
-    int n = ids_of(pl.path, ids);
+    n = ids_of(pl.path, ids);
     static const char *const lines[] = { "Świt", "Łąka", "Źródło", "a" };
     CHECK(n == 4, "%d lines found", n);
     for (i = 0; i < n && i < 4; i++) CHECK(!strcmp(title_of(ids[i]), lines[i]), "line %d: \"%s\"", i, title_of(ids[i]));
@@ -257,7 +326,19 @@ int main(void) {
     ui.m3u_count = 0;
     scan_m3u_dir(&ui, g_root, 0);
     m3u_sort(&ui);
-    CHECK(ui.m3u_count == 6 && !strcmp(ui.m3u[3].name, "Ćwiczenia") && !strcmp(ui.m3u[5].name, "Żuk"), "playlists of the shell");
+    CHECK(ui.m3u_count == 6, "%d playlists of the shell", ui.m3u_count);
+    for (i = 0; i < 6; i++) CHECK(!strcmp(ui.m3u[i].name, sorted[i]), "playlist %d of the shell: \"%s\"", i, ui.m3u[i].name);
+
+    /* A track the library knows by the path of a link. */
+    CHECK(symlink("x", at("link")) == 0, "link");
+    f = fopen(at("link.m3u"), "w");
+    fputs("link/b.wav\n", f);
+    fclose(f);
+    i = library_find_path(at("x/b.wav"));
+    snprintf(g_rows[i].path, sizeof(g_rows[i].path), "%s", at("link/b.wav"));
+    CHECK(m3u_load(&ui, at("link.m3u"), from_file, 32) == 1 && from_file[0] == i, "a line through a link");
+    unlink(at("link"));
+    unlink(at("link.m3u"));
 
     /* The page of a folder: letters composed, paths that open. */
     snprintf(ui.page.arg, sizeof(ui.page.arg), "%s", at("Łona/Żal"));
@@ -265,6 +346,28 @@ int main(void) {
     build_files_dir(&ui);
     CHECK(g_items >= 1 && strstr("1 Świt.wav 2 Łąka.wav", g_titles[0]), "row: \"%s\"", g_titles[0]);
     for (i = 0; i < g_items; i++) CHECK(access(g_args[i], R_OK) == 0, "row %d does not open", i);
+
+    /* Its order is that of the letters shown, not of the bytes on the card. */
+    wav(at(nfd("litery/Żaba.wav")), "", "", "", "");
+    wav(at("litery/Zz.wav"), "", "", "", "");
+    wav(at(nfd("litery/ąb.wav")), "", "", "", "");
+    wav(at("litery/az.wav"), "", "", "", "");
+    g_items = 0;
+    snprintf(ui.page.arg, sizeof(ui.page.arg), "%s", at("litery"));
+    build_files_dir(&ui);
+    static const char *const letters[] = { "az.wav", "ąb.wav", "Zz.wav", "Żaba.wav" };
+    CHECK(g_items == 4, "%d rows", g_items);
+    for (i = 0; i < 4; i++) CHECK(!strcmp(g_titles[i], letters[i]), "row %d: \"%s\"", i, g_titles[i]);
+
+    /* A folder plays one subfolder after the other. */
+    wav(at("f/Album 2/a.wav"), "", "", "", "");
+    wav(at("f/Album/b.wav"), "", "", "", "");
+    scan();
+    int queue[2] = { library_find_path(at("f/Album 2/a.wav")), library_find_path(at("f/Album/b.wav")) }, second = queue[1];
+    folder_order(queue, 2);
+    CHECK(second >= 0 && queue[0] == second, "\"Album 2\" plays before \"Album\"");
+    sorted_again();
+    shell_sync();
 
     /* Two files with one name. */
     wav(at("dwa/Ż.wav"), "złożony", "x", "y", "");

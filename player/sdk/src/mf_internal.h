@@ -290,12 +290,10 @@ uint32_t mf__now(MfClient *mf);
 void mf__seterr(MfClient *mf, MfError code, const char *msg);
 void mf__seterrno(MfClient *mf, MfError code, int os_errno, const char *msg);
 bool mf__json_str(const JsonVal *v, char *out, size_t cap);
-/* A text that did not fit loses the character it was cut in (NW-A55). */
-#if MUSICOS_FEATURE_POLISH
-bool mf__whole(char *out, size_t cap);
-#define MF__WHOLE(out, cap) mf__whole(out, cap)
+#if MUSICOS_FEATURE_POLISH      /* NW-A55: a text that is cut ends after a whole character */
+int mf__str_to(const JsonVal *v, char *out, size_t cap);
 #else
-#define MF__WHOLE(out, cap) true
+#define mf__str_to json_str_to
 #endif
 bool mf__parse_commit_json(const JsonVal *sg, MfCommitPoint *out);
 bool mf__commit_equal(const MfCommitPoint *a, const MfCommitPoint *b);

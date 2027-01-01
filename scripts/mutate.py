@@ -58,7 +58,7 @@ MAKE = "gmake" if shutil.which("gmake") else "make"
 # "noticed": a test must say what is wrong.
 LIMIT = {"sh": 1200, "trial": 1200, "build": 450, "profile": 240, "table": 600, "menu": 300, "ums": 120,
          "state": 120, "storage": 120, "guard": 300, "out": 180, "audio": 400, "source": 120, "pages": 300, "classic": 60, "jack": 60, "font": 300, "letters": 60, "rpc": 400, "ui": 300, "daemon": 300, "launcher": 300,
-         "strings": 120, "polish": 120, "language": 120, "toast": 60,
+         "strings": 120, "polish": 120, "language": 120, "toast": 60, "accents": 120,
          "image": 200, "kernel": 120, "base": 240, "ciimage": 200, "complete": 120,
          "qemu": 600, "ext4": 60, "mistakes": 300}
 PLAYER = ("state", "storage", "pages", "toast", "rpc", "ui", "daemon", "launcher")
@@ -69,7 +69,7 @@ FINISHED = {"sh": "boot-fallback-test, a55", "trial": "boot-fallback-test, a55",
             "image": "image-guard-test: ", "kernel": "kernel-310-check-test: ", "base": "a55-ci-base-test: ",
             "ciimage": "a55-ci-image-test: ", "complete": "a55-image-check-test: ",
             "qemu": "a55-qemu-test: ", "ext4": "ext4-options-test: ",
-            "mistakes": "a55-mistakes-test: ", "strings": "i18n-check-test: ", "polish": "polish_test: ", "toast": "toast_test: ",
+            "mistakes": "a55-mistakes-test: ", "strings": "i18n-check-test: ", "polish": "polish_test: ", "toast": "toast_test: ", "accents": "-test: ",
             "language": "default_lang_test: "}
 NOTICED, WRONG, MISSED, SLOW, BROKEN, SKIPPED = "noticed", "wrong cases", "NOT NOTICED", "TIME LIMIT", "NO RESULT", "not done"
 
@@ -139,6 +139,8 @@ def commands(kind, cases):
         "language": [(fake + ["default-lang-test"], ".", {})],
         "pages": [(player + ["wireless-ui-test"], ".", {})],
         "toast": [(player + ["toast-test"], ".", {})],
+        # Linux: a Mac has no two files with one name.
+        "accents": [(player + ["pl-text-test"], ".", {}), (player + ["pl-library-test"], ".", {})],
         "classic": [(fake + ["classic-settings-test"], ".", {})],
         "jack": [(fake + ["jack-test"], ".", {})],
         "rpc": [(player + ["rpc-test"], ".", {})],     # Linux: not all of it passes on a Mac

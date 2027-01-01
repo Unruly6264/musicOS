@@ -1,6 +1,7 @@
 /* pl_text_test.c - NW-A55: composing, comparing, the order of tracks and paths
- * written the other way (shared/pl_text.h). */
+ * written the other way (shared/pl_text.h); and texts cut by the SDK. */
 #include "shared/pl_text.h"
+#include "sdk/src/mf_internal.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -82,6 +83,10 @@ static void composing(void) {
     char raw[16];
     pl_compose(raw, sizeof(raw), "\xb3\xf3z");            /* CP1250: kept as it is */
     CHECK(!strcmp(raw, "\xb3\xf3z"), "bytes that are not UTF-8");
+    pl_compose(raw, sizeof(raw), "\xc1\xa1\u0301");      /* "a" in two bytes is not one */
+    CHECK(!strcmp(raw, "\xc1\xa1\u0301"), "an overlong letter: \"%s\"", raw);
+    pl_compose(raw, sizeof(raw), "a\u034F\u0301");       /* kept apart on purpose */
+    CHECK(!strcmp(raw, NFC("a\u034F\u0301")), "a joiner: \"%s\"", raw);
     pl_compose(raw, sizeof(raw), NULL);
     CHECK(!raw[0], "no text");
 }
@@ -104,10 +109,10 @@ static int sign(int x) { return (x > 0) - (x < 0); }
 static void comparing(void) {
     /* Every one before all that follow it. */
     static const char *const order[] = {
-        "", "!", "(a)", "2 plus 1", "20", "3", "[x]", "_", "a", "ä", "á b", "A cappella", "Ab", "Æon", "Az", "ąb",
+        "", "!", "(a)", "2 plus 1", "20", "3", "[x]", "_", "a", "ä", "á b", "A cappella", "Ab", "Æon", "Af", "Az", "ąb",
         "Ąc", "b", "Bjork", "Björk", "Bjz", "C", "Čechomor", "Cechy", "Cz", "ć", "Ćma", "D", "e", "é", "Ez", "ę", "L", "lz",
-        "Łona", "łoś", "m", "Motor", "Motörhead", "n", "nz", "ń", "o", "ö", "Øz", "ó", "p", "S", "straße", "STRASSEN",
-        "sz", "Ś", "Świetliki", "T", "T.Love", "Tadek", "z", "zz", "ź", "Źz", "Ż", "Żywiołak", "{", "~", "Йод",
+        "Łona", "łoś", "m", "Motor", "Motörhead", "n", "nz", "ń", "o", "ö", "Øz", "ó", "p", "q", "q\u0301", "qa", "S", "straße", "STRASSEN",
+        "sz", "Ś", "Świetliki", "T", "T.Love", "Tadek", "Wa", "Ẃb", "Wc", "z", "zz", "ź", "Źz", "Ż", "Żywiołak", "{", "~", "\xb3", "\xf5\x80\x80\x80", "Йод",
         "йод", "…", "王菲",
     };
     int n = (int)(sizeof(order) / sizeof(order[0]));
@@ -133,11 +138,13 @@ static const PlTrack k_tracks[] = {          /* in order */
     { "2 plus 1", "", "Irlandzki tancerz", "Iść w stronę słońca", "/a", 0, 1 },
     { "Björk", "x", "Debut", "Human Behaviour", "/b", 0, 1 },
     { "", "Łona", "Absurd i nonsens", "Ż", "/c1", 1, 1 }, { "", "Łona", "Absurd i nonsens", "A", "/c2", 0, 2 },
-    { "", "Łona", "Absurd i nonsens", "A", "/c0", 2, 1 }, { "", "Łona", "Nic dziwnego", "", "/d1", 0, 0 },
+    { "", "Łona", "Absurd i nonsens", "A", "/c0", 2, 1 }, { "", "Łona", "Nic dziwnego", "Ż", "/n", 0, 3 },
+    { "", "Łona", "Nic dziwnego", "!", "/d3", 0, 0 }, { "", "Łona", "Nic dziwnego", "", "/d1", 0, 0 },
     { "", "Łona", "Nic dziwnego", "", "/d2", 0, 0 }, { "", "Łona", "", "Bez albumu", "/e", 0, 1 },
+    { "", "Łona", "Unknown Album", "Ć", "/e1", 0, 2 },
     { "Świetliki", "", "Ogród koncentracyjny", "a", "/f", 0, 0 },
     { "Świetliki", "", "Ogród koncentracyjny", "ą", "/f", 0, 0 },
-    { "Żywiołak", "", "Nowa Ex-Tradycja", "a", "/g", 0, 0 },
+    { "Żywiołak", "", "Nowa Ex-Tradycja", "a", "/g", 0, 0 }, { "Żywiołak", "", "Nowa Ex-Tradycja", "a", "/g2", 0, 0 },
     { NULL, "Unknown Artist", "A", "a", "/h", 0, 1 }, { "", "", "Unknown Album", "", "/i", 0, 1 },
     { "@i18n:UNKNOWN_ARTIST", "", "@i18n:UNKNOWN_ALBUM", "x", "/j", 0, 1 },
 };
@@ -151,21 +158,24 @@ static void tracks(void) {
     for (int i = 0; i < N_TRACKS; i++) shuffled[i] = (i * 5 + 3) % N_TRACKS;
     for (int i = 0; i < N_TRACKS; i++) for (int j = 0; j < N_TRACKS; j++)
         CHECK(sign(pl_track_cmp(&k_tracks[i], &k_tracks[j])) == sign(i - j), "tracks %d %d", i, j);
-    int *r = pl_track_ranks(N_TRACKS, track, shuffled);
-    for (int i = 0; r && i < N_TRACKS; i++) CHECK(r[i] == shuffled[i], "rank of %d: %d", shuffled[i], r[i]);
-    CHECK(r != NULL && !pl_track_ranks(0, track, shuffled), "no ranks");
-    free(r);
+    for (int again = 0; again < 2; again++) {
+        int *r = pl_track_ranks(N_TRACKS, track, shuffled);
+        for (int i = 0; r && i < N_TRACKS; i++) CHECK(r[i] == shuffled[i], "rank of %d: %d", shuffled[i], r[i]);
+        CHECK(r != NULL && !pl_track_ranks(0, track, shuffled), "no ranks");
+        free(r);
+        for (int i = 0; i < N_TRACKS; i++) shuffled[i] = N_TRACKS - 1 - i;
+    }
     const char *t[] = { "/Żuk/a", "/Album 2/a", "Unknown Artist", "/Album/ż", "/Album/z", "/Zuk/a", "Zuk" };
     static const int want[] = { 4, 3, 1, 5, 0, 2, 6 };
     int *o = pl_sorted_paths(7, text_at, t);
     for (int i = 0; i < 7; i++) CHECK(o && o[i] == want[i], "path %d: %d", i, o ? o[i] : -1);
     free(o);
     /* A name has no folders: "/" stands where pl_compare() has it. */
-    const char *a[] = { "AC/DC", "", "AC Acoustics", "Żuk", "AC", "Unknown Artist", "AC-DC", "Zuk", "AC0" };
-    static const int names[] = { 4, 2, 6, 0, 8, 7, 3, 1, 5 };
-    o = pl_sorted_names(9, text_at, a);
-    for (int i = 0; i < 9; i++) CHECK(o && o[i] == names[i], "name %d: %d", i, o ? o[i] : -1);
-    for (int i = 0; o && i < 6; i++) CHECK(pl_compare(a[o[i]], a[o[i + 1]]) < 0, "names %d as pl_compare()", i);
+    const char *a[] = { "AC/DC", "", "AC Acoustics", "Żuk", "ac", "Unknown Artist", "AC-DC", "Zuk", "AC0", "AC" };
+    static const int names[] = { 9, 4, 2, 6, 0, 8, 7, 3, 1, 5 };
+    o = pl_sorted_names(10, text_at, a);
+    for (int i = 0; i < 10; i++) CHECK(o && o[i] == names[i], "name %d: %d", i, o ? o[i] : -1);
+    for (int i = 0; o && i < 7; i++) CHECK(pl_compare(a[o[i]], a[o[i + 1]]) < 0, "names %d as pl_compare()", i);
     free(o);
 }
 
@@ -200,8 +210,38 @@ static void paths(void) {
     CHECK(pl_paths_find(p, a, NULL) == 1, "the same file name goes first, 2");
     pl_paths_free(p);
     p = pl_paths_new();
+    pl_paths_add(p, "/ǖ", 1);
+    pl_paths_add(p, NFD("/ǖ"), 2);
+    CHECK(pl_paths_find(p, "/ü\u0304", &exact) == 1 && !exact, "a third spelling: the one added first");
+    pl_paths_free(p);
+    p = pl_paths_new();
     CHECK(pl_paths_find(p, "/a", NULL) == -1 && pl_paths_find(NULL, "/a", NULL) == -1, "empty");
     pl_paths_free(p);
+}
+
+/* What the daemon sends and the shell has no room for (mf__str_to()). */
+static void cut_by_the_sdk(void) {
+    static const char text[] = "xżó若😀ą住!";
+    char json[64], out[40];
+    JsonVal nodes[8];
+    snprintf(json, sizeof(json), "{\"t\":\"%s\"}", text);
+    const JsonVal *t = json_get(json_parse(json, strlen(json), nodes, 8), "t");
+    CHECK(t != NULL, "JSON");
+    for (size_t cap = 1; t && cap <= sizeof(text) + 1; cap++) {
+        size_t want = 0;                                  /* whole characters that fit */
+        for (size_t n = 1; n < cap && n < sizeof(text); n++)
+            if (((unsigned char)text[n] & 0xC0) != 0x80) want = n;
+        memset(out, 'x', sizeof(out));
+        bool all = mf__json_str(t, out, cap);
+        CHECK(all == (want == sizeof(text) - 1) && !strncmp(out, text, want) && !out[want], "%zu bytes: \"%.39s\"", cap, out);
+    }
+    snprintf(json, sizeof(json), "{\"t\":\"abc\\u82e5\"}");
+    t = json_get(json_parse(json, strlen(json), nodes, 8), "t");
+    memset(out, 'x', sizeof(out));
+    CHECK(t && !mf__json_str(t, out, 6) && !strcmp(out, "abc"), "no room for \\u: \"%.39s\"", out);
+    snprintf(json, sizeof(json), "{\"t\":\"ab\xc5\"}");
+    t = json_get(json_parse(json, strlen(json), nodes, 8), "t");
+    CHECK(t && mf__json_str(t, out, sizeof(out)) && !strcmp(out, "ab\xc5"), "a text that fits stays as it is");
 }
 
 int main(void) {
@@ -210,6 +250,7 @@ int main(void) {
     comparing();
     tracks();
     paths();
+    cut_by_the_sdk();
     printf("pl-text-test: %d of %d\n", checks - failed, checks);
     return failed != 0;
 }

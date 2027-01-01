@@ -46,15 +46,22 @@ MfError mf_error_from_code(const char *code) {
 }
 
 #if MUSICOS_FEATURE_POLISH
-bool mf__whole(char *out, size_t cap) {
+#include "mf_internal.h"
+
+/* json_str_to() cuts a text up to three bytes before the end of `out`, maybe
+ * inside a character, and puts no zero after it. */
+int mf__str_to(const JsonVal *v, char *out, size_t cap) {
+    size_t end = cap < 3 ? cap : 3;
+    memset(out + cap - end, 0, end);
+    int all = json_str_to(v, out, cap);
+    if (all == 1) return all;
     size_t n = strlen(out), tail = 0;
-    if (n + 1 < cap) return true;
     while (tail < 3 && tail < n && ((unsigned char)out[n - 1 - tail] & 0xC0) == 0x80) tail++;
     if (tail < n) {
         unsigned char lead = (unsigned char)out[n - 1 - tail];
         size_t want = lead >= 0xF0 ? 3 : lead >= 0xE0 ? 2 : lead >= 0xC0 ? 1 : 0;
         if (tail < want) out[n - 1 - tail] = 0;
     }
-    return true;
+    return all;
 }
 #endif
