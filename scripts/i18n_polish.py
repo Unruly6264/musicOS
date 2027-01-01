@@ -9,6 +9,8 @@ player/shared/i18n/pl/pl_*.h against the catalogs in str_*.h:
   - three forms (I18N_PL3) only through TRN(), and TRN() only with three forms
   - one form (I18N_PL): no word after a number that would have to change with it
   - the words of pl-glossary.txt, next to this file, translated as it says there
+  - one sentence has no full stop at the end, of two and more every one has; "?",
+    "!" and "..." stay, and so does the full stop of an abbreviation (SHORT)
 """
 from __future__ import annotations
 
@@ -29,6 +31,11 @@ COUNTED_RE = re.compile(r"(?:" + NUMBER + r"|\{[0-9]\})[ \u00a0]([^\W\d_]+\.?)")
 # After any number the same: units and abbreviations.
 SAME = {"Hz", "kHz", "dB", "dBm", "dBFS", "ms", "s", "min", "godz.", "utw.", "B", "KB", "MB", "GB", "bit",
         "kb", "Mb", "Mbps", "kbps", "kan.", "mV", "mA", "h", "poz."}
+# Their full stop ends no sentence.  With a capital: only so, "5 min." is an end.
+SHORT = {"alb", "cz", "częst", "godz", "kan", "komp", "maks", "med", "normaliz", "np", "opóźn", "poz", "próbk", "przedwzm", "ręcz",
+         "ustaw", "utw", "wewn", "wł", "wybr", "wycz", "wyj", "wyk", "wył", "wzm", "zasil", "zewn", "Min", "Połącz", "Zapis"}
+STOP_RE = re.compile(r"(\S*?)([.!?…]+)[\"”)]*(?=\s|$)")
+LICENCES = "STR_SET_LIC_"       # not ours to change
 CODE = ("frontends", "shared", "daemon", "platform", "sdk", "airplayd", "launcher")
 
 
@@ -69,6 +76,26 @@ def check_text(sid: str, english: str, forms: list[str]) -> list[str]:
                 errors.append(f"{sid}: \"{word}\" after a number: three forms (I18N_PL3) or words that fit every number")
     elif not re.search(NUMBER, english):
         errors.append(f"{sid}: three forms, but no number in it")
+    return errors
+
+
+def check_stops(sid: str, forms: list[str]) -> list[str]:
+    errors = []
+    for form in forms:
+        text = form.replace("\\n", "\n").replace('\\"', '"').strip()
+        ends = []       # (where, the mark) of every sentence that has one
+        for m in STOP_RE.finditer(text):
+            word = re.split(r"[·/(„\"]", m.group(1))[-1]
+            number = word.isdigit() and text[:m.start()].endswith(("", "\n")[m.start() > 0])      # "1. Do this"
+            if m.group(2) != "." or not (not word or number or word in SHORT or word.lower() in SHORT):
+                ends.append((m.end(), m.group(2)))
+        if not ends or sid.startswith(LICENCES):
+            continue
+        if ends[0][0] == len(text):
+            if ends[0][1] == ".":
+                errors.append(f"{sid}: one sentence, no full stop at the end: \"{form}\"")
+        elif any(line.strip() and not re.search(r"[.!?…:][\"”)]*$", line.strip()) for line in text.split("\n")):
+            errors.append(f"{sid}: more than one sentence, a full stop after each: \"{form}\"")
     return errors
 
 
@@ -174,7 +201,8 @@ def check(player: str) -> tuple[list[str], list[str]]:
                 errors.append(f"{name}: {sid} belongs to str_{domain}.h")
             if text != now:
                 errors.append(f"{name}: {sid} was translated from \"{text}\", now it is \"{now}\"")
-            errors += [f"{name}: {e}" for e in check_text(sid, now, forms) + check_words(sid, now, forms, words, other, used)]
+            errors += [f"{name}: {e}" for e in check_text(sid, now, forms) + check_stops(sid, forms)
+                       + check_words(sid, now, forms, words, other, used)]
 
     for sid, word in sorted(set(other) - used):
         errors.append(f"pl-glossary.txt:{other[sid, word]}: {sid} does not need this line")

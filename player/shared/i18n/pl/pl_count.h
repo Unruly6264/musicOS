@@ -12,7 +12,7 @@ I18N_PL3(STR_BR_COUNT_HIRES_TRACKS, "%d Hi-Res tracks", "%d utwór Hi-Res", "%d 
 I18N_PL3(STR_BR_COUNT_HIRES_ALBUMS, "%d Hi-Res albums", "%d album Hi-Res", "%d albumy Hi-Res", "%d albumów Hi-Res")
 I18N_PL3(STR_BR_COUNT_HIRES_ARTISTS, "%d Hi-Res artists", "%d wykonawca Hi-Res", "%d wykonawców Hi-Res", "%d wykonawców Hi-Res")
 I18N_PL3(STR_BR_FOLDER_ADDED_FMT, "Added %d tracks to %s", "Dodano %d utwór do: %s", "Dodano %d utwory do: %s", "Dodano %d utworów do: %s")
-I18N_PL3(STR_BR_FOLDER_DEL_BODY_TRACKS_FMT, "Permanently delete \"%s\" and its %d tracks? This cannot be undone.", "Trwale usunąć „%s” wraz z zawartością (%d utwór)? Tego nie można cofnąć.", "Trwale usunąć „%s” wraz z zawartością (%d utwory)? Tego nie można cofnąć.", "Trwale usunąć „%s” wraz z zawartością (%d utworów)? Tego nie można cofnąć.")
+I18N_PL3(STR_BR_FOLDER_DEL_BODY_TRACKS_FMT, "Permanently delete \"%s\" and its %d tracks? This cannot be undone.", "Trwale usunąć „%s” wraz z zawartością (%d utwór)? Tej operacji nie można cofnąć.", "Trwale usunąć „%s” wraz z zawartością (%d utwory)? Tej operacji nie można cofnąć.", "Trwale usunąć „%s” wraz z zawartością (%d utworów)? Tej operacji nie można cofnąć.")
 
 /* ../str_home.h */
 I18N_PL3(STR_HOME_TRACK_COUNT_FMT, "%d tracks", "%d utwór", "%d utwory", "%d utworów")

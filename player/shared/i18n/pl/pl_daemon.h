@@ -112,7 +112,7 @@ I18N_PL(STR_DM_UAC_POLL_ERR, "USB DAC event poll failed", "Błąd odczytu zdarze
 I18N_PL(STR_DM_UAC_START_ERR, "Failed to start USB DAC", "Nie udało się uruchomić USB DAC")
 I18N_PL(STR_DM_UAC_USB_BUSY, "USB mode busy (USB storage?)", "Tryb USB zajęty (pamięć USB?)")
 I18N_PL(STR_DM_UAC_THREAD_ERR, "Failed to create USB audio thread", "Nie udało się utworzyć wątku dźwięku USB")
-I18N_PL(STR_DM_UAC_STUB, "Desktop build has no UAC gadget.", "Wersja na komputer nie ma gadżetu UAC.")
+I18N_PL(STR_DM_UAC_STUB, "Desktop build has no UAC gadget.", "Wersja na komputer nie ma gadżetu UAC")
 #if MUSICOS_FEATURE_DAC_GUARD   /* a real player, not a desktop */
 I18N_PL(STR_DM_UAC_NONE, "USB DAC is not available on this player", "USB DAC niedostępny na tym urządzeniu")
 #endif

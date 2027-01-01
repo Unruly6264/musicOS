@@ -111,7 +111,7 @@ wrong("{0} once more", (DAEMON, "tylko {0} Hz", "tylko {0} Hz, {0}"), says="STR_
 
 # The text itself
 fine("empty in English too", (SOME, "I18N_PL(STR_LATE", 'I18N_PL(STR_EMPTY, "", "")\nI18N_PL(STR_LATE'))
-fine("unit at the end of a sentence", (SOME, '"%d ms opóźnienia"', '"Opóźnienie %d ms."'))
+fine("unit at the end of a sentence", (SOME, '"%d ms opóźnienia"', '"Uwaga! Opóźnienie %d ms."'))
 wrong("Chinese, compatibility form", (DAEMON, '"Zajęte"', '"\uf900"'), says="STR_DM_BUSY: Chinese")
 wrong("empty", (DAEMON, '"Zajęte"', '""'), says="STR_DM_BUSY: empty translation")
 wrong("only a space", (DAEMON, '"Zajęte"', '" "'), says="STR_DM_BUSY: empty translation")
@@ -119,6 +119,23 @@ wrong("Chinese", (DAEMON, '"Zajęte"', '"忙"'), says="STR_DM_BUSY: Chinese")
 wrong("Chinese punctuation", (DAEMON, '"Zajęte"', '"Zajęte。"'), says="STR_DM_BUSY: Chinese")
 wrong("wide punctuation", (DAEMON, '"Zajęte"', '"Zajęte！"'), says="STR_DM_BUSY: Chinese")
 wrong("Chinese in the last form", (SOME, '"%d utworów"', '"%d utworów 首"'), says="STR_TRACKS: Chinese")
+
+# Full stops
+BUSY = '"Zajęte"'
+for text in ("Zajęte.", "Zajęte „teraz”.", "(Zajęte.)", "Zajęte o 10.30.", "Zajęte:\\nteraz.", "Zajęte, 5 min.", "Plik musicos.conf.", "To trwa 10."):
+    wrong("one sentence with a full stop: " + text, (DAEMON, BUSY, '"%s"' % text), says="STR_DM_BUSY: one sentence, no full stop")
+for text in ("Zajęte?", "Zajęte!", "Zajęte...", "Zajęte…", "Zajęte 2 godz.", "Stan: wył.", "Ekran (wył.)", "Wył.", "Wyk. alb.", "Maks. 5, kan. 3",
+             "Min. 5 · Maks. 7", "Bufor/opóźn.", "Cyfry i - _ . ( )", "Wersja 1.0.44", "1. Zajęte", "Nazwa\\n2. Zajęte", "Zajęte\\nteraz"):
+    fine("no sentence too much: " + text, (DAEMON, BUSY, '"%s"' % text))
+for text in ("Zajęte. Poczekaj", "Zajęte? Poczekaj", "Zajęte... Poczekaj", "Zajęte. musicOS czeka", "Zajęte.\\nPoczekaj", "Zajęte. Czekaj.\\nPotem wróć",
+             "Zajęte\\nPoczekaj. Potem wróć.", "Zajęte „teraz”. Poczekaj", "1. Zajęte.\\n2. Poczekaj", "Zajęte, 5 min. Poczekaj"):
+    wrong("full stop missing: " + text, (DAEMON, BUSY, '"%s"' % text), says="STR_DM_BUSY: more than one sentence")
+for text in ("Zajęte. Poczekaj.", "Zajęte? Poczekaj.", "Zajęte. Poczekać?", "Zajęte. Poczekaj...", "Zajęte.\\n\\nPoczekaj.", "Zajęte. Czekaj 2 godz.",
+             "1. Zajęte.\\n2. Poczekaj.", "Zajęte. Poczekaj „chwilę”.", "Zajęte. Do wyboru:\\nPoczekaj."):
+    fine("full stops as they should be: " + text, (DAEMON, BUSY, '"%s"' % text))
+wrong("full stop in the last form only", (SOME, '"%d utworów"', '"%d utworów."'), says="STR_TRACKS: one sentence, no full stop")
+fine("licences keep theirs", (SOME, "I18N_PL(STR_LATE", 'I18N_PL(STR_SET_LIC_X, "Free", "Wolne.")\nI18N_PL(STR_LATE'),
+     (LIST, "I18N_ENTRY(STR_LATE", 'I18N_ENTRY(STR_SET_LIC_X, "自由", "Free")\nI18N_ENTRY(STR_LATE'))
 
 # Files and what is missing
 wrong("file not included", (ALL, '#include "shared/i18n/pl/pl_some.h"\n', ""), says="pl_some.h included 0 times")

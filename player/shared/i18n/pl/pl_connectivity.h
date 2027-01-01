@@ -73,7 +73,7 @@ I18N_PL(STR_BT_CODEC_CUR_FMT, "Active: %s · %.1f kHz", "Aktywny: %s · %.1f kHz
 I18N_PL(STR_BT_CODEC_PEER_FMT, "Peer supports: %s", "Drugie urządzenie obsługuje: %s")
 I18N_PL(STR_BT_CODEC_PREF_SEC, "Preferred Codec", "Preferowany kodek")
 I18N_PL(STR_BT_LDAC_SEC, "LDAC Quality", "Jakość LDAC")
-I18N_PL(STR_BT_LDAC_NOTE, "LDAC quality takes effect after restarting Bluetooth.", "Jakość LDAC zmieni się po ponownym uruchomieniu Bluetooth.")
+I18N_PL(STR_BT_LDAC_NOTE, "LDAC quality takes effect after restarting Bluetooth.", "Jakość LDAC zmieni się po ponownym uruchomieniu Bluetooth")
 
 /* Wi-Fi (page_wifi.c) */
 I18N_PL(STR_WIFI_SEC_OPEN, "Open", "Otwarta")
@@ -199,7 +199,7 @@ I18N_PL(STR_WEB_ST_STOPPED, "Stopped", "Zatrzymana")
 I18N_PL(STR_WEB_ADDR_FMT, "URL: %s", "URL: %s")
 I18N_PL(STR_WEB_WAIT_LAN_IP, "Waiting for LAN IP…", "Oczekiwanie na adres IP w LAN…")
 I18N_PL(STR_WEB_MDNS_FMT, "mDNS: %s", "mDNS: %s")
-I18N_PL(STR_WEB_HTTP_WARN, "Unencrypted HTTP: use on trusted home/personal LAN only.", "Nieszyfrowany HTTP: używaj tylko w zaufanej domowej lub prywatnej sieci lokalnej.")
+I18N_PL(STR_WEB_HTTP_WARN, "Unencrypted HTTP: use on trusted home/personal LAN only.", "Nieszyfrowany HTTP: używaj tylko w zaufanej domowej lub prywatnej sieci lokalnej")
 I18N_PL(STR_WEB_LOCAL_LISTEN_FMT, "Local: http://127.0.0.1:%d", "Lokalnie: http://127.0.0.1:%d")
 I18N_PL(STR_WEB_SEC_PAIR, "Browser Pairing", "Parowanie przeglądarki")
 I18N_PL(STR_WEB_PAIR_STOP, "Stop Pairing", "Zakończ parowanie")

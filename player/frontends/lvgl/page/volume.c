@@ -19,10 +19,12 @@
 #define METER_DB_X   190
 #define METER_LAMP_X 314
 #define SRC_CHIP_X   150        /* behind "Zewnętrzne" */
+#define MASTER_NAME  TR(STR_PAGE_VOL_MASTER)
 #else
 #define METER_DB_X   250
 #define METER_LAMP_X 372
 #define SRC_CHIP_X   90
+#define MASTER_NAME  "master"
 #endif
 #include "frontends/lvgl/ui/ui_theme.h"
 #include "frontends/lvgl/ui/ui_widgets.h"
@@ -368,7 +370,7 @@ VolumePop *volume_pop_create(lv_obj_t *parent, const UiFonts *fonts,
     lv_obj_set_style_radius(v->bar, 4, 0);
 
     /* Master row */
-    lv_obj_t *mrow = row_new(v, root, "master");
+    lv_obj_t *mrow = row_new(v, root, MASTER_NAME);
     lv_obj_set_pos(mrow, 24, 214);
     v->master_row = mrow;
     lv_obj_t *chip = ui_label_new_overflow(mrow, TR(STR_PAGE_VOL_LOUD_OFF), fonts->text_xs,

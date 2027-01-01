@@ -91,6 +91,9 @@ I18N_ENTRY(STR_PAGE_VOL_LOUD_OFF, "响度 关", "Loudness Off")
 I18N_ENTRY(STR_PAGE_VOL_LOUD_FMT, "响度 %+.1f dB", "Loud %+.1f dB")
 I18N_ENTRY(STR_PAGE_VOL_SRC_LOUD_FMT, "响度 %+.1f", "Loud %+.1f")
 I18N_ENTRY(STR_PAGE_VOL_SRC_ROUTE_FMT, "路由 %+.1f", "Route %+.1f")
+#if MUSICOS_FEATURE_POLISH      /* NW-A55: fixed English on the others */
+I18N_ENTRY(STR_PAGE_VOL_MASTER, "主音量", "Master")
+#endif
 I18N_ENTRY(STR_PAGE_VOL_LOCAL, "机内", "Local")
 I18N_ENTRY(STR_PAGE_VOL_EXT, "外部", "External")
 
