@@ -77,3 +77,4 @@ failed to         | nie udało się           |           | nie udało się   | 
 
 # Different on purpose
 ! STR_DM_STOR_RECOVER_REBOOT | usb storage | "po trybie USB", so that it is clear which restart is unfinished
+! STR_VIS_FFT_SUB | log | logarithmic, no log file
