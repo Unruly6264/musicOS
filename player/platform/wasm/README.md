@@ -18,6 +18,9 @@ JOBS=$(nproc) ./scripts/wasm-deps.sh
 # 3. Generate subset UI font
 ./scripts/wasm-font.sh
 
+# 3b. Only for DEVICE=a55: SarasaUiSC-Regular.ttf 1.0.44 (unhinted) in .tools/sarasa/
+python3 -I scripts/a55-font-check.py .tools/sarasa/SarasaUiSC-Regular.ttf
+
 # 4. Build and serve locally (with COOP/COEP headers)
 PATH=/usr/lib/emscripten:$PATH EM_CACHE=$PWD/.tmp/emcache \
     make -C player wasm -j"$(nproc)"

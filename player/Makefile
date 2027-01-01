@@ -621,6 +621,8 @@ WASM_AR    ?= emar
 WASM_BUILD ?= $(if $(filter a55,$(DEVICE)),build-wasm-a55,build-wasm)
 WASM_DIST  ?= $(if $(filter a55,$(DEVICE)),build-wasm-a55/dist,dist)
 WASM_DEPS  ?= ../.tools/wasm-deps
+# NW-A55: the whole file that goes to the player, scripts/a55-font-check.py.
+WASM_FONT  ?= $(if $(filter a55,$(DEVICE)),../.tools/sarasa/SarasaUiSC-Regular.ttf,platform/wasm/assets/font.otf)
 WASM_TMP   := $(CURDIR)/$(WASM_BUILD)/tmp
 
 WASM_FLAGS := -O2 -pthread -DMUSICOS_HOST -DMUSICOS_WASM -DMUSICOS_SIM -DMUSICOS_SHELL -DMUSICOS_INPROC \
@@ -714,10 +716,10 @@ $(WASM_BUILD)/present_selftest.o: frontends/lvgl/app/present_selftest.c $(LVGL_S
 
 $(WASM_DIST)/index.html: $(WASM_APP_OBJS) $(WASM_LIBPLATFORM) $(WASM_BUILD)/liblvgl.a $(WASM_LIBS) platform/wasm/shell.html platform/wasm/audio.js platform/wasm/wasm-audio-worklet.js \
                   $(wildcard platform/wasm/demo-media) \
-                  platform/wasm/assets/font.otf Makefile
+                  $(WASM_FONT) Makefile
 	@mkdir -p $(WASM_DIST) $(WASM_TMP)
-	@test -f platform/wasm/assets/font.otf || { \
-	  echo "missing platform/wasm/assets/font.otf - run scripts/wasm-font.sh" >&2; exit 1; }
+	@test -f $(WASM_FONT) || { \
+	  echo "missing $(WASM_FONT) - run scripts/wasm-font.sh" >&2; exit 1; }
 	TMPDIR=$(WASM_TMP) $(WASM_CXX) $(WASM_FLAGS) -o $@ $(WASM_APP_OBJS) \
 	  $(WASM_LIBPLATFORM) $(WASM_BUILD)/liblvgl.a $(WASM_LIBS) \
 	  -sALLOW_MEMORY_GROWTH=0 -sINITIAL_MEMORY=256MB \
@@ -727,7 +729,7 @@ $(WASM_DIST)/index.html: $(WASM_APP_OBJS) $(WASM_LIBPLATFORM) $(WASM_BUILD)/libl
 	  -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -lGL \
 	  -sEXPORTED_FUNCTIONS=_main,_sim_set_battery,_sim_set_charger,_sim_poweroff,_sim_usb_host,_sim_usb_play,_sim_sink_push,_web_key_push,_web_key_release,_web_sd_rescan,_web_font_attach_fallback,_web_media_on_ready \
 	  --shell-file platform/wasm/shell.html --pre-js platform/wasm/audio.js --pre-js platform/wasm/sdcard.js --pre-js platform/wasm/remote_media.js \
-	  --preload-file platform/wasm/assets/font.otf@/data/font.otf \
+	  --preload-file $(WASM_FONT)@/data/font.otf \
 	  --preload-file platform/wasm/demo-media/Music@/contents/Music
 	cp platform/wasm/wasm-audio-worklet.js $(WASM_DIST)/
 	@ls -lh $(WASM_DIST)

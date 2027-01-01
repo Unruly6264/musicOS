@@ -18,6 +18,7 @@ This is an audit checklist, not a complete software bill of materials or legal c
 | Future AirPlay Receiver | Shairport Sync/nqptp and any other actual dependencies require separate review when introduced; this is not a grant or assertion of current inclusion. |
 | Sony/MediaTek binary firmware, boot images, Mali/EGL/GLES, proprietary board modules, calibration data | No redistribution rights granted by musicOS; inspect actual rootfs and boot artifacts rather than assuming all runtime assets are absent. |
 | Fonts, screenshots, album art, AirPlay glyph and other assets | Audit source, copyright, license and trademark/design rights individually; the player grant does not relicense third-party material. |
+| Sarasa UI SC Regular 1.0.44 (NW-A55 only) | [Sarasa Gothic](https://github.com/be5invis/Sarasa-Gothic), SIL OFL 1.1, © Renzhi Li, The Inter Project Authors, Adobe (Reserved Font Name "Source") and Google. Not in this repository nor in an image: the user downloads the release and copies the unmodified file to the player as `font.otf`, checked with `scripts/a55-font-check.py`. Whoever distributes it has to add its `LICENSE`; a modified copy may not use the reserved name. |
 | Buildroot and kernel | Each distributed package, patch and source tree retains its own licensing and corresponding-source obligations. |
 
 ## Third-party distributions

@@ -97,6 +97,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 scripts/ext4-options-test.py
 
+      - name: Check of the font with Polish letters
+        if: ${{ !cancelled() }}
+        run: python3 scripts/a55-font-check-test.py
+
       - name: Is the finished image complete
         if: ${{ !cancelled() }}
         run: python3 scripts/a55-image-check-test.py
