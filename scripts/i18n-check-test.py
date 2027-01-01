@@ -11,8 +11,12 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 I18N = "player/shared/i18n/"
+WORDS = "scripts/pl-glossary.txt"
 LIST, SOME, DAEMON, ALL, CODE = I18N + "str_list.h", I18N + "pl/pl_some.h", I18N + "pl/pl_daemon.h", I18N + "pl/pl_all.h", "player/frontends/lvgl/list.c"
 GOOD = {
+    WORDS: '# English | Polish | short | needed | forbidden\n# Words\n\nTrack, song | utwór | utw. | Utw | Ścieżk, piosen\n'
+           'level | poziom | poz. | poziom, poz. |\nlate | późno | | późn | spóźn\n'
+           '! STR_FULL | volume | said otherwise here\nvolume | poziom | | poziom |\n',
     I18N + "str_common.h": '/* I18N_ENTRY(id, zh, en) */\nI18N_ENTRY(STR_EMPTY, "", "")\nI18N_ENTRY(STR_SAVE, "保存", "Save")\n'
                            'I18N_ENTRY(STR_CHINESE, "简体中文", "简体中文")\n',
     LIST: 'I18N_ENTRY(STR_TRACKS, "%d 首", "%d tracks")\nI18N_ENTRY(STR_BANDS, "%d 段%s", "%d bands on%s")\n'
@@ -114,7 +118,7 @@ wrong("only a space", (DAEMON, '"Zajęte"', '" "'), says="STR_DM_BUSY: empty tra
 wrong("Chinese", (DAEMON, '"Zajęte"', '"忙"'), says="STR_DM_BUSY: Chinese")
 wrong("Chinese punctuation", (DAEMON, '"Zajęte"', '"Zajęte。"'), says="STR_DM_BUSY: Chinese")
 wrong("wide punctuation", (DAEMON, '"Zajęte"', '"Zajęte！"'), says="STR_DM_BUSY: Chinese")
-wrong("Chinese in the last form", (SOME, '"%d utworów"', '"%d 首"'), says="STR_TRACKS: Chinese")
+wrong("Chinese in the last form", (SOME, '"%d utworów"', '"%d utworów 首"'), says="STR_TRACKS: Chinese")
 
 # Files and what is missing
 wrong("file not included", (ALL, '#include "shared/i18n/pl/pl_some.h"\n', ""), says="pl_some.h included 0 times")
@@ -138,6 +142,31 @@ wrong("three forms without a number", (LIST, '"100% volume"', '"Volume"'), (SOME
 wrong("noun after a number", (SOME, '"Aktywne pasma: %d%s"', '"%d pasma aktywne%s"'), says='STR_BANDS: "pasma" after a number')
 wrong("noun after a number, hard space", (SOME, '"Aktywne pasma: %d%s"', '"%d\u00a0pasma aktywne%s"'), says='STR_BANDS: "pasma" after a number')
 wrong("noun after {0}", (DAEMON, "tylko {0} Hz", "tylko {0} herce"), says='STR_DM_RATE: "herce" after a number')
+
+# The glossary
+LEVEL, FULL = '"Poziom: %d%%"', '"100% głośności"'
+wrong("word not as in the glossary", (SOME, LEVEL, '"Stopień: %d%%"'), says='STR_LEVEL: "level" is "poziom..." in pl-glossary.txt: "Stopień: %d%%"')
+fine("the short form", (SOME, LEVEL, '"Poz. %d%%"'))
+fine("upper case", (SOME, LEVEL, '"POZIOM: %d%%"'))
+wrong("forbidden word", (SOME, '"%d utwory"', '"%d utwory, ścieżki"'), says='STR_TRACKS: "Track, song" is not "ścieżk" in pl-glossary.txt')
+wrong("second forbidden word, upper case", (SOME, '"%d utwory"', '"%d utwory, Piosenki"'), says='is not "piosen"')
+wrong("only the last form wrong", (SOME, '"%d utworów"', '"%d numerów"'), says='"Track, song" is "utw..."')
+wrong("second English word", (LIST, '"%d tracks"', '"%d songs"'), (SOME, '"%d tracks", "%d utwór"', '"%d songs", "%d numer"'), says='"Track, song" is "utw..."')
+wrong("English word after a line break", (LIST, '"Level %d%%"', r'"\nLevel %d%%"'), (SOME, '"Level %d%%", "Poziom', r'"\nLevel %d%%", "Stopień'), says='"level" is "poziom..."')
+fine("only a part of an English word", (LIST, '"Level %d%%"', '"Levelled, sublevel %d%%"'), (SOME, '"Level %d%%", "Poziom', '"Levelled, sublevel %d%%", "Stopień'))
+wrong("exception is for one string only", (SOME, LEVEL, '"Stopień: %d%%"'), (WORDS, "! STR_FULL | volume", "! STR_LATE | level | other\n! STR_FULL | volume"), says="STR_LEVEL", errors=2)
+wrong("exception is for one word only", (SOME, LEVEL, '"Stopień: %d%%"'), (WORDS, "! STR_FULL | volume", "! STR_LEVEL | late | other\n! STR_FULL | volume"), says="STR_LEVEL: ", errors=2)
+fine("exception for a forbidden word", (SOME, '"%d ms opóźnienia"', '"%d ms spóźnienia"'), (WORDS, "! STR_FULL | volume", "! STR_LATE | late | other\n! STR_FULL | volume"))
+wrong("exception without need", (SOME, FULL, '"100% poziomu"'), says="pl-glossary.txt:7: STR_FULL does not need this line")
+wrong("exception without a reason", (WORDS, " | said otherwise here", " |"), says="pl-glossary.txt:7: not understood", errors=2)
+wrong("glossary line with a column missing", (WORDS, "level | poziom | poz. | poziom, poz. |", "level | poziom | poziom, poz. |"), says="pl-glossary.txt:5: not understood")
+wrong("glossary line with nothing needed", (WORDS, "| poz. | poziom, poz. |", "| poz. | | "), says="pl-glossary.txt:5: not understood")
+wrong("glossary line without a translation", (WORDS, "level | poziom | poz. |", "level | | poz. |"), says="pl-glossary.txt:5: not understood")
+for label, line in (("exception without !", "STR_FULL | level | other"), ("exception with two columns", "! STR_FULL | level"),
+                    ("exception with four columns", "! STR_FULL | level | other | more"), ("word with a ! in front", "! loud | głośno | | głośn |"),
+                    ("column too many", "loud | głośno | | głośn | | more"), ("no English word", " | głośno | | głośn |")):
+    wrong("glossary line: " + label, (WORDS, "level | poziom", line + "\nlevel | poziom"), says="pl-glossary.txt:5: not understood")
+fine("a full stop in the glossary is a full stop", (WORDS, "level | poziom", "lev.l | x | | x |\nlevel | poziom"))
 
 # What was checked before Polish
 wrong("Chinese and English differ in %", (LIST, '"%d ms late"', '"late"'), (SOME, '"%d ms late", "%d ms opóźnienia"', '"late", "później"'), says="STR_LATE printf mismatch")

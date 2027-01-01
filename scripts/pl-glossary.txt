@@ -1,0 +1,79 @@
+# Words that have to be translated the same way everywhere, for i18n_polish.py.
+#
+#   English, English | Polish | short form | one of these has to be in the translation | none of these
+#
+# English: whole words, upper and lower case the same, with or without an s at
+# the end.  The last two columns are beginnings or parts of words, comma between.
+#
+#   ! STR_ID | English | why this string is different
+#
+# Style: impersonal ("Nie udało się zapisać"), buttons in the imperative
+# ("Zapisz"), a dot in numbers, no full stop after a short message.
+
+# The device and the program
+player            | urządzenie (the whole device), musicOS (the program) | | urządze, musicos | odtwarzacz
+device            | urządzenie              |           | urządz          | dewajs
+computer          | komputer                |           | komputer        |
+kernel            | jądro                   |           | jądr            | kernel
+hardware          | sprzęt, sprzętowy       |           | sprzęt          |
+settings          | ustawienia              | ustaw.    | ustaw           | opcj
+screen            | ekran                   |           | ekran           |
+brightness        | jasność                 |           | jasnoś          |
+battery           | bateria                 |           | bateri          | akumulator
+language          | język                   |           | język           |
+time zone         | strefa czasowa          | strefa    | stref           |
+log               | dziennik                |           | dziennik        | log
+trial             | próbny start            |           | próbn           |
+reboot            | uruchom ponownie        |           | uruchom, ponown | restart, zrestart
+
+# Music
+track             | utwór                   | utw.      | utw             | ścieżk, piosen
+album             | album                   |           | album           |
+artist            | wykonawca               | wyk.      | wykonawc, wyk.  | artyst
+playlist          | playlista               |           | playlist        | odtwarzania
+queue             | kolejka                 |           | kolejk          |
+library           | biblioteka              |           | bibliote        | kolekcj
+folder            | folder                  |           | folder          | katalog
+playback          | odtwarzanie             |           | odtwarz         | odgryw
+shuffle           | losowo                  |           | losow           | tasuj
+visualizer        | wizualizacja            |           | wizualiz        |
+spectrum          | widmo                   |           | widm            | spektr
+database          | baza danych             | baza      | baz             |
+scan, scanning    | skanowanie              |           | skan            |
+
+# Sound
+volume            | głośność                |           | głoś            | wolumen
+loudness          | głośność; loudness normalization = normalizacja głośności | normaliz. | głoś, normaliz |
+high gain         | duże wzmocnienie        | duże wzm. | duże wzm, dużego wzm | wysoki
+gain              | wzmocnienie             | wzm.      | wzm             | zysk
+headphone         | słuchawki               |           | słuchaw         |
+output            | wyjście                 | wyj.      | wyjś, wyj.      |
+sample rate       | częstotliwość próbkowania | cz. próbk. | próbk         | samplowan
+bit depth         | głębia bitowa           | głębia    | głębi           |
+codec             | kodek                   |           | kodek           | codec
+equalizer         | korektor                |           | korektor        | equalizer, equaliser
+eq                | korektor                | EQ        | korektor, eq    |
+band              | pasmo                   |           | pasm            |
+preamp            | przedwzmacniacz         | przedwzm. | przedwzm        |
+balance           | balans                  |           | balans          |
+mixing            | miksowanie              |           | miks            |
+buffer            | bufor                   |           | bufor           |
+latency           | opóźnienie              | opóźn.    | opóźn           |
+calibration       | kalibracja              |           | kalibr          |
+
+# Storage and connections
+usb storage       | pamięć USB              |           | pamięć usb, pamięci usb | magazyn, dysk usb
+internal storage  | pamięć wewnętrzna       | wewn.     | pamięć wewn, pamięci wewn |
+sd card           | karta SD                | SD        | sd              |
+network           | sieć                    |           | sieć, siec      |
+password          | hasło                   |           | hasł, haseł     |
+paired, pairing   | sparowane, parowanie    |           | parow           | łączeni w pary
+bluetooth receiver, bt receiver | odbiornik Bluetooth | odbiornik BT | odbiorn |
+transmitter       | nadajnik                |           | nadajn          |
+profile           | profil                  |           | profil          |
+
+# What happens
+failed to         | nie udało się           |           | nie udało się   | niepowodzen, porażk
+
+# Different on purpose
+! STR_DM_STOR_RECOVER_REBOOT | usb storage | "po trybie USB", so that it is clear which restart is unfinished

@@ -8,6 +8,7 @@ player/shared/i18n/pl/pl_*.h against the catalogs in str_*.h:
   - every pl_*.h is in pl_all.h; where there is a pl_X.h, all of str_X.h is translated
   - three forms (I18N_PL3) only through TRN(), and TRN() only with three forms
   - one form (I18N_PL): no word after a number that would have to change with it
+  - the words of pl-glossary.txt, next to this file, translated as it says there
 """
 from __future__ import annotations
 
@@ -71,6 +72,46 @@ def check_text(sid: str, english: str, forms: list[str]) -> list[str]:
     return errors
 
 
+def glossary(path: str) -> tuple[list, dict, list[str]]:
+    """([(English words, pattern, needed, forbidden)], {(id, English word): line}, errors)"""
+    words, other, errors = [], {}, []
+    with open(path, encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    for number, line in enumerate(lines, 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        cells = [cell.strip() for cell in line.lstrip("!").split("|")]
+        if line.startswith("!") and len(cells) == 3 and all(cells):
+            other[cells[0], cells[1]] = number
+            continue
+        lists = [[word.strip().lower() for word in cell.split(",") if word.strip()] for cell in cells]
+        if line.startswith("!") or len(cells) != 5 or not (lists[0] and cells[1] and lists[3]):
+            errors.append(f"pl-glossary.txt:{number}: not understood")
+            continue
+        pattern = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, lists[0])) + r")s?(?!\w)")
+        words.append((cells[0], pattern, lists[3], lists[4]))
+    return words, other, errors
+
+
+def check_words(sid: str, english: str, forms: list[str], words: list, other: dict, used: set) -> list[str]:
+    errors = []
+    english = re.sub(r"\\.", " ", english).lower()
+    for name, pattern, needed, forbidden in words:
+        if not pattern.search(english):
+            continue
+        for text in forms:
+            low = text.lower()
+            wrong = [word for word in forbidden if word in low]
+            if any(word in low for word in needed) and not wrong:
+                continue
+            if (sid, name) in other:
+                used.add((sid, name))
+                continue
+            errors.append(f"{sid}: \"{name}\" is " + (f"not \"{wrong[0]}\"" if wrong else f"\"{needed[0]}...\"")
+                          + f" in pl-glossary.txt: \"{text}\"")
+    return errors
+
+
 def check_use(player: str, three: set[str]) -> list[str]:
     """Is TRN() used for the strings with three forms, and only for them."""
     errors = []
@@ -108,6 +149,9 @@ def check(player: str) -> tuple[list[str], list[str]]:
                           f"{'there is' if name in files else 'no'} such file")
     domains = {domain for domain, _ in english.values()}
     complete = {n[3:-2] for n in files} & domains
+    words, other, wrong = glossary(os.path.join(os.path.dirname(os.path.abspath(__file__)), "pl-glossary.txt"))
+    errors += wrong
+    used: set[tuple[str, str]] = set()
 
     for name in files:
         code = read(os.path.join(polish, name))
@@ -130,7 +174,10 @@ def check(player: str) -> tuple[list[str], list[str]]:
                 errors.append(f"{name}: {sid} belongs to str_{domain}.h")
             if text != now:
                 errors.append(f"{name}: {sid} was translated from \"{text}\", now it is \"{now}\"")
-            errors += [f"{name}: {e}" for e in check_text(sid, now, forms)]
+            errors += [f"{name}: {e}" for e in check_text(sid, now, forms) + check_words(sid, now, forms, words, other, used)]
+
+    for sid, word in sorted(set(other) - used):
+        errors.append(f"pl-glossary.txt:{other[sid, word]}: {sid} does not need this line")
 
     missing: dict[str, list[str]] = {}
     for sid, (domain, text) in english.items():

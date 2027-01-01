@@ -10,3 +10,4 @@
  * complete.  The other files take single strings from everywhere.  What has no
  * translation is shown in English. */
 #include "shared/i18n/pl/pl_count.h"
+#include "shared/i18n/pl/pl_safety.h"
