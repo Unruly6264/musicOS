@@ -30,7 +30,7 @@ reboot            | uruchom ponownie        |           | uruchom, ponown | rest
 track             | utwór                   | utw.      | utw             | ścieżk, piosen
 album             | album                   |           | album           |
 artist            | wykonawca               | wyk.      | wykonawc, wyk.  | artyst
-playlist          | playlista               |           | playlist        | odtwarzania
+playlist          | playlista               |           | playlist, playliś | odtwarzania
 queue             | kolejka                 |           | kolejk          |
 library           | biblioteka              |           | bibliote        | kolekcj
 folder            | folder                  |           | folder          | katalog
