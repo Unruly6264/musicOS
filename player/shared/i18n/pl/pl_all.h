@@ -13,3 +13,4 @@
 #include "shared/i18n/pl/pl_safety.h"
 #include "shared/i18n/pl/pl_common.h"
 #include "shared/i18n/pl/pl_home.h"
+#include "shared/i18n/pl/pl_browser.h"
