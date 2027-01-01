@@ -128,10 +128,10 @@ for text in ("Zajęte?", "Zajęte!", "Zajęte...", "Zajęte…", "Zajęte 2 godz
              "Min. 5 · Maks. 7", "Bufor/opóźn.", "Cyfry i - _ . ( )", "Wersja 1.0.44", "1. Zajęte", "Nazwa\\n2. Zajęte", "Zajęte\\nteraz"):
     fine("no sentence too much: " + text, (DAEMON, BUSY, '"%s"' % text))
 for text in ("Zajęte. Poczekaj", "Zajęte? Poczekaj", "Zajęte... Poczekaj", "Zajęte. musicOS czeka", "Zajęte.\\nPoczekaj", "Zajęte. Czekaj.\\nPotem wróć",
-             "Zajęte\\nPoczekaj. Potem wróć.", "Zajęte „teraz”. Poczekaj", "1. Zajęte.\\n2. Poczekaj", "Zajęte, 5 min. Poczekaj"):
+             "Zajęte\\nPoczekaj. Potem wróć.", "Zajęte „teraz”. Poczekaj", "1. Zajęte.\\n2. Poczekaj", "Zajęte, 5 min. Poczekaj", "Ekran wył... Poczekaj"):
     wrong("full stop missing: " + text, (DAEMON, BUSY, '"%s"' % text), says="STR_DM_BUSY: more than one sentence")
 for text in ("Zajęte. Poczekaj.", "Zajęte? Poczekaj.", "Zajęte. Poczekać?", "Zajęte. Poczekaj...", "Zajęte.\\n\\nPoczekaj.", "Zajęte. Czekaj 2 godz.",
-             "1. Zajęte.\\n2. Poczekaj.", "Zajęte. Poczekaj „chwilę”.", "Zajęte. Do wyboru:\\nPoczekaj."):
+             "1. Zajęte.\\n2. Poczekaj.", "Zajęte. Poczekaj „chwilę”.", "Zajęte. Do wyboru:\\nPoczekaj.", "Zajęte. Czekaj „chwilę.”\\n(Potem wróć.)"):
     fine("full stops as they should be: " + text, (DAEMON, BUSY, '"%s"' % text))
 wrong("full stop in the last form only", (SOME, '"%d utworów"', '"%d utworów."'), says="STR_TRACKS: one sentence, no full stop")
 fine("licences keep theirs", (SOME, "I18N_PL(STR_LATE", 'I18N_PL(STR_SET_LIC_X, "Free", "Wolne.")\nI18N_PL(STR_LATE'),

@@ -11,6 +11,8 @@ bootui/bootui-dump
 bootui/ums_test
 bootui/timeout_test
 player/layout_test
+player/layout_check_test
+player/canvas_text_test
 player/trial_ui_test
 
 initramfs/build/

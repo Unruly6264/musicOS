@@ -380,6 +380,11 @@ static int fit_text(const char *s, const lv_font_t *font, int max_w,
     size_t o = 0;
     const char *p = s;
     int truncated = 0;
+#if MUSICOS_FEATURE_POLISH      /* NW-A55: no room for "..." where all of it fits, see browser_value_width() */
+    lv_point_t all;
+    lv_text_get_size(&all, s, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    if (all.x <= max_w) { max_w = LV_COORD_MAX; ell_w = 0; }
+#endif
     while (*p) {
         uint32_t cp = 0;
         int n = utf8_decode(p, &cp);

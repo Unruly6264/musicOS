@@ -187,6 +187,10 @@ jobs:
         if: ${{ !cancelled() && matrix.device == 'a55' }}
         run: make -C player -j"$(nproc)" toast-test DEVICE="$DEVICE"
 
+      - name: Does the check for texts that do not fit see them
+        if: ${{ !cancelled() && matrix.device == 'a55' }}
+        run: make -C player -j"$(nproc)" layout-check-test canvas-text-test DEVICE="$DEVICE"
+
       - name: Time limits of the boot menu
         if: ${{ !cancelled() }}
         run: make -C bootui timeout-test DEVICE="$DEVICE"

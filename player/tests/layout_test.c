@@ -81,7 +81,7 @@ static const Screen k_screens[] = {
     { "usbdac", "usbdac", "", 2 }, { "visualizer", "visualizer", "", 2 },
     { "trial", "trial", "277", 1 }, { "trial-last-minute", "trial", "42", 1 },
     { "toast-home", "toast", "", 0 }, { "toast-files", "toast", "files", 0 },
-    { "toast-settings", "toast", "settings", 0 },
+    { "toast-settings", "toast", "settings", 0 }, { "toast-visualizer", "toast", "visualizer", 0 },
 };
 static const char *const k_sets[] = { "1", "22", "9999" };
 
@@ -138,6 +138,7 @@ static void open_screen(const Screen *s) {
     else if (!strcmp(k, "toast")) {
         if (!strcmp(s->arg, "files")) player_ui_open_browser(ui, "files", "internal");
         if (!strcmp(s->arg, "settings")) player_ui_open_settings(ui, "storage");
+        if (!strcmp(s->arg, "visualizer")) player_ui_open_visualizer(ui);
         run(1500);
         ui_show_toast(ui, TR(STR_DM_STOR_RECOVER_REBOOT));  /* the longest warning */
     } else if (strcmp(k, "home")) player_ui_open_browser(ui, k, s->arg);

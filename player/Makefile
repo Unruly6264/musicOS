@@ -1741,6 +1741,20 @@ layout-test: $(LAYOUT_TEST_SRCS) $(wildcard tests/layout_*.h) $(LAYOUT_TEST_INC)
 	$(if $(OUT),rm -rf "$(OUT)" && mkdir -p "$(OUT)")
 	./layout_test "$(FONT)" "$(or $(LANGUAGE),pl_PL)" "$(OUT)" "$(ONLY)"
 
+# The checks of layout-test themselves, with made-up labels and without a font.
+layout-check-test: tests/layout_check_test.c tests/layout_check.c $(wildcard tests/layout_*.h) $(HOST_BUILD)/liblvgl.a
+	$(HOST_CC) $(HOST_CFLAGS) $(UI_SCALE_FLAGS) $(HOST_FRONTEND_INCLUDES) -Itests \
+	  -o layout_check_test tests/layout_check_test.c tests/layout_check.c frontends/lvgl/ui/ui_scale.c $(HOST_BUILD)/liblvgl.a \
+	  $(shell pkg-config --libs freetype2) -lz -lpthread -lm
+	./layout_check_test
+
+canvas-text-test: tests/canvas_text_test.c frontends/lvgl/visualizer/canvas.c $(HOST_BUILD)/liblvgl.a
+	$(if $(filter a55,$(DEVICE)),,$(error canvas-text-test: the others cut a text that just fits, use DEVICE=a55))
+	$(HOST_CC) $(HOST_CFLAGS) $(UI_SCALE_FLAGS) $(HOST_FRONTEND_INCLUDES) \
+	  -o canvas_text_test tests/canvas_text_test.c frontends/lvgl/ui/ui_scale.c $(HOST_BUILD)/liblvgl.a \
+	  $(shell pkg-config --libs freetype2) -lz -lpthread -lm
+	./canvas_text_test
+
 # The language of a player nobody has configured, once per DEVICE.
 DEFAULT_LANG_TEST_BIN := default_lang_test$(DEVICE_SUFFIX)
 DEFAULT_LANG_TEST_SRCS := tests/default_lang_test.c shared/i18n.c shared/region_config.c \
@@ -1760,7 +1774,7 @@ polish-test: $(POLISH_TEST_SRCS) tests/polish/shared/i18n/pl/pl_all.h $(APP_HEAD
 	  $(PROFILE_FLAGS) -Itests/polish -I. -o polish_test $(POLISH_TEST_SRCS) -lpthread
 	./polish_test
 
-.PHONY: default-lang-test polish-test wireless-ui-test trial-ui-test toast-test layout-test
+.PHONY: default-lang-test polish-test wireless-ui-test trial-ui-test toast-test layout-test layout-check-test canvas-text-test
 
 FRONTEND_PREFS_TEST_BIN := frontend_prefs_test
 
