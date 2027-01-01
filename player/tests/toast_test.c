@@ -119,11 +119,11 @@ static void warnings(void) {
     quiet(); say(usb); int usb_ms = stays();
     quiet(); say(none); say("one"); say(usb); say(refused); say(usb);
     CHECK(seen(none));
-    while (seen(none)) run(10);
+    int ms = 0; while (seen(none) && ms < 30000) { run(10); ms += 10; }
     CHECK(seen(usb));
-    int ms = 0; while (seen(usb)) { run(10); ms += 10; }
+    ms = 0; while (seen(usb) && ms < 30000) { run(10); ms += 10; }
     CHECK(about(ms, usb_ms) && seen(refused));
-    while (seen(refused)) run(10);
+    for (ms = 0; seen(refused) && ms < 30000; ms += 10) run(10);
     CHECK(seen("one"));
     stays(); run(5000); CHECK(!toast_visible(t));
 
@@ -132,9 +132,24 @@ static void warnings(void) {
     for (int id = STR_DM_STOR_RO_INTERNAL; id <= STR_DM_STOR_NO_SD; id++) say(TR(id));
     say("one"); CHECK(seen(dac));
     int shown = 0;
-    for (const char *last = ""; toast_visible(t); run(10))
+    ms = 0;
+    for (const char *last = ""; toast_visible(t) && ms < 99000; run(10), ms += 10)
         if (strcmp(last, lv_label_get_text(label))) { last = strdup(lv_label_get_text(label)); shown++; }
     CHECK(shown == 6 && !strcmp(lv_label_get_text(label), "one"));
+
+    /* All of them: the sound chip, and whatever keeps USB storage from
+     * starting or stopping. */
+    static const int others[] = {
+        STR_DM_DAC_NO_TABLE, STR_DM_DAC_STUCK, STR_DM_DAC_REFUSED, STR_DM_TRIAL_CONFIRM_FIRST,
+        STR_SET_STOR_UMS_STOP_ERR, STR_SET_STOR_UMS_NO_USB, STR_SET_STOR_UMS_UNSUP,
+        STR_SET_STOR_UMS_START_ERR, STR_SET_STOR_UMS_UNPLUGGED };
+    for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
+        quiet(); say(TR(others[i])); say("one"); CHECK(seen(TR(others[i])));
+    }
+    for (int id = STR_DM_STOR_RO_INTERNAL; id <= STR_DM_STOR_ADB_RESTORE_ERR; id++) {
+        quiet(); say(TR(id)); say("one"); CHECK(seen(TR(id)));
+    }
+    quiet(); say(TR(STR_SET_STOR_UMS_PREPARING)); say("one"); CHECK(seen("one"));
 
     /* Both languages: what counts is the string, not its text. */
     i18n_set_lang(I18N_LANG_EN_US);
@@ -168,6 +183,12 @@ static void repeated(void) {
     quiet(); say(""); say(NULL); CHECK(!toast_visible(t));
 }
 
+static int timers(void) {
+    int n = 0;
+    for (lv_timer_t *i = lv_timer_get_next(NULL); i; i = lv_timer_get_next(i)) n++;
+    return n;
+}
+
 int main(int argc, char **argv) {
     lv_init();
     lv_tick_set_cb(tick);
@@ -182,6 +203,7 @@ int main(int argc, char **argv) {
                                                 17, LV_FREETYPE_FONT_STYLE_NORMAL);
         CHECK(fonts.text_xs != NULL);
     }
+    int before = timers();
     t = toast_create(lv_screen_active(), &fonts);
     label = toast_obj(t);
     reading_time();
@@ -189,6 +211,7 @@ int main(int argc, char **argv) {
     warnings();
     repeated();
     toast_destroy(t);
+    CHECK(timers() == before);
     printf("toast_test: %d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }
