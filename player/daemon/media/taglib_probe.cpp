@@ -6,6 +6,9 @@
  * library needs (ADR-0019) and leaves decode/duration to media.c.
  */
 #include "taglib_probe.h"
+#if MUSICOS_FEATURE_POLISH
+#include "shared/pl_text.h"
+#endif
 
 #include <taglib/fileref.h>
 #include <taglib/id3v2header.h>
@@ -54,11 +57,18 @@ int parse_positive_int(const TagLib::PropertyMap &props, const char *key1,
     return 0;
 }
 
+/* NW-A55: one spelling of every letter, before the text is cut. */
+#if MUSICOS_FEATURE_POLISH
+#define COPY_TAG(dst, cap, s) pl_compose(dst, cap, s)
+#else
+#define COPY_TAG(dst, cap, s) std::snprintf(dst, cap, "%s", s)
+#endif
+
 void copy_string(char *dst, size_t cap, const TagLib::String &s) {
     dst[0] = 0;
     if (s.isEmpty()) return;
     std::string utf8 = s.to8Bit(true);
-    if (!utf8.empty()) std::snprintf(dst, cap, "%s", utf8.c_str());
+    if (!utf8.empty()) COPY_TAG(dst, cap, utf8.c_str());
 }
 
 int copy_list(const TagLib::StringList *values,
@@ -71,7 +81,7 @@ int copy_list(const TagLib::StringList *values,
         if (t.isEmpty()) continue;
         std::string utf8 = t.to8Bit(true);
         if (utf8.empty()) continue;
-        std::snprintf(out[n], MEDIA_ARTIST_LEN, "%s", utf8.c_str());
+        COPY_TAG(out[n], MEDIA_ARTIST_LEN, utf8.c_str());
         n++;
     }
     return n;

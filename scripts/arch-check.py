@@ -129,8 +129,8 @@ def makefile_core_sources(player: str) -> list[str]:
     if not os.path.exists(makefile):
         return []
     text = read(makefile)
-    # A55_CORESRCS: service code that only the player of NW-A55 has.
-    parts = re.findall(r"^(?:A55_)?CORESRCS\s*:=(.*?)(?=^\w|\Z)", text, re.M | re.S)
+    # A55_CORESRCS, PL_CORESRCS: service code that only the player of NW-A55 has.
+    parts = re.findall(r"^(?:A55_|PL_)?CORESRCS\s*:=(.*?)(?=^\w|\Z)", text, re.M | re.S)
     if not parts:
         return []
     body = "\n".join(parts)

@@ -197,6 +197,11 @@ ifeq ($(DEVICE),a55)
   CORESRCS := $(filter-out $(NOT_IN_A55),$(CORESRCS)) $(A55_CORESRCS)
 endif
 
+# Accents in the music library, in the daemon and in the shell of NW-A55.
+PL_TEXT_SRCS := $(if $(filter a55,$(DEVICE)),shared/pl_text.c shared/pl_order.c)
+PL_CORESRCS := daemon/library/spelling.c
+CORESRCS += $(PL_TEXT_SRCS) $(if $(PL_TEXT_SRCS),$(PL_CORESRCS))
+
 CORE_BUILD := $(BUILD)/core
 LIBCORE    := $(BUILD)/libmusicos_core.a
 CORE_OBJS  := $(addprefix $(CORE_BUILD)/,$(CORESRCS:.c=.o))
@@ -398,7 +403,7 @@ SHELL_UI_SRCS := frontends/lvgl/app/musicos_shell_ui_main.c frontends/lvgl/app/s
                  frontends/lvgl/visualizer/gpu_fft.c \
                  shared/wire/eq_math.c shared/eq_profile.c \
                  shared/display_config.c shared/region_config.c shared/power_config.c \
-                 shared/i18n.c \
+                 shared/i18n.c $(PL_TEXT_SRCS) \
                  shared/log.c shared/fsutil.c shared/pathcfg.c
 
 host: host-deps $(HOST_BIN) airplayd-host
@@ -452,8 +457,10 @@ FRONTEND_OBJS    := $(patsubst sdk/src/%.c,$(FRONTEND_BUILD)/%.o,$(FRONTEND_SRCS
 FRONTEND_HEADERS := $(wildcard sdk/include/musicos_frontend/*.h) \
                     $(shell find shared/wire -name '*.h')
 HOST_LIBFRONTEND := $(HOST_BUILD)/libmusicos_frontend.a
+# mf__whole(), NW-A55.
+SDK_PROFILE := $(filter %_POLISH=1,$(PROFILE_FLAGS))
 FRONTEND_CFLAGS  := $(SAN_FLAGS) -O1 -g -std=c99 -Wall -Wextra -Werror \
-                    -pedantic -D_GNU_SOURCE -DMUSICOS_HOST \
+                    -pedantic -D_GNU_SOURCE -DMUSICOS_HOST $(SDK_PROFILE) \
                     -Isdk/include -Ishared/wire/include -pthread
 
 # wire/tap_shm.h uses C11 `_Atomic`; the SDK's *public* headers stay strict
@@ -482,7 +489,7 @@ FRONTEND_DEV_BUILD  := $(BUILD)/sdk
 FRONTEND_DEV_OBJS   := $(patsubst sdk/src/%.c,$(FRONTEND_DEV_BUILD)/%.o,$(FRONTEND_SRCS))
 LIBFRONTEND_DEV     := $(BUILD)/libmusicos_frontend.a
 FRONTEND_DEV_CFLAGS := -O2 -g0 -std=c99 -Wall -Wextra -Werror -pedantic \
-                       -D_GNU_SOURCE -DMUSICOS_DEVICE \
+                       -D_GNU_SOURCE -DMUSICOS_DEVICE $(SDK_PROFILE) \
                        -Isdk/include -Ishared/wire/include
 
 $(FRONTEND_DEV_BUILD)/mf_media_io.o: FRONTEND_DEV_CFLAGS += -std=gnu11
@@ -856,7 +863,7 @@ audio-test: host-deps tests/audio_test.c daemon/audio/sample_convert.h daemon/au
 	  $(HOST_BUILD)/daemon/audio/sfx.o $(HOST_BUILD)/shared/wire/sfx_shm.o \
 	  $(HOST_BUILD)/daemon/audio/jack.o $(HOST_BUILD)/daemon/audio/out_sdl.o \
 	  $(HOST_BUILD)/daemon/audio/out_airplay.o $(HOST_BUILD)/platform/sim/airplay_sim.o \
-	  $(HOST_BUILD)/daemon/media/media.o $(HOST_BUILD)/daemon/media/taglib_probe.o $(HOST_BUILD)/shared/pathcfg.o \
+	  $(HOST_BUILD)/daemon/media/media.o $(HOST_BUILD)/daemon/media/taglib_probe.o $(PL_TEXT_SRCS) $(HOST_BUILD)/shared/pathcfg.o \
 	  $(HOST_BUILD)/shared/log.o $(HOST_BUILD)/shared/fsutil.o \
 	  -lSDL3 -lavformat -lavcodec -lswresample -lavutil -ltag -lunistring -lsqlite3 -lstdc++ -lpthread -lm -lz
 	@ls -lh $(AUDIO_TEST_BIN)
@@ -887,7 +894,7 @@ mix-engine-test: host-deps tests/mix_engine_test.c daemon/audio/mix.h daemon/aud
 	  $(HOST_BUILD)/daemon/audio/sfx.o $(HOST_BUILD)/shared/wire/sfx_shm.o \
 	  $(HOST_BUILD)/daemon/audio/jack.o $(HOST_BUILD)/daemon/audio/out_sdl.o \
 	  $(HOST_BUILD)/daemon/audio/out_airplay.o $(HOST_BUILD)/platform/sim/airplay_sim.o \
-	  $(HOST_BUILD)/daemon/media/media.o $(HOST_BUILD)/daemon/media/taglib_probe.o $(HOST_BUILD)/shared/pathcfg.o \
+	  $(HOST_BUILD)/daemon/media/media.o $(HOST_BUILD)/daemon/media/taglib_probe.o $(PL_TEXT_SRCS) $(HOST_BUILD)/shared/pathcfg.o \
 	  $(HOST_BUILD)/shared/log.o $(HOST_BUILD)/shared/fsutil.o \
 	  -lSDL3 -lavformat -lavcodec -lswresample -lavutil -ltag -lunistring -lsqlite3 -lstdc++ -lpthread -lm -lz
 	@ls -lh $(MIX_ENGINE_TEST_BIN)
@@ -956,7 +963,7 @@ loudness-test: tests/loudness_test.c daemon/audio/loudness.c daemon/audio/loudne
                $(HOST_BUILD)/shared/log.o $(HOST_BUILD)/shared/fsutil.o
 	$(HOST_CC) -O2 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST \
 	  -I. -o $(LOUDNESS_TEST_BIN) tests/loudness_test.c daemon/audio/loudness.c daemon/audio/loudness_calc.c \
-	  daemon/media/media.c $(HOST_BUILD)/daemon/media/taglib_probe.o shared/pathcfg.c \
+	  daemon/media/media.c $(HOST_BUILD)/daemon/media/taglib_probe.o $(PL_TEXT_SRCS) shared/pathcfg.c \
 	  $(HOST_BUILD)/shared/log.o $(HOST_BUILD)/shared/fsutil.o \
 	  -lavformat -lavcodec -lswresample -lavutil -lsqlite3 -ltag -lunistring -lstdc++ \
 	  -lpthread -lm -lz
@@ -1755,6 +1762,25 @@ canvas-text-test: tests/canvas_text_test.c frontends/lvgl/visualizer/canvas.c $(
 	  $(shell pkg-config --libs freetype2) -lz -lpthread -lm
 	./canvas_text_test
 
+# Letters with accents in the music library (shared/pl_text.h), NW-A55.
+pl-text-test: tests/pl_text_test.c $(PL_TEXT_SRCS) $(APP_HEADERS)
+	$(if $(filter a55,$(DEVICE)),,$(error pl-text-test: use DEVICE=a55))
+	$(HOST_CC) -O1 -g -Wall -Wextra -I. -o pl_text_test tests/pl_text_test.c $(PL_TEXT_SRCS) -lunistring
+	./pl_text_test
+	python3 ../scripts/gen-pl-text.py --check
+
+PL_LIBRARY_TEST_SRCS := tests/pl_library_test.c frontends/lvgl/ui/ui_library.c frontends/lvgl/browser/files.c \
+                        frontends/lvgl/browser/m3u.c
+pl-library-test: $(PL_LIBRARY_TEST_SRCS) $(HOST_BUILD)/daemon/media/taglib_probe.o $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE) $(APP_HEADERS)
+	$(if $(filter a55,$(DEVICE)),,$(error pl-library-test: use DEVICE=a55))
+	$(HOST_CC) $(HOST_CFLAGS) $(HOST_FRONTEND_INCLUDES) -c tests/pl_library_test.c -o $(HOST_BUILD)/pl_library_test.o
+	$(HOST_CC) $(HOST_CFLAGS) $(HOST_FRONTEND_INCLUDES) -c frontends/lvgl/ui/ui_library.c -o $(HOST_BUILD)/pl_ui_library.o
+	$(HOST_CC) $(HOST_CFLAGS) $(HOST_FRONTEND_INCLUDES) -c frontends/lvgl/browser/files.c -o $(HOST_BUILD)/pl_files.o
+	$(HOST_CC) $(HOST_CFLAGS) $(HOST_FRONTEND_INCLUDES) -c frontends/lvgl/browser/m3u.c -o $(HOST_BUILD)/pl_m3u.o
+	$(HOST_CXX) -o pl_library_test $(HOST_BUILD)/pl_library_test.o $(HOST_BUILD)/pl_ui_library.o \
+	  $(HOST_BUILD)/pl_files.o $(HOST_BUILD)/pl_m3u.o $(HOST_BUILD)/daemon/media/taglib_probe.o $(HOST_CORE_ARCHIVE) $(HOST_LIBWIRE) $(HOST_LDLIBS)
+	./pl_library_test
+
 # The language of a player nobody has configured, once per DEVICE.
 DEFAULT_LANG_TEST_BIN := default_lang_test$(DEVICE_SUFFIX)
 DEFAULT_LANG_TEST_SRCS := tests/default_lang_test.c shared/i18n.c shared/region_config.c \
@@ -1774,7 +1800,7 @@ polish-test: $(POLISH_TEST_SRCS) tests/polish/shared/i18n/pl/pl_all.h $(APP_HEAD
 	  $(PROFILE_FLAGS) -Itests/polish -I. -o polish_test $(POLISH_TEST_SRCS) -lpthread
 	./polish_test
 
-.PHONY: default-lang-test polish-test wireless-ui-test trial-ui-test toast-test layout-test layout-check-test canvas-text-test
+.PHONY: default-lang-test polish-test pl-text-test pl-library-test wireless-ui-test trial-ui-test toast-test layout-test layout-check-test canvas-text-test
 
 FRONTEND_PREFS_TEST_BIN := frontend_prefs_test
 
@@ -1794,7 +1820,7 @@ frontend-prefs-test: tests/frontend_prefs_test.c platform/inproc/inproc_bridge.c
 
 tone-test: tests/tone_test.c daemon/media/media.c daemon/media/media.h daemon/media/taglib_probe.h $(HOST_BUILD)/daemon/media/taglib_probe.o
 	$(HOST_CC) -O2 -g -Wall -Wextra -Wno-unused-parameter -DMUSICOS_HOST \
-	  -I. -o $(TONE_TEST_BIN) tests/tone_test.c daemon/media/media.c $(HOST_BUILD)/daemon/media/taglib_probe.o \
+	  -I. -o $(TONE_TEST_BIN) tests/tone_test.c daemon/media/media.c $(HOST_BUILD)/daemon/media/taglib_probe.o $(PL_TEXT_SRCS) \
 	  -lavformat -lavcodec -lswresample -lavutil -ltag -lunistring -lstdc++ \
 	  -lpthread -lm -lz
 	./$(TONE_TEST_BIN)

@@ -14,6 +14,9 @@
 #include <libavutil/log.h>
 #include <libavutil/samplefmt.h>
 #include <libswresample/swresample.h>
+#if MUSICOS_FEATURE_POLISH
+#include "shared/pl_text.h"
+#endif
 
 #include <errno.h>
 #include <math.h>
@@ -82,7 +85,11 @@ static void format_rate(unsigned rate, int bits, char *out, size_t cap) {
 
 static void copy_tag(const AVDictionary *dict, const char *key, char *dst, size_t cap) {
     const AVDictionaryEntry *e = av_dict_get(dict, key, NULL, 0);
+#if MUSICOS_FEATURE_POLISH
+    if (e && e->value) pl_compose(dst, cap, e->value);   /* before the cut */
+#else
     if (e && e->value) snprintf(dst, cap, "%s", e->value);
+#endif
 }
 
 /* Keep this table in the same order as docs/library-metadata.md. Every entry

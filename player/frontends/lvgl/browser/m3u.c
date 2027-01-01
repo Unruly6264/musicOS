@@ -29,9 +29,13 @@ void m3u_add(BrowserUI *b, const char *path) {
     if (b->m3u_count >= B_MAX_M3U) return;
     M3UEntry *e = &b->m3u[b->m3u_count++];
     snprintf(e->path, sizeof(e->path), "%s", path);
+#if MUSICOS_FEATURE_POLISH
+    pl_name(e->name, sizeof(e->name), path, NULL);
+#else
     snprintf(e->name, sizeof(e->name), "%s", ui_base_name(path));
     char *dot = strrchr(e->name, '.');
     if (dot) *dot = 0;
+#endif
     e->count = m3u_count_entries(path);
 }
 
@@ -53,11 +57,26 @@ void scan_m3u_dir(BrowserUI *b, const char *dir, int depth) {
     closedir(d);
 }
 
+#if MUSICOS_FEATURE_POLISH
+#define NAME_CMP pl_compare
+
+/* The library index of one line, asked of every path at once: the daemon does
+ * the same for its own index (spelling.c). */
+static int line_track(PlPaths *paths, const char *resolved, const char *candidate) {
+    if (!paths) return ui_lib_find_path(resolved);
+    int exact, idx = pl_paths_find(paths, resolved, &exact);
+    if (!exact) idx = pl_paths_find(paths, candidate, &exact);
+    return idx >= 0 && (exact || pl_stands_for(ui_lib_borrow(idx)->path, candidate)) ? idx : -1;
+}
+#else
+#define NAME_CMP strcasecmp
+#endif
+
 void m3u_sort(BrowserUI *b) {
     for (int i = 1; i < b->m3u_count; i++) {
         M3UEntry key = b->m3u[i];
         int j = i - 1;
-        while (j >= 0 && strcasecmp(b->m3u[j].name, key.name) > 0) {
+        while (j >= 0 && NAME_CMP(b->m3u[j].name, key.name) > 0) {
             b->m3u[j + 1] = b->m3u[j];
             j--;
         }
@@ -72,6 +91,14 @@ int m3u_load(BrowserUI *b, const char *path, int *out, int cap) {
     ui_path_dirname(path, base, sizeof(base));
     int count = 0;
     int first = 1;
+#if MUSICOS_FEATURE_POLISH
+    PlPaths *paths = pl_paths_new();
+    for (int i = 0, n = ui_lib_count(); paths && i < n; i++)
+        if (pl_paths_add(paths, ui_lib_borrow(i)->path, i) != 0) {
+            pl_paths_free(paths);
+            paths = NULL;
+        }
+#endif
 
     while (fgets(line, sizeof(line), f) && count < cap) {
         if (first) {
@@ -94,8 +121,12 @@ int m3u_load(BrowserUI *b, const char *path, int *out, int cap) {
         const char *use = candidate;
         if (realpath(candidate, resolved)) use = resolved;
 
+#if MUSICOS_FEATURE_POLISH
+        int idx = line_track(paths, use, candidate);
+#else
         int idx = ui_lib_find_path(use);
         if (idx < 0) idx = ui_lib_find_path(candidate);
+#endif
         if (idx < 0) continue;
 
         int dup = 0;
@@ -103,6 +134,9 @@ int m3u_load(BrowserUI *b, const char *path, int *out, int cap) {
             if (out[i] == idx) { dup = 1; break; }
         if (!dup) out[count++] = idx;
     }
+#if MUSICOS_FEATURE_POLISH
+    pl_paths_free(paths);
+#endif
     fclose(f);
     return count;
 }

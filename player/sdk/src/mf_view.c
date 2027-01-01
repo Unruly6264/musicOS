@@ -35,7 +35,7 @@ static bool json_boolv(const JsonVal *obj, const char *key, bool dflt) {
 bool mf__json_str(const JsonVal *v, char *out, size_t cap) {
     if (!out || cap == 0) return false;
     out[0] = 0;
-    return json_str_to(v, out, cap) == 1;
+    return json_str_to(v, out, cap) == 1 && MF__WHOLE(out, cap);
 }
 
 void mf__view_defaults(MfView *v) {

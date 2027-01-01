@@ -21,6 +21,15 @@
 #define UI_LIB_UNKNOWN_ALBUM "@i18n:UNKNOWN_ALBUM"
 #define UI_LIB_UNKNOWN_ARTIST "@i18n:UNKNOWN_ARTIST"
 
+/* A file name for a label.  NW-A55: letters and their accents as one character
+ * (shared/pl_text.h), in a static buffer.  Never for a path that is opened. */
+#if MUSICOS_FEATURE_POLISH
+#define UI_SHOWN(name) ui_shown(name)
+const char *ui_shown(const char *name);
+#else
+#define UI_SHOWN(name) (name)
+#endif
+
 /* Shell build: bind the one SDK client.  Legacy build: no-op. */
 void ui_lib_bind(MfClient *mf);
 

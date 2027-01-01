@@ -15,6 +15,22 @@
 #include <string.h>
 #include <strings.h>
 
+#if MUSICOS_FEATURE_POLISH      /* NW-A55: the order of the shell, ui_library.c */
+#include "shared/pl_text.h"
+
+static PlTrack pl_track(const LibraryTrack *t) {
+    return (PlTrack){ t->album_artist, t->artist, t->album, t->title, t->path,
+                      t->disc_no, t->track_no };
+}
+
+int library_track_order_cmp(const LibraryTrack *a, const LibraryTrack *b) {
+    if (a == b) return 0;
+    if (!a) return -1;
+    if (!b) return 1;
+    PlTrack x = pl_track(a), y = pl_track(b);
+    return pl_track_cmp(&x, &y);
+}
+#else
 static int text_cmp(const char *a, const char *b) {
     int r = strcasecmp(a, b);
     return r ? r : strcmp(a, b);
@@ -62,3 +78,4 @@ int library_track_order_cmp(const LibraryTrack *a, const LibraryTrack *b) {
     if (r) return r;
     return strcmp(a->path, b->path);
 }
+#endif

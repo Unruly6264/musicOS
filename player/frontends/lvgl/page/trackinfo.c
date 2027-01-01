@@ -489,7 +489,7 @@ static int build_rows(TrackInfoSheet *s, const MfTrackInfo *t) {
     y = add_action_row(s, y, TR(STR_PAGE_TI_ADD_TO_PLAYLIST));
     const char *base = strrchr(t->path, '/');
     base = base ? base + 1 : t->path;
-    y = add_row(s, y, TR(STR_PAGE_TI_FILENAME), base, LINK_FILE, NULL);
+    y = add_row(s, y, TR(STR_PAGE_TI_FILENAME), UI_SHOWN(base), LINK_FILE, NULL);
 
     char rate[32], depth[32], duration[32], size[32], bitrate[32], channels[32];
     fmt_rate(parse_rate(t), rate, sizeof(rate));

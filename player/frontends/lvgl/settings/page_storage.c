@@ -2,6 +2,9 @@
 #include "frontends/lvgl/app/app_runtime.h"
 #include "frontends/lvgl/ui/ui_library.h"
 
+#if MUSICOS_FEATURE_POLISH
+#include "shared/pl_text.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -403,7 +406,11 @@ static void ignored_restore_cb(lv_event_t *e) {
     snprintf(path, sizeof(path), "%s", s->ignored_paths[idx]);
     const char *base = strrchr(path, '/');
     base = base ? base + 1 : path;
+#if MUSICOS_FEATURE_POLISH
+    pl_compose(name, sizeof(name), base);
+#else
     snprintf(name, sizeof(name), "%s", base);
+#endif
     if (ui_lib_set_dir_ignored(path, 0) != 0) {
         show_toast(s, TR(STR_SET_IGN_RESTORE_ERR));
         return;
@@ -431,7 +438,12 @@ void build_ignored(SettingsUI *s) {
         snprintf(path, sizeof(path), "%s", s->ignored_paths[i]);
         const char *base = strrchr(path, '/');
         base = base ? base + 1 : path;
+#if MUSICOS_FEATURE_POLISH      /* the button keeps its index, so `path` is only a label */
+        pl_compose(name, sizeof(name), base);
+        pl_compose(path, sizeof(path), path);
+#else
         snprintf(name, sizeof(name), "%s", base);
+#endif
         SettingsRow r = add_row(s, y, 96, LV_SYMBOL_DIRECTORY, name, path,
                                 TR(STR_SET_IGN_RESTORE), 0, ignored_restore_cb, s);
         lv_obj_set_user_data(r.row, (void *)(intptr_t)i);

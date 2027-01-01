@@ -8,12 +8,45 @@
 int dir_entry_cmp(const void *a, const void *b) {
     const DirEntry *x = a, *y = b;
     if (x->is_dir != y->is_dir) return y->is_dir - x->is_dir;
+#if MUSICOS_FEATURE_POLISH
+    int r = pl_compare(x->shown ? x->shown : x->name, y->shown ? y->shown : y->name);
+#else
     int r = strcasecmp(x->name, y->name);
+#endif
     if (r) return r;
     /* Deterministic order when two names differ only in case; the queue keeps
      * this same filename order (ADR-0039). */
     return strcmp(x->name, y->name);
 }
+
+#if MUSICOS_FEATURE_POLISH
+static char *shown_copy(const char *text) {
+    size_t size = strlen(text) + 1;
+    char *s = malloc(size);
+    if (s) pl_compose(s, size, text);
+    return s;
+}
+
+static const char *shown_at(void *all, int i) { return ((char **)all)[i]; }
+
+/* Without memory the folder plays in the order of the library. */
+void folder_order(int *idx, int n) {
+    char **paths = n > 1 ? calloc((size_t)n, sizeof(*paths)) : NULL;
+    int *was = paths ? malloc((size_t)n * sizeof(*was)) : NULL, ok = was != NULL;
+    for (int i = 0; ok && i < n; i++) {
+        const MfTrackInfo *t = ui_lib_borrow(idx[i]);
+        was[i] = idx[i];
+        paths[i] = t ? shown_copy(t->path) : NULL;
+        ok = paths[i] != NULL;
+    }
+    int *order = ok ? pl_sorted(n, shown_at, paths) : NULL;
+    for (int i = 0; order && i < n; i++) idx[i] = was[order[i]];
+    free(order);
+    free(was);
+    for (int i = 0; paths && i < n; i++) free(paths[i]);
+    free(paths);
+}
+#endif
 
 void build_files_root(BrowserUI *b) {
     set_section(b, TR(STR_BR_STORAGE));
@@ -45,6 +78,9 @@ void build_files_dir(BrowserUI *b) {
             snprintf(ents[n].name, sizeof(ents[n].name), "%s", de->d_name);
             ents[n].is_dir = isdir;
             ents[n].size = st.st_size;
+#if MUSICOS_FEATURE_POLISH
+            ents[n].shown = shown_copy(de->d_name);
+#endif
             n++;
         }
         closedir(d);
@@ -72,11 +108,14 @@ void build_files_dir(BrowserUI *b) {
             ui_human_size(ents[i].size, sizebuf, sizeof(sizebuf));
         item_add(b, ents[i].is_dir ? IT_DIR : IT_PLAY_PATH, 0, path, NULL,
                  ents[i].is_dir ? LV_SYMBOL_DIRECTORY : LV_SYMBOL_AUDIO,
-                 ents[i].name,
+                 UI_SHOWN(ents[i].name),
                  ents[i].is_dir
                      ? (ignored ? TR(STR_BR_FOLDER_IGNORED) : TR(STR_BR_FOLDER))
                      : TR(STR_BR_AUDIO_FILE),
                  ents[i].is_dir ? NULL : sizebuf, 0);
     }
+#if MUSICOS_FEATURE_POLISH
+    for (int i = 0; i < n; i++) free(ents[i].shown);
+#endif
     free(ents);
 }

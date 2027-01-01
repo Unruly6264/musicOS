@@ -64,11 +64,15 @@ int has_audio_suffix(const char *name) {
 }
 
 void strip_ext(const char *path, char *out, size_t outsz) {
+#if MUSICOS_FEATURE_POLISH
+    pl_name(out, outsz, path, NULL);
+#else
     const char *base = strrchr(path, '/');
     base = base ? base + 1 : path;
     snprintf(out, outsz, "%s", base);
     char *dot = strrchr(out, '.');
     if (dot) *dot = 0;
+#endif
 }
 
 void sibling_cover(const char *path, char *out, size_t cap) {
@@ -305,7 +309,11 @@ const char *library_track_album_artist(const LibraryTrack *t) {
 static int artist_entry_cmp(const void *a, const void *b) {
     const ArtistEntry *x = (const ArtistEntry *)a;
     const ArtistEntry *y = (const ArtistEntry *)b;
+#if MUSICOS_FEATURE_POLISH
+    int c = pl_compare(x->name, y->name);
+#else
     int c = strcasecmp(x->name, y->name);
+#endif
     return c ? c : x->id - y->id;
 }
 

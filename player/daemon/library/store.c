@@ -44,6 +44,7 @@ int db_open(const char *path, sqlite3 **out) {
     db_exec(db, "PRAGMA journal_mode=WAL;");
     db_exec(db, "PRAGMA synchronous=NORMAL;");
     db_exec(db, "PRAGMA foreign_keys=ON;");
+    IF_POLISH(db_add_order(db);)
     *out = db;
     return 0;
 }
@@ -391,8 +392,6 @@ int load_snapshot(sqlite3 *db) {
 }
 
 /* ------------------------------------------------------------------ */
-
-/* ------------------------------------------------------------------ */
 /* m3u playlist index                                                  */
 /* ------------------------------------------------------------------ */
 
@@ -470,6 +469,7 @@ int playlist_db_replace(sqlite3 *db, const char *path, int root_id) {
 
     char line[2048];
     int first = 1;
+    IF_POLISH(PlPaths *other = NULL;)
     while (fgets(line, sizeof(line), f)) {
         if (first) {
             first = 0;
@@ -507,6 +507,7 @@ int playlist_db_replace(sqlite3 *db, const char *path, int root_id) {
             sqlite3_reset(sel);
             sqlite3_clear_bindings(sel);
         }
+        IF_POLISH(if (track_id < 0) track_id = playlist_other_spelling(db, &other, candidate);)
         if (track_id < 0) continue;
 
         int dup = 0;
@@ -516,9 +517,11 @@ int playlist_db_replace(sqlite3 *db, const char *path, int root_id) {
     }
     sqlite3_finalize(sel);
     fclose(f);
+    IF_POLISH(pl_paths_free(other);)
 
     char name[128];
     playlist_basename(path, name, sizeof(name));
+    IF_POLISH(pl_compose(name, sizeof(name), name);)
     if (!name[0]) snprintf(name, sizeof(name), "playlist");
 
     int ok = 0;
@@ -622,7 +625,7 @@ int library_playlist_get(int idx, LibraryPlaylist *out) {
         " (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id=p.id)"
         " FROM playlists p JOIN roots r ON r.id=p.root_id"
         " WHERE r.present=1"
-        " ORDER BY p.name COLLATE NOCASE, p.path LIMIT 1 OFFSET ?",
+        " ORDER BY p.name COLLATE " PLAYLIST_ORDER ", p.path LIMIT 1 OFFSET ?",
         -1, &st, NULL) != SQLITE_OK)
         return -1;
     sqlite3_bind_int(st, 1, idx);

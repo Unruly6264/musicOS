@@ -27,6 +27,17 @@
 
 #define ARTIST_INDEX_MAX 2048
 
+/* NW-A55 knows that a letter with an accent can be written in two ways
+ * (shared/pl_text.h); the other players are built as before. */
+#if MUSICOS_FEATURE_POLISH
+#include "shared/pl_text.h"
+#define IF_POLISH(code) code
+#define PLAYLIST_ORDER "PL"
+#else
+#define IF_POLISH(code)
+#define PLAYLIST_ORDER "NOCASE"
+#endif
+
 typedef struct {
     const char *path;
     const char *kind;
@@ -98,6 +109,13 @@ int db_exec(sqlite3 *db, const char *sql);
 int playlist_db_replace(sqlite3 *db, const char *path, int root_id);
 int playlist_db_forget(sqlite3 *db, const char *path);
 int playlist_root_id(const char *path);
+#if MUSICOS_FEATURE_POLISH
+/* spelling.c.  The collation PLAYLIST_ORDER; db_open() calls it. */
+void db_add_order(sqlite3 *db);
+/* The track a line of an m3u means when no path has its bytes, or -1.  *paths
+ * is NULL at first and made by the first such line; free it after the file. */
+int playlist_other_spelling(sqlite3 *db, PlPaths **paths, const char *line_path);
+#endif
 int db_open(const char *path, sqlite3 **out);
 void track_from_row(sqlite3_stmt *st, LibraryTrack *t);
 void publish_track(const LibraryTrack *t);

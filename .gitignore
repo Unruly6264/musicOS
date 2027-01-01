@@ -57,3 +57,5 @@ backup/
 *.key
 # macOS
 .DS_Store
+player/pl_text_test
+player/pl_library_test

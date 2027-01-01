@@ -14,6 +14,9 @@
 #include "frontends/lvgl/ui/ui_library.h"
 #include "shared/i18n.h"
 #include "shared/pathcfg.h"
+#if MUSICOS_FEATURE_POLISH
+#include "shared/pl_text.h"
+#endif
 #include "frontends/lvgl/ui/cover_thumbs.h"
 #include "frontends/lvgl/ui/ui_list.h"
 #include "frontends/lvgl/ui/ui_shell.h"
@@ -183,6 +186,10 @@ struct BrowserUI {
 /* ---- helpers (browser.c) -------------------------------------------- */
 void ui_trim(char *s);
 const char *ui_base_name(const char *path);
+#if MUSICOS_FEATURE_POLISH
+/* Library indices of a folder in the order of its list (files.c). */
+void folder_order(int *idx, int n);
+#endif
 void ui_path_dirname(const char *path, char *out, size_t n);
 int ui_has_suffix(const char *name, const char *suffix);
 int ui_is_audio(const char *name);
@@ -261,6 +268,9 @@ typedef struct {
     char name[256];
     int is_dir;
     long long size;
+#if MUSICOS_FEATURE_POLISH
+    char *shown;          /* `name` as on the label; `name` opens the file */
+#endif
 } DirEntry;
 
 int dir_entry_cmp(const void *a, const void *b);

@@ -352,6 +352,9 @@ static int folder_collect(const char *path, int *out, int max) {
         const MfTrackInfo *t = ui_lib_borrow(i);
         if (t && folder_path_under(t->path, path)) out[k++] = i;
     }
+#if MUSICOS_FEATURE_POLISH
+    folder_order(out, k);
+#endif
     return k;
 }
 

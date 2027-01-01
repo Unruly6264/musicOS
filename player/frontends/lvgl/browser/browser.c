@@ -670,7 +670,7 @@ static const char *page_title(BrowserUI *b) {
     case BP_M3U: return TR(STR_BR_PLAYLISTS);
     case BP_M3U_TRACKS: {
         static char name[128];
-        snprintf(name, sizeof(name), "%s", ui_base_name(b->page.arg));
+        snprintf(name, sizeof(name), "%s", UI_SHOWN(ui_base_name(b->page.arg)));
         char *dot = strrchr(name, '.');
         if (dot) *dot = 0;
         return name;
@@ -691,7 +691,7 @@ static const char *page_title(BrowserUI *b) {
         return i18n_localize(b->page.arg, title_buf, sizeof(title_buf));
     }
     case BP_FILES_ROOT: return TR(STR_BR_FILES);
-    case BP_FILES_DIR: return ui_base_name(b->page.arg);
+    case BP_FILES_DIR: return UI_SHOWN(ui_base_name(b->page.arg));
     default: return TR(STR_BR_BROWSE);
     }
 }
@@ -882,7 +882,7 @@ static const char *page_queue_label(BrowserUI *b) {
     case BP_FILES_DIR:
         if (!strcmp(b->page.arg, music_root())) return TR(STR_INTERNAL_STORAGE);
         if (!strcmp(b->page.arg, music_sd_root())) return TR(STR_SD_CARD);
-        return ui_base_name(b->page.arg);
+        return UI_SHOWN(ui_base_name(b->page.arg));
     default:
         return NULL;
     }

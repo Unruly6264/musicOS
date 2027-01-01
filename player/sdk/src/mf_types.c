@@ -44,3 +44,17 @@ MfError mf_error_from_code(const char *code) {
     if (!strcmp(code, "INTERNAL")) return MF_ERR_PROTOCOL;
     return MF_ERR_PROTOCOL;
 }
+
+#if MUSICOS_FEATURE_POLISH
+bool mf__whole(char *out, size_t cap) {
+    size_t n = strlen(out), tail = 0;
+    if (n + 1 < cap) return true;
+    while (tail < 3 && tail < n && ((unsigned char)out[n - 1 - tail] & 0xC0) == 0x80) tail++;
+    if (tail < n) {
+        unsigned char lead = (unsigned char)out[n - 1 - tail];
+        size_t want = lead >= 0xF0 ? 3 : lead >= 0xE0 ? 2 : lead >= 0xC0 ? 1 : 0;
+        if (tail < want) out[n - 1 - tail] = 0;
+    }
+    return true;
+}
+#endif

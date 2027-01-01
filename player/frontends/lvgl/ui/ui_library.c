@@ -7,6 +7,11 @@
 #include <strings.h>
 
 #include "musicos_frontend/mf_commands.h"
+#if MUSICOS_FEATURE_POLISH
+#include "shared/pl_text.h"
+
+#include <stdlib.h>
+#endif
 
 static MfClient *g_mf;
 
@@ -44,6 +49,70 @@ int ui_lib_find_id(int id) {
     return -1;
 }
 
+#if MUSICOS_FEATURE_POLISH
+const char *ui_shown(const char *name) {
+    static char shown[256];
+    pl_compose(shown, sizeof(shown), name);
+    return shown;
+}
+
+/* NW-A55: the order of every track and artist, worked out once per version of
+ * the library (shared/pl_text.h).  The daemon's order.c has the same one. */
+static struct {
+    const MfTrackInfo *first;     /* which copy of the library this is about */
+    unsigned generation;
+    int count, artist_count;
+    int *ranks, *artists;         /* NULL: no memory, compare the texts */
+} g_order = { .count = -1 };
+
+static void track_at(void *ctx, int i, PlTrack *out) {
+    (void)ctx;
+    const MfTrackInfo *t = ui_lib_borrow(i);
+    *out = (PlTrack){ t->album_artist, t->artist, t->album, t->title, t->path,
+                      (int)t->disc_no, (int)t->track_no };
+}
+
+static const char *artist_at(void *names, int i) {
+    return ((MfArtistInfo *)names)[i].name;
+}
+
+static int *artist_order(int n) {
+    MfArtistInfo *names = n > 0 ? calloc((size_t)n, sizeof(*names)) : NULL;
+    if (!names) return NULL;
+    for (int i = 0; i < n; i++) mf_lib_artist_at(g_mf, i, &names[i]);
+    int *order = pl_sorted(n, artist_at, names);
+    free(names);
+    return order;
+}
+
+static void order_refresh(void) {
+    int n = ui_lib_count(), artists = ui_lib_artist_count();
+    const MfTrackInfo *first = ui_lib_borrow(0);
+    unsigned generation = ui_lib_generation();
+    if (g_order.first == first && g_order.generation == generation &&
+        g_order.count == n && g_order.artist_count == artists) return;
+    free(g_order.ranks);
+    free(g_order.artists);
+    g_order.first = first;
+    g_order.generation = generation;
+    g_order.count = n;
+    g_order.artist_count = artists;
+    g_order.ranks = pl_track_ranks(n, track_at, NULL);
+    g_order.artists = artist_order(artists);
+}
+
+int ui_lib_index_cmp(int ia, int ib) {
+    if (ia == ib) return 0;
+    if (!ui_lib_borrow(ia)) return -1;
+    if (!ui_lib_borrow(ib)) return 1;
+    order_refresh();
+    if (g_order.ranks) return g_order.ranks[ia] < g_order.ranks[ib] ? -1 : 1;
+    PlTrack a, b;
+    track_at(NULL, ia, &a);
+    track_at(NULL, ib, &b);
+    return pl_track_cmp(&a, &b);
+}
+#else
 static int text_cmp(const char *a, const char *b) {
     int r = strcasecmp(a, b);
     return r ? r : strcmp(a, b);
@@ -87,6 +156,7 @@ int ui_lib_index_cmp(int ia, int ib) {
     if (r) return r;
     return strcmp(a->path, b->path);
 }
+#endif
 
 bool ui_lib_dir_ignored(const char *dir) {
     return g_mf && dir ? mf_lib_dir_ignored(g_mf, dir) : false;
@@ -167,6 +237,10 @@ int ui_lib_artist_count(void) {
 }
 
 bool ui_lib_artist_at(int idx, MfArtistInfo *out) {
+#if MUSICOS_FEATURE_POLISH
+    if (g_mf) order_refresh();
+    if (g_order.artists && idx >= 0 && idx < g_order.artist_count) idx = g_order.artists[idx];
+#endif
     return g_mf ? mf_lib_artist_at(g_mf, idx, out) : false;
 }
 
