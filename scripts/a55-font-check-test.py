@@ -70,7 +70,10 @@ def font(chars, empty=(), kind=12, long_loca=True, magic=b"\0\1\0\0", outlines=T
 
 
 def missing(data):
-    return [w.split(":")[0] for w in tool.check(data, any_file=True)]
+    try:
+        return [w.split(":")[0] for w in tool.check(data, any_file=True)]
+    except (ValueError, struct.error) as e:
+        return ["cannot read it: %s" % e]
 
 
 check("GB 2312 has 6763 characters", len(tool.gb2312()) == 6763)

@@ -80,9 +80,35 @@ start)
 	# runs, so do it here before the frontend starts.
 	FONT=/opt3/musicOS/data/font.otf
 	mkdir -p /opt3/musicOS/data
+	# NW-A55: the font is 13 MB, and the power may go at any moment.  The copy
+	# gets its name only when it is whole and on the disk; until then, and when
+	# anything fails, the old font stays.  Contents are compared, not dates: the
+	# clock may be wrong.
+	if grep -qx device=a55 /etc/musicos-release 2>/dev/null; then
+		SRC=/contents/musicOS/player/font.otf
+		rm -f "$FONT.new"
+		if [ -s "$SRC" ] && ! cmp -s "$SRC" "$FONT" 2>/dev/null; then
+			# Two copies for a moment, and 4 MB for whoever writes meanwhile.
+			need=$(($(wc -c <"$SRC") / 1024 + 4096))
+			free=$(df -kP /opt3/musicOS/data 2>/dev/null | awk 'NR == 2 { print $4 }')
+			if [ "${free:-$need}" -ge "$need" ] &&
+			   cp "$SRC" "$FONT.new" 2>/dev/null &&
+			   cmp -s "$SRC" "$FONT.new" && sync &&
+			   mv -f "$FONT.new" "$FONT"; then
+				sync
+			else
+				rm -f "$FONT.new"
+				[ ! -e /dev/kmsg ] || echo "S91musicos-ui: font.otf not copied, $free KB free, $need needed" >/dev/kmsg
+			fi
+		fi
+	else
+	# NW-A55 end
 	if [ ! -s "$FONT" ] || [ /contents/musicOS/player/font.otf -nt "$FONT" ]; then
 		cp /contents/musicOS/player/font.otf "$FONT" 2>/dev/null || rm -f "$FONT"
 	fi
+	# NW-A55: the end of that else
+	fi
+	# NW-A55 end
 
 	# The frontend needs the Mali libs from p19; the launcher passes the same
 	# LD_LIBRARY_PATH down to the child.

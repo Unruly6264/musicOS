@@ -222,6 +222,10 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           $BOOT_TEST_SH ./scripts/boot-unchanged-test.sh
 
+      - name: The font is copied whole or not at all
+        if: ${{ !cancelled() }}
+        run: python3 scripts/a55-font-copy-test.py "$BOOT_TEST_SH"
+
   # Breaks the start code on purpose: do the tests notice?  Only a selection; all
   # of it takes over an hour, on a computer: boot-fallback-test.sh --mutate.
   mutate:

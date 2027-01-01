@@ -20,6 +20,7 @@ BASE=${BASE:-bfca267}
 FILES="initramfs bootui scripts panel_geometry.h player/platform"
 S00=br2-external/board/musicos/rootfs-overlay/etc/init.d/S00musicos
 S17=${S00%S00musicos}S17dac
+S91=${S00%S00musicos}S91musicos-ui
 DOWN=br2-external/board/musicos/rootfs-overlay/usr/bin/musicos-shutdown
 want=${1:-all}
 case $want in all|authors|a55) ;; *) echo "usage: $0 [authors|a55]" >&2; exit 2 ;; esac
@@ -215,6 +216,10 @@ same_shutdown() {
 	[ "$(grep -c '^	# NW-A55' "$DOWN")" = 4 ] || return 1
 	git show "$BASE:$DOWN" >"$T/down.old" && sed '/^	# NW-A55: /,/^	# NW-A55 end$/d' "$DOWN" >"$T/down.new" && cmp "$T/down.old" "$T/down.new"
 }
+same_ui() { # the same for S91musicos-ui, see a55-font-copy-test.py
+	[ "$(grep -c '^	# NW-A55' "$S91")" = 4 ] || return 1
+	git show "$BASE:$S91" >"$T/ui.old" && sed '/^	# NW-A55: /,/^	# NW-A55 end$/d' "$S91" >"$T/ui.new" && cmp "$T/ui.old" "$T/ui.new"
+}
 same_ramdisk() { # same_ramdisk <base root> <"vars for old"> <"vars for new">
 	# shellcheck disable=SC2086
 	build old "$1" $2 || { show_log; return 1; }
@@ -229,6 +234,7 @@ if [ "$want" != a55 ]; then
 	echo "== ZX300A and WM1A against $BASE, objects by: $OBJ_CC"
 	check "start scripts, S00musicos and S17dac unchanged" same_start
 	check "musicos-shutdown unchanged but for the part of NW-A55" same_shutdown
+	check "S91musicos-ui unchanged but for the parts of NW-A55" same_ui
 	for h in 800 854; do
 		[ $h = 800 ] && d=zx300a || d=wm1a
 		for b in stock previous; do

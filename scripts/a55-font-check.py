@@ -40,7 +40,6 @@ GROUPS = (
     ("Polish letters", POLISH),
     ("Polish quotation marks and dashes", "„”–—…"),
     ("ASCII", "".join(map(chr, range(0x21, 0x7F)))),
-    ("若 and 住", "若住"),
     ("GB 2312", gb2312()),
 )
 

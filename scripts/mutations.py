@@ -771,6 +771,61 @@ in_file("scripts/dac-table-test.py", "profile", mistakes=[
     mistake("--lists always fails", "        return 1 if why else 0\n", "        return 1\n"),
 ])
 
+# NW-A55: the copy of the font to /opt3, and the check of the font itself.
+A55_IF = "if grep -qx device=a55 /etc/musicos-release 2>/dev/null; then"
+in_file("br2-external/board/musicos/rootfs-overlay/etc/init.d/S91musicos-ui", "font", mistakes=[
+    mistake("font: for ZX300A instead of A55", A55_IF, A55_IF.replace("device=a55", "device=zx300a")),
+    mistake("font: on every player", A55_IF, "if :; then"),
+    mistake("font: never", A55_IF, "if false; then"),
+    mistake("font: half a copy from before stays", "\t\trm -f \"$FONT.new\"\n\t\tif [ -s", "\t\tif [ -s"),
+    mistake("font: no source copied too", "[ -s \"$SRC\" ] && ", "true && "),
+    mistake("font: empty source copied", "[ -s \"$SRC\" ]", "[ -e \"$SRC\" ]"),
+    mistake("font: always copied", "! cmp -s \"$SRC\" \"$FONT\" 2>/dev/null", "true"),
+    mistake("font: never copied", "! cmp -s \"$SRC\" \"$FONT\" 2>/dev/null", "false"),
+    mistake("font: dates compared", "! cmp -s \"$SRC\" \"$FONT\" 2>/dev/null", "[ \"$SRC\" -nt \"$FONT\" ]"),
+    mistake("font: only sizes compared", "! cmp -s \"$SRC\" \"$FONT\" 2>/dev/null", "[ $(wc -c <\"$SRC\") -ne $(cat \"$FONT\" 2>/dev/null | wc -c) ]"),
+    mistake("font: copied straight into place", "cp \"$SRC\" \"$FONT.new\" 2>/dev/null", "cp \"$SRC\" \"$FONT\" 2>/dev/null && cp \"$FONT\" \"$FONT.new\""),
+    mistake("font: copy not compared", "cmp -s \"$SRC\" \"$FONT.new\" && sync", "sync"),
+    mistake("font: no sync before mv", "\"$FONT.new\" && sync &&\n", "\"$FONT.new\" &&\n"),
+    mistake("font: no sync after mv", "\t\t\t\tsync\n\t\t\telse\n", "\t\t\t\t:\n\t\t\telse\n"),
+    mistake("font: sync only after mv", change(("\"$FONT.new\" && sync &&\n", "\"$FONT.new\" &&\n"),
+                                              ("mv -f \"$FONT.new\" \"$FONT\"; then", "mv -f \"$FONT.new\" \"$FONT\" && sync; then"))),
+    mistake("font: failed cp ignored", "cp \"$SRC\" \"$FONT.new\" 2>/dev/null &&", "{ cp \"$SRC\" \"$FONT.new\" 2>/dev/null || :; } &&", same="the comparison after it finds every copy that is not whole"),
+    mistake("font: failed sync ignored", "&& sync &&\n", "&& { sync || :; } &&\n"),
+    mistake("font: failed mv ignored", "mv -f \"$FONT.new\" \"$FONT\"; then", "{ mv -f \"$FONT.new\" \"$FONT\" || :; }; then"),
+    mistake("font: half a copy stays", "\t\t\t\trm -f \"$FONT.new\"\n", ""),
+    mistake("font: old font removed after a failure", "\t\t\t\trm -f \"$FONT.new\"\n", "\t\t\t\trm -f \"$FONT.new\" \"$FONT\"\n"),
+    mistake("font: failure not in the kernel log", "echo \"S91musicos-ui: font.otf not copied, $free KB free, $need needed\" >/dev/kmsg", ":"),
+    mistake("font: no room to spare", "/ 1024 + 4096))", "/ 1024))"),
+    mistake("font: just enough room refused", "-ge \"$need\"", "-gt \"$need\""),
+    mistake("font: room not looked at", "[ \"${free:-$need}\" -ge \"$need\" ] &&", "true &&"),
+    mistake("font: unknown room is none", "${free:-$need}", "${free:-0}"),
+    mistake("font: bytes taken for KB", "<\"$SRC\") / 1024 + 4096", "<\"$SRC\") + 4096"),
+    mistake("font: used space read as free", "print $4 }", "print $3 }"),
+    mistake("font: failed copy stops the interface", "needed\" >/dev/kmsg\n", "needed\" >/dev/kmsg\n\t\t\t\texit 1\n"),
+    mistake("font: the authors' copy on A55 too", change(("\telse\n\t# NW-A55 end\n", "\tfi\n\t# NW-A55 end\n"),
+                                                        ("\t# NW-A55: the end of that else\n\tfi\n", "\t# NW-A55: the end of that else\n"))),
+])
+
+in_file("scripts/a55-font-check.py", "letters", mistakes=[
+    mistake("one Polish letter forgotten", "ŁŃÓŚŹŻ\"", "ŁŃÓŚŹ\""),
+    mistake("one digit of the sum", "SHA256 = \"37723401", "SHA256 = \"37723402", same="only the real font can show that, and it is not in the repository"),
+    mistake("exact file only with --any-file", "not any_file and digest", "any_file and digest"),
+    mistake("--any-file ignored", "not any_file and digest", "digest"),
+    mistake("quotation marks not asked for", "    (\"Polish quotation marks and dashes\", \"„”–—…\"),\n", ""),
+    mistake("empty glyph counts as drawn", "return end > start", "return end >= start"),
+    mistake("no glyph counts as drawn", "if not glyph:\n            return False", "if not glyph:\n            return True"),
+    mistake("unreadable counts as good", "return 2\n", "return 0\n"),
+    mistake("unreadable counts as wrong font", "return 2\n", "return 1\n"),
+    mistake("missing characters give 0", "    if wrong:\n        return 1\n", "    if wrong:\n        return 0\n"),
+    mistake("cut off table not seen", "if off + length > len(data):", "if False:"),
+    mistake("format 4: delta not added", "(glyph + deltas[i]) & 0xFFFF", "glyph & 0xFFFF"),
+    mistake("format 4: table of glyphs not used", "if ranges[i]:", "if False:"),
+    mistake("format 12: one glyph further", "glyph + c - first", "glyph + c - first + 1"),
+    mistake("GB 2312: one row less", "range(0xB0, 0xF8)", "range(0xB0, 0xF7)"),
+    mistake("short loca read as long", "if struct.unpack_from(\">h\", self.data, self._table(b\"head\") + 50)[0]:", "if True:"),
+])
+
 in_file("br2-external/board/musicos/rootfs-overlay/usr/bin/musicos-shutdown", "sh", cases="^c_down", mistakes=[
     mistake("on every player", " && grep -qx device=a55 /etc/musicos-release; then", "; then"),
     mistake("without the marker", "if [ -e \"$RUN/dac-table\" ] && grep", "if grep"),
