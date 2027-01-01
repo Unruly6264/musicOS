@@ -183,6 +183,10 @@ jobs:
         if: ${{ !cancelled() && matrix.device == 'a55' }}
         run: make -C player -j"$(nproc)" trial-ui-test DEVICE="$DEVICE"
 
+      - name: Messages at the bottom of the screen
+        if: ${{ !cancelled() && matrix.device == 'a55' }}
+        run: make -C player -j"$(nproc)" toast-test DEVICE="$DEVICE"
+
       - name: Time limits of the boot menu
         if: ${{ !cancelled() }}
         run: make -C bootui timeout-test DEVICE="$DEVICE"

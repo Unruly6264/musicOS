@@ -373,7 +373,7 @@ SHELL_UI_SRCS := frontends/lvgl/app/musicos_shell_ui_main.c frontends/lvgl/app/s
                  frontends/lvgl/page/statusbar.c frontends/lvgl/page/cover.c \
                  frontends/lvgl/page/nowplaying.c frontends/lvgl/page/trackinfo.c \
                  frontends/lvgl/page/quick.c frontends/lvgl/page/mini.c \
-                 frontends/lvgl/page/toast.c frontends/lvgl/page/pull.c \
+                 frontends/lvgl/page/$(if $(filter a55,$(DEVICE)),toast_a55,toast).c frontends/lvgl/page/pull.c \
                  frontends/lvgl/app/indev_lvgl.c \
                  $(if $(filter a55,$(DEVICE)),frontends/lvgl/page/trial.c \
                  frontends/lvgl/page/trial_state.c frontends/lvgl/app/shell_trial.c) \
@@ -1712,6 +1712,18 @@ trial-ui-test: tests/trial_ui_test.c $(TRIAL_UI_TEST_INC) $(TRIAL_UI_TEST_OBJS) 
 	  $(shell pkg-config --libs freetype2) -lz -lpthread -lm
 	./$(TRIAL_UI_TEST_BIN)
 
+# The toast of NW-A55, with the strings of the device.  FONT: one with Polish letters.
+TOAST_TEST_SRCS := tests/toast_test.c frontends/lvgl/page/toast_a55.c \
+                   frontends/lvgl/ui/ui_widgets.c frontends/lvgl/ui/ui_scale.c \
+                   frontends/lvgl/ui/ui_theme.c shared/i18n.c shared/fsutil.c shared/log.c
+
+toast-test: $(TOAST_TEST_SRCS) $(HOST_BUILD)/liblvgl.a
+	$(if $(filter a55,$(DEVICE)),,$(error toast-test: only NW-A55 has this toast, use DEVICE=a55))
+	$(HOST_CC) $(filter-out -DMUSICOS_HOST -DMUSICOS_SIM,$(HOST_CFLAGS)) $(UI_SCALE_FLAGS) $(HOST_FRONTEND_INCLUDES) \
+	  -o toast_test $(TOAST_TEST_SRCS) $(HOST_BUILD)/liblvgl.a \
+	  $(shell pkg-config --libs freetype2) -lz -lpthread -lm
+	./toast_test $(FONT)
+
 # The language of a player nobody has configured, once per DEVICE.
 DEFAULT_LANG_TEST_BIN := default_lang_test$(DEVICE_SUFFIX)
 DEFAULT_LANG_TEST_SRCS := tests/default_lang_test.c shared/i18n.c shared/region_config.c \
@@ -1731,7 +1743,7 @@ polish-test: $(POLISH_TEST_SRCS) tests/polish/shared/i18n/pl/pl_all.h $(APP_HEAD
 	  $(PROFILE_FLAGS) -Itests/polish -I. -o polish_test $(POLISH_TEST_SRCS) -lpthread
 	./polish_test
 
-.PHONY: default-lang-test polish-test wireless-ui-test trial-ui-test
+.PHONY: default-lang-test polish-test wireless-ui-test trial-ui-test toast-test
 
 FRONTEND_PREFS_TEST_BIN := frontend_prefs_test
 
