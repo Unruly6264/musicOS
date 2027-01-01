@@ -480,7 +480,7 @@ void refresh_root(SettingsUI *s) {
     int total = st->internal_tracks + st->sd_tracks;
     char buf[96];
 
-    snprintf(buf, sizeof(buf), TR(STR_SET_TRACKS_FMT), total);
+    snprintf(buf, sizeof(buf), TRN(STR_SET_TRACKS_FMT, total), total);
     if (s->pg.root.storage.value)
         lv_label_set_text(s->pg.root.storage.value, buf);
     snprintf(buf, sizeof(buf), TR(STR_SET_ROOT_STOR_SUB_FMT),

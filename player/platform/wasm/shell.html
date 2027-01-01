@@ -542,11 +542,11 @@
     function detectLang() {
       try {
         var q = new URLSearchParams(location.search).get('lang');
-        if (q === 'zh' || q === 'en') return q;
+        if (q === 'zh' || q === 'en' || q === 'pl') return q;   // pl: NW-A55
       } catch (e) {}
       try {
         var saved = localStorage.getItem(LANG_KEY);
-        if (saved === 'zh' || saved === 'en') return saved;
+        if (saved === 'zh' || saved === 'en' || saved === 'pl') return saved;
       } catch (e) {}
       return 'en';
     }
@@ -561,7 +561,7 @@
     window.__musicosOnLang = function (fn) { listeners.push(fn); };
 
     function applyLang(lang, persist) {
-      current = (lang === 'zh') ? 'zh' : 'en';
+      current = (lang === 'zh' || lang === 'pl') ? lang : 'en';   // this page has no Polish: English
       window.__musicosLang = current;
       document.documentElement.lang = current === 'zh' ? 'zh-CN' : 'en';
       document.title = window.__musicosT('pageTitle');
@@ -758,7 +758,7 @@
   })();
 
   // Emscripten module hooks must exist before the generated script runs.
-  var musicosLocale = (window.__musicosLang === 'zh') ? 'zh_CN' : 'en_US';
+  var musicosLocale = { zh: 'zh_CN', pl: 'pl_PL' }[window.__musicosLang] || 'en_US';
   var Module = {
     canvas: document.getElementById('canvas'),
     arguments: ['--lang', musicosLocale],

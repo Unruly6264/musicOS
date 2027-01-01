@@ -218,7 +218,7 @@ lv_obj_t *quick_menu_tiles(QuickMenu *m) {
 
 void quick_menu_set_track_count(QuickMenu *m, int count) {
     if (!m || !m->tile_sub[1]) return;
-    lv_label_set_text_fmt(m->tile_sub[1], TR(STR_HOME_TRACK_COUNT_FMT), count);
+    lv_label_set_text_fmt(m->tile_sub[1], TRN(STR_HOME_TRACK_COUNT_FMT, count), count);
     lv_obj_set_y(m->tile_label[1], 22);
     ui_set_hidden(m->tile_sub[1], 0);
 }

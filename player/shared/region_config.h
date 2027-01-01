@@ -22,7 +22,7 @@ typedef struct {
 
 typedef struct {
     char timezone[REGION_TZ_MAX];   /* IANA zone name, e.g. "Asia/Shanghai" */
-    char locale[REGION_LOCALE_MAX]; /* "zh_CN" or "en_US" */
+    char locale[REGION_LOCALE_MAX]; /* "zh_CN", "en_US", NW-A55: "pl_PL" */
     int clock_24h;                  /* 1 = 24-hour clock, 0 = 12-hour AM/PM */
     int ntp_auto;                   /* 1 = sync via NTP when Wi-Fi connects */
 } RegionConfig;

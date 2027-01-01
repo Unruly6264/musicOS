@@ -52,7 +52,7 @@ void build_files_dir(BrowserUI *b) {
     qsort(ents, (size_t)n, sizeof(*ents), dir_entry_cmp);
 
     char sub[64];
-    snprintf(sub, sizeof(sub), TR(STR_BR_COUNT_ITEMS), n);
+    snprintf(sub, sizeof(sub), TRN(STR_BR_COUNT_ITEMS, n), n);
     set_section(b, sub);
     if (n == 0) {
         set_empty(b, TR(STR_BR_EMPTY_DIR));

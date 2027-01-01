@@ -5,6 +5,7 @@
  *
  * Usage:
  *   - Static UI strings: TR(STR_FOO) -> returns the active language string.
+ *   - With a number in it: TRN(STR_FOO_FMT, n), Polish has three forms.
  *   - Compile-time tables: store `UiStrId` fields and pass them to TR().
  *   - Daemon-originated tokens: daemon emits "@i18n:KEY" or "@i18n:KEY|a|b";
  *     frontends expand them through i18n_localize(raw, buf, sizeof(buf)).
@@ -20,14 +21,22 @@
 typedef enum {
     I18N_LANG_ZH_CN = 0,
     I18N_LANG_EN_US = 1,
+#if MUSICOS_FEATURE_POLISH      /* NW-A55 */
+    I18N_LANG_PL_PL = 2,
+#endif
     I18N_LANG_COUNT
 } I18nLang;
+
+/* The language of a player nobody has configured. */
+#define I18N_LANG_DEFAULT       I18N_LANG_EN_US
+#define I18N_LANG_DEFAULT_CODE  "en_US"
 
 /* Active language accessors. */
 I18nLang    i18n_lang(void);
 void        i18n_set_lang(I18nLang lang);
 
-/* Parse "zh_CN", "zh-CN", "zh", "en_US", "en-US", "en" (case-insensitive).
+/* Parse "zh_CN", "zh-CN", "zh", "en_US", "en-US", "en" (case-insensitive),
+ * on NW-A55 also "pl_PL", "pl-PL", "pl".
  * Returns 0 on match (and stores into *out if non-NULL), -1 if unknown. */
 int         i18n_parse_lang(const char *name, I18nLang *out);
 int         i18n_lang_valid(const char *name);
@@ -39,7 +48,7 @@ const char *i18n_lang_code(I18nLang lang);
 const char *i18n_lang_native_name(I18nLang lang);
 
 /* Initialize active language with priority:
- *   cli_lang > getenv("MUSICOS_LANG") > cfg_locale > default (en_US).
+ *   cli_lang > getenv("MUSICOS_LANG") > cfg_locale > I18N_LANG_DEFAULT.
  * Sets i18n_has_override() when cli_lang or MUSICOS_LANG is explicitly given. */
 void        i18n_init_from_env(const char *cli_lang, const char *cfg_locale);
 int         i18n_has_override(void);
@@ -50,9 +59,18 @@ const char *i18n_str_for(I18nLang lang, UiStrId id);
 
 #define TR(id) i18n_str(id)
 
+/* TR() of a string about n things.  Only Polish cares: 1 utwór, 2 utwory,
+ * 5 utworów.  Which strings need it: I18N_PL3 in shared/i18n/pl/. */
+#if MUSICOS_FEATURE_POLISH
+const char *i18n_str_n(UiStrId id, long n);
+#define TRN(id, n) i18n_str_n((id), (long)(n))
+#else
+#define TRN(id, n) i18n_str(id)
+#endif
+
 /* Lightweight inline bilingual helper when a catalog ID is unnecessary. */
 static inline const char *i18n_tr(const char *zh, const char *en) {
-    return i18n_lang() == I18N_LANG_EN_US ? (en ? en : "") : (zh ? zh : "");
+    return i18n_lang() != I18N_LANG_ZH_CN ? (en ? en : "") : (zh ? zh : "");
 }
 
 /* Expand a daemon token ("@i18n:KEY" or "@i18n:KEY|arg0|arg1") into the active

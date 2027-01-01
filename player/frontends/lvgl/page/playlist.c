@@ -68,7 +68,7 @@ static void update_sub(PlaylistView *v) {
                     ? TR(STR_PAGE_QUEUE) : TR(STR_PAGE_LIBRARY);
     else
         label = i18n_localize(label, lloc, sizeof(lloc));
-    lv_label_set_text_fmt(v->sub, TR(STR_PAGE_PLAYLIST_SUB_FMT), label, n);
+    lv_label_set_text_fmt(v->sub, TRN(STR_PAGE_PLAYLIST_SUB_FMT, n), label, n);
     if (v->origin_btn) {
         int has = v->hooks.has_origin && v->hooks.has_origin(v->hooks.ctx);
         ui_set_hidden(v->origin_btn, !has);

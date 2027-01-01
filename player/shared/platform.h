@@ -57,6 +57,11 @@
 #define MUSICOS_FEATURE_UMS_STRICT  0
 #endif
 
+/* Polish as the third language, shared/i18n/pl/.  Only for DEVICE=a55. */
+#ifndef MUSICOS_FEATURE_POLISH
+#define MUSICOS_FEATURE_POLISH      0
+#endif
+
 /* No sound without a verified volume table: every output goes through
  * daemon/audio/dac_guard.h.  Only for DEVICE=a55, and only on the device: the
  * host and wasm builds of that model have no codec to guard. */

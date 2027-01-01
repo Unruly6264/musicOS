@@ -732,12 +732,12 @@ void build_page(BrowserUI *b) {
             e->count = p.track_count;
         }
         char sec[64];
-        snprintf(sec, sizeof(sec), TR(STR_BR_COUNT_FILES), b->m3u_count);
+        snprintf(sec, sizeof(sec), TRN(STR_BR_COUNT_FILES, b->m3u_count), b->m3u_count);
         set_section(b, sec);
         for (int i = 0; i < b->m3u_count; i++) {
             M3UEntry *e = &b->m3u[i];
             char count[48];
-            snprintf(count, sizeof(count), TR(STR_BR_COUNT_TRACKS), e->count);
+            snprintf(count, sizeof(count), TRN(STR_BR_COUNT_TRACKS, e->count), e->count);
             const char *src = music_path_is_sd(e->path)
                                   ? TR(STR_BR_M3U_SD) : TR(STR_BR_M3U_INTERNAL);
             item_add(b, IT_M3U, 0, e->path, NULL, LV_SYMBOL_LIST,

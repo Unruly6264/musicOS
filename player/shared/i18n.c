@@ -32,18 +32,29 @@ static const I18nPair k_strings[STR_COUNT] = {
 #undef I18N_ENTRY
 };
 
+#if MUSICOS_FEATURE_POLISH
+/* NULL where there is no translation: English then, see i18n_str_for(). */
+static const struct { const char *form[3]; } k_polish[STR_COUNT] = {
+#define I18N_PL(id, en, pl) [id] = { { pl, pl, pl } },
+#define I18N_PL3(id, en, one, few, many) [id] = { { one, few, many } },
+#include "shared/i18n/pl/pl_all.h"
+#undef I18N_PL3
+#undef I18N_PL
+};
+#endif
+
 static const I18nTokenMap k_tokens[] = {
 #define I18N_TOKEN(id, key, zh, en) { key, id },
 #include "shared/i18n/str_daemon.h"
 #undef I18N_TOKEN
 };
 
-static volatile int g_lang = I18N_LANG_EN_US;
+static volatile int g_lang = I18N_LANG_DEFAULT;
 static int g_has_override = 0;
 
 I18nLang i18n_lang(void) {
     int v = g_lang;
-    return (v >= 0 && v < I18N_LANG_COUNT) ? (I18nLang)v : I18N_LANG_EN_US;
+    return (v >= 0 && v < I18N_LANG_COUNT) ? (I18nLang)v : I18N_LANG_DEFAULT;
 }
 
 void i18n_set_lang(I18nLang lang) {
@@ -65,6 +76,13 @@ int i18n_parse_lang(const char *name, I18nLang *out) {
         if (out) *out = I18N_LANG_EN_US;
         return 0;
     }
+#if MUSICOS_FEATURE_POLISH
+    if (!strcasecmp(name, "pl") ||
+        !strncasecmp(name, "pl_", 3) || !strncasecmp(name, "pl-", 3)) {
+        if (out) *out = I18N_LANG_PL_PL;
+        return 0;
+    }
+#endif
     return -1;
 }
 
@@ -80,10 +98,16 @@ int i18n_set_lang_name(const char *name) {
 }
 
 const char *i18n_lang_code(I18nLang lang) {
+#if MUSICOS_FEATURE_POLISH
+    if (lang == I18N_LANG_PL_PL) return "pl_PL";
+#endif
     return lang == I18N_LANG_EN_US ? "en_US" : "zh_CN";
 }
 
 const char *i18n_lang_native_name(I18nLang lang) {
+#if MUSICOS_FEATURE_POLISH
+    if (lang == I18N_LANG_PL_PL) return "Polski";
+#endif
     return lang == I18N_LANG_EN_US ? "English" : "简体中文";
 }
 
@@ -105,7 +129,7 @@ void i18n_init_from_env(const char *cli_lang, const char *cfg_locale) {
         i18n_set_lang(parsed);
         return;
     }
-    i18n_set_lang(I18N_LANG_EN_US);
+    i18n_set_lang(I18N_LANG_DEFAULT);
 }
 
 int i18n_has_override(void) {
@@ -114,6 +138,12 @@ int i18n_has_override(void) {
 
 const char *i18n_str_for(I18nLang lang, UiStrId id) {
     if ((int)id <= STR_NONE || (int)id >= STR_COUNT) return "";
+#if MUSICOS_FEATURE_POLISH
+    if (lang == I18N_LANG_PL_PL) {
+        if (k_polish[id].form[2]) return k_polish[id].form[2];
+        lang = I18N_LANG_EN_US;
+    }
+#endif
     const I18nPair *p = &k_strings[id];
     const char *s = (lang == I18N_LANG_EN_US) ? p->en : p->zh;
     if (!s || !s[0]) s = p->zh;
@@ -123,6 +153,24 @@ const char *i18n_str_for(I18nLang lang, UiStrId id) {
 const char *i18n_str(UiStrId id) {
     return i18n_str_for(i18n_lang(), id);
 }
+
+#if MUSICOS_FEATURE_POLISH
+/* 1 utwór; 2-4, 22-24, 102-104 utwory; 0, 5-21, 112-114, 25 utworów. */
+static int polish_form(long n) {
+    long ten = n % 10, hundred = n % 100;
+    if (n == 1) return 0;
+    return ten >= 2 && ten <= 4 && (hundred < 12 || hundred > 14) ? 1 : 2;
+}
+
+const char *i18n_str_n(UiStrId id, long n) {
+    if (i18n_lang() == I18N_LANG_PL_PL &&
+        (int)id > STR_NONE && (int)id < STR_COUNT) {
+        const char *s = k_polish[id].form[polish_form(n)];
+        if (s) return s;
+    }
+    return i18n_str(id);
+}
+#endif
 
 static UiStrId find_token(const char *key, size_t len) {
     size_t n = sizeof(k_tokens) / sizeof(k_tokens[0]);

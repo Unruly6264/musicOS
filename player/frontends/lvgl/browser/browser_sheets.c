@@ -476,7 +476,7 @@ static void folder_picker_row_cb(lv_event_t *e) {
     }
     ui_lib_playlist_refresh(b->folder_playlist_paths[idx]);
     char msg[192];
-    snprintf(msg, sizeof(msg), TR(STR_BR_FOLDER_ADDED_FMT), added,
+    snprintf(msg, sizeof(msg), TRN(STR_BR_FOLDER_ADDED_FMT, added), added,
              b->folder_playlist_names[idx]);
     folder_picker_close(b);
     folder_sheet_close(b);
@@ -673,7 +673,7 @@ static void folder_delete_cb(lv_event_t *e) {
     char body[640];
     if (b->folder_tracks > 0)
         snprintf(body, sizeof(body),
-                 TR(STR_BR_FOLDER_DEL_BODY_TRACKS_FMT),
+                 TRN(STR_BR_FOLDER_DEL_BODY_TRACKS_FMT, b->folder_tracks),
                  b->folder_name, b->folder_tracks);
     else
         snprintf(body, sizeof(body), TR(STR_BR_FOLDER_DEL_BODY_FMT),
@@ -788,7 +788,7 @@ void folder_sheet_open(BrowserUI *b, const char *path,
 
     y = folder_add_section(b, body, y, TR(STR_BR_SECTION_STATS));
     char val[64], dur[32], size[32];
-    snprintf(val, sizeof(val), TR(STR_BR_COUNT_TRACKS), fi.tracks);
+    snprintf(val, sizeof(val), TRN(STR_BR_COUNT_TRACKS, fi.tracks), fi.tracks);
     y = folder_add_stat(b, body, y, TR(STR_BR_STAT_TRACKS), val);
     if (fi.bytes > 0) ui_human_size(fi.bytes, size, sizeof(size));
     else snprintf(size, sizeof(size), "—");

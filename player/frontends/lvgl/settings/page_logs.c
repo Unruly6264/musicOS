@@ -181,7 +181,7 @@ void build_log_view(SettingsUI *s) {
     if (truncated)
         snprintf(hint, sizeof(hint), TR(STR_SET_LOGS_TAIL_FMT), LOG_TAIL_MAX / 1024);
     else
-        snprintf(hint, sizeof(hint), TR(STR_SET_LOGS_BYTES_FMT), strlen(text));
+        snprintf(hint, sizeof(hint), TRN(STR_SET_LOGS_BYTES_FMT, strlen(text)), strlen(text));
     lv_obj_t *meta = ui_label_new(s->host, hint, s->fonts->text_sm, C_DIM, 24, y);
     lv_obj_set_width(meta, 432);
     y += 32;

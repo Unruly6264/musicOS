@@ -276,11 +276,16 @@ void build_region_lang(SettingsUI *s) {
     static const struct {
         I18nLang lang;
         const char *sub;
-    } k_langs[I18N_LANG_COUNT] = {
+    } k_langs[] = {
+#if MUSICOS_FEATURE_POLISH      /* NW-A55: no Chinese in the list */
+        { I18N_LANG_PL_PL, "pl_PL" },
+        { I18N_LANG_EN_US, "en_US" },
+#else
         { I18N_LANG_EN_US, "en_US · 英文" },
         { I18N_LANG_ZH_CN, "zh_CN · Simplified Chinese" },
+#endif
     };
-    for (int i = 0; i < I18N_LANG_COUNT; i++) {
+    for (int i = 0; i < (int)(sizeof(k_langs) / sizeof(k_langs[0])); i++) {
         int active = (cur == k_langs[i].lang);
         SettingsRow r = add_row(s, y, rh, NULL,
                                 i18n_lang_native_name(k_langs[i].lang),

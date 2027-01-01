@@ -223,7 +223,7 @@ void build_storage(SettingsUI *s) {
 
     int y = 12;
     y = add_section(s, y, TR(STR_SET_STOR_SEC_LIB));
-    snprintf(value, sizeof(value), TR(STR_SET_TRACKS_FMT), st->internal_tracks + st->sd_tracks);
+    snprintf(value, sizeof(value), TRN(STR_SET_TRACKS_FMT, st->internal_tracks + st->sd_tracks), st->internal_tracks + st->sd_tracks);
     s->pg.storage.stats = add_row(s, y, 84, LV_SYMBOL_BARS, TR(STR_SET_PAGE_STATS),
                                NULL, value, 1, nav_row_cb, s);
     lv_obj_set_user_data(s->pg.storage.stats.row, (void *)(intptr_t)PAGE_STATS);
@@ -663,7 +663,7 @@ void refresh_storage(SettingsUI *s) {
     }
 
     if (s->pg.storage.stats.value) {
-        snprintf(buf, sizeof(buf), TR(STR_SET_TRACKS_FMT), total);
+        snprintf(buf, sizeof(buf), TRN(STR_SET_TRACKS_FMT, total), total);
         lv_label_set_text(s->pg.storage.stats.value, buf);
     }
     if (s->pg.storage.scan.value) {
